@@ -1,35 +1,41 @@
 <template>
-  <section v-if="activities.length" class="card p-4 sm:p-6">
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-[15px] font-semibold tracking-tight">{{ t('editorial.journal.title') }}</h2>
-      </div>
-      <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--ed-text-secondary)]">
-        <time :datetime="today" class="editorial-tabular text-[var(--ed-text-muted)]">{{ displayDate }} · UTC+8</time>
-        <details v-if="hasCheckin" class="relative" @keydown.esc="closeHistory">
-          <summary class="btn btn-secondary rounded-lg px-2.5 py-1 text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-            {{ t('editorial.journal.history') }}
-          </summary>
-          <div class="card absolute right-0 top-full z-20 mt-2 w-64 max-w-[78vw] p-3 text-xs">
-            <p v-if="!recentRecords.length" class="py-1 text-[var(--ed-text-muted)]">{{ t('editorial.journal.emptyHistory') }}</p>
-            <ul v-else class="divide-y divide-[var(--ed-border)]">
-              <li v-for="(record, index) in recentRecords" :key="index" class="editorial-tabular flex items-center justify-between gap-2 py-2">
-                <time :datetime="record.date">{{ record.date }}</time>
-                <span class="editorial-pill rounded px-1.5 py-0.5 text-[10px]">{{ record.sourceLabel }}</span>
-                <span class="font-medium text-[var(--ed-text)]">+${{ record.reward }}</span>
-              </li>
-            </ul>
-          </div>
-        </details>
-      </div>
-    </div>
+  <div v-if="activities.length" class="relative">
+    <button
+      v-if="showArrows"
+      type="button"
+      class="btn btn-secondary absolute -left-3 top-1/2 z-10 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-[var(--ed-surface)] p-0 shadow-sm sm:-left-5 sm:h-10 sm:w-10 min-[1440px]:-left-14"
+      :aria-label="t('editorial.journal.previousActivity')"
+      @click="move(-1)"
+    >
+      <Icon name="chevronLeft" size="sm" aria-hidden="true" />
+    </button>
 
-    <div class="flex items-center gap-1 sm:gap-3">
-      <button v-if="showArrows" type="button" class="btn btn-secondary grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 sm:h-10 sm:w-10" :aria-label="t('editorial.journal.previousActivity')" @click="move(-1)">
-        <Icon name="chevronLeft" size="sm" aria-hidden="true" />
-      </button>
+    <section class="card p-4 sm:p-6">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-[15px] font-semibold tracking-tight">{{ t('editorial.journal.title') }}</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--ed-text-secondary)]">
+          <time :datetime="today" class="editorial-tabular text-[var(--ed-text-muted)]">{{ displayDate }} · UTC+8</time>
+          <details v-if="hasCheckin" class="relative" @keydown.esc="closeHistory">
+            <summary class="btn btn-secondary rounded-lg px-2.5 py-1 text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+              {{ t('editorial.journal.history') }}
+            </summary>
+            <div class="card absolute right-0 top-full z-20 mt-2 w-64 max-w-[78vw] p-3 text-xs">
+              <p v-if="!recentRecords.length" class="py-1 text-[var(--ed-text-muted)]">{{ t('editorial.journal.emptyHistory') }}</p>
+              <ul v-else class="divide-y divide-[var(--ed-border)]">
+                <li v-for="(record, index) in recentRecords" :key="index" class="editorial-tabular flex items-center justify-between gap-2 py-2">
+                  <time :datetime="record.date">{{ record.date }}</time>
+                  <span class="editorial-pill rounded px-1.5 py-0.5 text-[10px]">{{ record.sourceLabel }}</span>
+                  <span class="font-medium text-[var(--ed-text)]">+${{ record.reward }}</span>
+                </li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </div>
 
-      <div class="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:gap-5" :class="{ 'lg:grid-cols-2': visibleCount === 2 }" aria-live="polite">
+      <div class="grid min-w-0 grid-cols-1 gap-3 sm:gap-5" :class="{ 'lg:grid-cols-2': visibleCount === 2 }" aria-live="polite">
         <article v-for="activity in visibleActivities" :key="activity.id" class="editorial-panel flex min-h-[210px] min-w-0 flex-col rounded-xl p-3 sm:p-5">
           <template v-if="activity.type === 'checkin'">
             <div class="mb-3.5 flex items-center justify-between gap-2">
@@ -133,12 +139,18 @@
           </template>
         </article>
       </div>
+    </section>
 
-      <button v-if="showArrows" type="button" class="btn btn-secondary grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 sm:h-10 sm:w-10" :aria-label="t('editorial.journal.nextActivity')" @click="move(1)">
-        <Icon name="chevronRight" size="sm" aria-hidden="true" />
-      </button>
-    </div>
-  </section>
+    <button
+      v-if="showArrows"
+      type="button"
+      class="btn btn-secondary absolute -right-3 top-1/2 z-10 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-[var(--ed-surface)] p-0 shadow-sm sm:-right-5 sm:h-10 sm:w-10 min-[1440px]:-right-14"
+      :aria-label="t('editorial.journal.nextActivity')"
+      @click="move(1)"
+    >
+      <Icon name="chevronRight" size="sm" aria-hidden="true" />
+    </button>
+  </div>
 </template>
 
 <script setup lang="ts">
