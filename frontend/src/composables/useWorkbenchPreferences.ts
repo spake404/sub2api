@@ -11,21 +11,7 @@ export interface WorkbenchPreferences {
   qqGroupQrCode: string
 }
 
-interface CheckinRecord {
-  date: string
-  type: 'normal' | 'plus'
-  reward: string
-}
-
-interface CheckinPreview {
-  normalDays: number
-  plusDays: number
-  checkedDates: string[]
-  records: CheckinRecord[]
-}
-
 const prefsKey = 'sub2api.editorial.workbench.v1'
-const checkinKey = 'sub2api.editorial.checkin.preview.v1'
 const defaults: WorkbenchPreferences = {
   checkinEnabled: true,
   webChatCardEnabled: true,
@@ -86,32 +72,7 @@ export function sanitizeQrImageSrc(raw: string): string {
   return ''
 }
 
-function isDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-}
-
-function isRecord(item: unknown): item is CheckinRecord {
-  if (!item || typeof item !== 'object') return false
-  const record = item as Partial<CheckinRecord>
-  return isDate(record.date) && (record.type === 'normal' || record.type === 'plus') && typeof record.reward === 'string'
-}
-
-function normalizeDays(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isInteger(value) ? Math.max(0, Math.min(7, value)) : fallback
-}
-
-function readCheckin(raw: string | null): CheckinPreview {
-  const value = parseObject(raw)
-  return {
-    normalDays: normalizeDays(value.normalDays, 2),
-    plusDays: normalizeDays(value.plusDays, 1),
-    checkedDates: Array.isArray(value.checkedDates) ? value.checkedDates.filter(isDate) : [],
-    records: Array.isArray(value.records) ? value.records.filter(isRecord) : []
-  }
-}
-
 const prefs = reactive(readPreferences(readStorage(prefsKey)))
-const checkin = reactive(readCheckin(readStorage(checkinKey)))
 let syncing = false
 
 watch(prefs, () => {
@@ -126,9 +87,6 @@ if (typeof window !== 'undefined') {
       Object.assign(prefs, readPreferences(event.newValue))
       syncing = false
     }
-    if (event.key === checkinKey || event.key === null) {
-      Object.assign(checkin, readCheckin(event.newValue))
-    }
   })
 }
 
@@ -141,23 +99,10 @@ export function workbenchDate(date = new Date()): string {
   return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-')
 }
 
-function performNormalCheckin(): boolean {
-  const date = workbenchDate()
-  const stored = readStorage(checkinKey)
-  if (stored !== null) Object.assign(checkin, readCheckin(stored))
-  if (!prefs.checkinEnabled || checkin.checkedDates.includes(date)) return false
-
-  checkin.normalDays = checkin.normalDays % 7 + 1
-  checkin.checkedDates.push(date)
-  checkin.records.push({ date, type: 'normal', reward: checkin.normalDays === 7 ? '0.50' : '0.01' })
-  writeStorage(checkinKey, checkin)
-  return true
-}
-
 export function applyBackendWorkbenchConfig(_config: Partial<WorkbenchPreferences>): void {
   // Backend persistence is not connected in this preview.
 }
 
 export function useWorkbenchPreferences() {
-  return { prefs, checkin, performNormalCheckin }
+  return { prefs }
 }

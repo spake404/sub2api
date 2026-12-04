@@ -80,6 +80,8 @@ func activityTemplate(old ActivityBundle, name string) ActivityBundle {
 		found := false
 		for i := range tasks {
 			if tasks[i].ID == spec.id {
+				task.WorkbenchVisible = tasks[i].WorkbenchVisible
+				task.WorkbenchOrder = tasks[i].WorkbenchOrder
 				tasks[i] = task
 				found = true
 			}

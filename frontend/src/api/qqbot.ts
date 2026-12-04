@@ -151,6 +151,8 @@ export interface QQGrowthReward {
   type: QQRewardType; amount: number; quantity: number; prize_name: string; claim_instructions: string
 }
 export interface QQGrowthTask {
+  workbench_visible?: boolean
+  workbench_order?: number
   period?: QQGrowthTaskPeriod
   daily_amount?: number
   reward: QQGrowthReward
@@ -171,6 +173,8 @@ export interface QQCheckinMilestone {
   id: string; name: string; kind: 'checkin_total' | 'checkin_streak'; days: number; repeat?: boolean; reward: QQGrowthReward; enabled: boolean
 }
 export interface QQCheckinConfig {
+  workbench_visible?: boolean
+  workbench_order?: number
  coupon_template_id?: number; coupon_quantity?: number
   milestones: QQCheckinMilestone[]
   reward_distribution?: QQCheckinRewardDistribution

@@ -27,11 +27,14 @@ type CheckinConfig struct {
 	Growth             GrowthConfig               `json:"growth"`
 	Enabled            bool                       `json:"enabled"`
 	WebCheckinEnabled  bool                       `json:"web_checkin_enabled"`
+	WorkbenchVisible   *bool                      `json:"workbench_visible,omitempty"`
+	WorkbenchOrder     int                        `json:"workbench_order,omitempty"`
 	MinAmount          float64                    `json:"min_amount"`
 	MaxAmount          float64                    `json:"max_amount"`
 	RewardDistribution *CheckinRewardDistribution `json:"reward_distribution,omitempty"`
 	RechargeRequirement
 	webCheckinEnabledOmitted bool
+	workbenchOrderOmitted    bool
 }
 
 func (c *CheckinConfig) UnmarshalJSON(data []byte) error {
@@ -40,6 +43,7 @@ func (c *CheckinConfig) UnmarshalJSON(data []byte) error {
 	var payload struct {
 		*checkinConfigJSON
 		WebCheckinEnabled *bool `json:"web_checkin_enabled"`
+		WorkbenchOrder    *int  `json:"workbench_order"`
 	}
 	payload.checkinConfigJSON = &decoded
 	if err := json.Unmarshal(data, &payload); err != nil {
@@ -49,8 +53,16 @@ func (c *CheckinConfig) UnmarshalJSON(data []byte) error {
 	if payload.WebCheckinEnabled != nil {
 		decoded.WebCheckinEnabled = *payload.WebCheckinEnabled
 	}
+	decoded.workbenchOrderOmitted = payload.WorkbenchOrder == nil
+	if payload.WorkbenchOrder != nil {
+		decoded.WorkbenchOrder = *payload.WorkbenchOrder
+	}
 	*c = CheckinConfig(decoded)
 	return nil
+}
+
+func (c CheckinConfig) workbenchVisible() bool {
+	return c.WorkbenchVisible == nil || *c.WorkbenchVisible
 }
 
 type InviteConfig struct {
@@ -128,6 +140,7 @@ func loadCheckinConfig(ctx context.Context, db queryRower, legacy float64) (Chec
 		RechargeRequirement: RechargeRequirement{RechargeWindowDays: DefaultRechargeWindowDays}}
 	_, err := readActivityConfig(ctx, db, checkinConfigKey, &c)
 	c.webCheckinEnabledOmitted = false
+	c.workbenchOrderOmitted = false
 	if c.RewardDistribution == nil {
 		distribution := c.rewardDistribution()
 		c.RewardDistribution = &distribution
@@ -198,6 +211,9 @@ func (s *Service) SaveInviteConfig(ctx context.Context, c InviteConfig) error {
 	return err
 }
 func validateCheckin(c CheckinConfig) error {
+	if c.WorkbenchOrder < 0 || c.WorkbenchOrder > 999 {
+		return errors.New("签到工作台显示位次须为 0～999 的整数")
+	}
 	if err := validateOptionalCoupon(c.CouponTemplateID, c.CouponQuantity); err != nil {
 		return err
 	}
@@ -300,6 +316,12 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		}
 		if next.webCheckinEnabledOmitted {
 			next.WebCheckinEnabled = current.WebCheckinEnabled
+		}
+		if next.WorkbenchVisible == nil {
+			next.WorkbenchVisible = current.WorkbenchVisible
+		}
+		if next.workbenchOrderOmitted {
+			next.WorkbenchOrder = current.WorkbenchOrder
 		}
 		switch section {
 		case "checkin":

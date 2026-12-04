@@ -17,15 +17,17 @@ const maxGrowthTasks = 12
 var growthTaskIDPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
 
 type GrowthTask struct {
-	Reward      *GrowthReward `json:"reward,omitempty"`
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Kind        string        `json:"kind"`
-	Period      string        `json:"period,omitempty"`
-	Target      float64       `json:"target"`
-	DailyAmount float64       `json:"daily_amount,omitempty"`
-	Chances     int           `json:"chances"`
-	Enabled     bool          `json:"enabled"`
+	Reward           *GrowthReward `json:"reward,omitempty"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Kind             string        `json:"kind"`
+	Period           string        `json:"period,omitempty"`
+	Target           float64       `json:"target"`
+	DailyAmount      float64       `json:"daily_amount,omitempty"`
+	Chances          int           `json:"chances"`
+	Enabled          bool          `json:"enabled"`
+	WorkbenchVisible bool          `json:"workbench_visible,omitempty"`
+	WorkbenchOrder   int           `json:"workbench_order,omitempty"`
 }
 
 func (g GrowthConfig) tasks() []GrowthTask {
@@ -79,6 +81,9 @@ func validateGrowth(c CheckinConfig) error {
 	tasks = append(append([]GrowthTask(nil), tasks...), c.Growth.PeriodicTasks...)
 	ids := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
+		if task.WorkbenchOrder < 0 || task.WorkbenchOrder > 999 {
+			return errors.New("成长任务工作台显示位次须为 0～999 的整数")
+		}
 		period := growthTaskPeriod(task)
 		if period != "once" && period != "daily" && period != "weekly" {
 			return errors.New("成长任务周期仅支持一次性、每日或每周")
@@ -158,6 +163,11 @@ type growthProgress struct {
 }
 
 func (p growthProgress) task(task GrowthTask) (bool, string) {
+	_, completed, text := p.taskProgress(task)
+	return completed, text
+}
+
+func (p growthProgress) taskProgress(task GrowthTask) (float64, bool, string) {
 	var current float64
 	unit := "天"
 	switch task.Kind {
@@ -176,9 +186,9 @@ func (p growthProgress) task(task GrowthTask) (bool, string) {
 		if growthAmountDaySource(task.Kind) == "recharge" {
 			action = "有效充值"
 		}
-		return eligible, fmt.Sprintf("%s %d/%.0f 天（每日%s满 USD %.2f%s）", label, count, task.Target, action, task.DailyAmount, history)
+		return float64(count), eligible, fmt.Sprintf("%s %d/%.0f 天（每日%s满 USD %.2f%s）", label, count, task.Target, action, task.DailyAmount, history)
 	case "binding":
-		return true, "已完成"
+		return 1, true, "已完成"
 	case "usage_count":
 		current, unit = float64(p.usage), "次"
 	case "usage_days":
@@ -192,13 +202,13 @@ func (p growthProgress) task(task GrowthTask) (bool, string) {
 	case "checkin_streak":
 		current = float64(p.streak)
 	case "usage_tokens":
-		return p.tokens.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("%s/%.0f Token", p.tokens.StringFixed(0), task.Target)
+		return p.tokens.InexactFloat64(), p.tokens.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("%s/%.0f Token", p.tokens.StringFixed(0), task.Target)
 	case "usage_amount":
-		return p.spent.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("USD %s/%.2f", p.spent.Truncate(2).StringFixed(2), task.Target)
+		return p.spent.InexactFloat64(), p.spent.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("USD %s/%.2f", p.spent.Truncate(2).StringFixed(2), task.Target)
 	case "recharge_total":
-		return p.recharge.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("USD %s/%.2f", p.recharge.Truncate(2).StringFixed(2), task.Target)
+		return p.recharge.InexactFloat64(), p.recharge.GreaterThanOrEqual(decimal.NewFromFloat(task.Target)), fmt.Sprintf("USD %s/%.2f", p.recharge.Truncate(2).StringFixed(2), task.Target)
 	default:
-		return false, "任务类型不支持"
+		return 0, false, "任务类型不支持"
 	}
-	return current >= task.Target, fmt.Sprintf("%.0f/%.0f %s", current, task.Target, unit)
+	return current, current >= task.Target, fmt.Sprintf("%.0f/%.0f %s", current, task.Target, unit)
 }

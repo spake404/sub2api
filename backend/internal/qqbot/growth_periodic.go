@@ -44,6 +44,37 @@ func periodicProgressText(kind string, remaining, target decimal.Decimal) string
 	}
 }
 
+type periodicGrowthProgress struct {
+	current   float64
+	completed bool
+	text      string
+	cycles    int64
+}
+
+func readPeriodicGrowthProgress(ctx context.Context, tx *sql.Tx, uid int64, task GrowthTask, progress growthProgress, at time.Time) (periodicGrowthProgress, error) {
+	var state periodicGrowthProgress
+	if isGrowthAmountDayKind(task.Kind) {
+		var cursor time.Time
+		err := tx.QueryRowContext(ctx, `SELECT last_reward_day,cycles FROM qq_bot_growth_amount_day_progress WHERE user_id=$1 AND task_id=$2 AND kind=$3`, uid, task.ID, task.Kind).Scan(&cursor, &state.cycles)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return state, err
+		}
+		state.current, state.completed, state.text = previewPeriodicAmountDays(task, progress, cursor, at)
+		return state, nil
+	}
+	consumed := decimal.Zero
+	err := tx.QueryRowContext(ctx, `SELECT consumed,cycles FROM qq_bot_periodic_growth_progress WHERE user_id=$1 AND task_id=$2 AND kind=$3`, uid, task.ID, task.Kind).Scan(&consumed, &state.cycles)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
+	target := decimal.NewFromFloat(task.Target)
+	remaining := decimal.Max(decimal.Zero, progress.value(task.Kind).Sub(consumed))
+	state.current = remaining.InexactFloat64()
+	state.completed = target.IsPositive() && remaining.GreaterThanOrEqual(target)
+	state.text = periodicProgressText(task.Kind, remaining, target)
+	return state, nil
+}
+
 // The caller holds the active user row and config locks. Progress, cycle keys
 // and reward snapshots commit together. Historical retained data counts from
 // zero; a decreasing total (refund/retention) never resets consumed progress.

@@ -17,20 +17,21 @@ type WebCheckinRecord struct {
 }
 
 type WebCheckinStatus struct {
-	Enabled          bool               `json:"enabled"`
-	CheckedToday     bool               `json:"checked_today"`
-	TodayReward      float64            `json:"today_reward"`
-	TodayDate        string             `json:"today_date"`
-	StreakDays       int                `json:"streak_days"`
-	CycleDays        int                `json:"cycle_days"`
-	TotalDays        int                `json:"total_days"`
-	MinAmount        float64            `json:"min_amount"`
-	MaxAmount        float64            `json:"max_amount"`
-	StreakMinAmount  float64            `json:"streak_min_amount"`
-	StreakMaxAmount  float64            `json:"streak_max_amount"`
-	Eligible         bool               `json:"eligible"`
-	IneligibleReason string             `json:"ineligible_reason,omitempty"`
-	RecentRecords    []WebCheckinRecord `json:"recent_records"`
+	Enabled          bool                `json:"enabled"`
+	CheckedToday     bool                `json:"checked_today"`
+	TodayReward      float64             `json:"today_reward"`
+	TodayDate        string              `json:"today_date"`
+	StreakDays       int                 `json:"streak_days"`
+	CycleDays        int                 `json:"cycle_days"`
+	TotalDays        int                 `json:"total_days"`
+	MinAmount        float64             `json:"min_amount"`
+	MaxAmount        float64             `json:"max_amount"`
+	StreakMinAmount  float64             `json:"streak_min_amount"`
+	StreakMaxAmount  float64             `json:"streak_max_amount"`
+	Eligible         bool                `json:"eligible"`
+	IneligibleReason string              `json:"ineligible_reason,omitempty"`
+	RecentRecords    []WebCheckinRecord  `json:"recent_records"`
+	Activities       []WorkbenchActivity `json:"activities"`
 }
 
 type WebCheckinResult struct {
@@ -184,5 +185,9 @@ func readWebCheckinStatus(ctx context.Context, tx *sql.Tx, c Config, cfg Checkin
 		}
 		status.RecentRecords = append(status.RecentRecords, record)
 	}
-	return status, rows.Err()
+	if err := rows.Err(); err != nil {
+		return status, err
+	}
+	status.Activities, err = readWorkbenchActivities(ctx, tx, cfg, status, member, uid, at)
+	return status, err
 }

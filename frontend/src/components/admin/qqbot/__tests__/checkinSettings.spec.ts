@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadCheckinConfig, saveCheckinSettings, saveGrowthSettings, validCheckinDistribution } from '../checkinSettings'
-import type { QQCheckinConfig } from '@/api/qqbot'
+import type { QQCheckinConfig, QQGrowthTask } from '@/api/qqbot'
 const api = vi.hoisted(() => ({ checkinConfig: vi.fn(), saveCheckin: vi.fn() }))
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 
@@ -26,6 +26,35 @@ describe('check-in draft revision protection', () => {
     config.web_checkin_enabled = true
     await saveCheckinSettings(config)
     expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ web_checkin_enabled: true, _section: 'checkin' }))
+  })
+  it('defaults workbench visibility and positions for legacy configs', async () => {
+    const config = draft()
+    const task: QQGrowthTask = { id: 'usage', name: 'API calls', kind: 'usage_count', target: 10, enabled: true, chances: 0, reward: config.streak_reward }
+    config.growth.tasks = [task]
+    config.growth.periodic_tasks = [{ ...task, id: 'cycle' }]
+    api.checkinConfig.mockResolvedValue(config)
+    const loaded = await loadCheckinConfig()
+    expect(loaded).toMatchObject({ workbench_visible: true, workbench_order: 0 })
+    expect(loaded.growth.tasks[0]).toMatchObject({ workbench_visible: false, workbench_order: 0 })
+    expect(loaded.growth.periodic_tasks[0]).toMatchObject({ workbench_visible: false, workbench_order: 0 })
+  })
+  it('sends explicit visibility and cleared order in the check-in section', async () => {
+    const config = await loadCheckinConfig()
+    config.workbench_visible = false
+    config.workbench_order = 0
+    await saveCheckinSettings(config)
+    expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ workbench_visible: false, workbench_order: 0, _section: 'checkin' }))
+  })
+  it.each(['tasks', 'periodic_tasks'] as const)('saves the selected workbench settings in %s and uses the latest check-in fields', async section => {
+    const config = draft()
+    config._sections = { [section]: 'task-revision' }
+    config.growth[section] = [{ id: 'usage', name: 'API calls', kind: 'usage_count', target: 10, enabled: true, chances: 0, reward: config.streak_reward, workbench_visible: true, workbench_order: 999 }]
+    api.checkinConfig.mockResolvedValue({ ...draft(), workbench_visible: false, workbench_order: 2 })
+    await saveGrowthSettings(config, section)
+    expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({
+      _section: section, _version: 'task-revision', workbench_visible: false, workbench_order: 2,
+      growth: expect.objectContaining({ [section]: [expect.objectContaining({ workbench_visible: true, workbench_order: 999 })] })
+    }))
   })
   it('keeps the original section revision while refreshing unrelated fields', async () => {
     await saveCheckinSettings({ ...draft(), _version: 'old-whole-config', _sections: { checkin: 'old-checkin' } })

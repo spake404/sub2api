@@ -3,7 +3,7 @@ export default {
   support: 'Contact Support', supportUnavailable: 'Support contact details are unavailable.',
   settings: {
     title: 'Workbench Modules', local: 'These preview settings are saved in this browser until backend storage is connected.',
-    checkin: 'Check-in Journal (Standard + Plus)', webChat: 'WebChat Promo Card', webChatUrl: 'WebChat URL (optional)',
+    checkin: 'Workbench Activities', webChat: 'WebChat Promo Card', webChatUrl: 'WebChat URL (optional)',
     video: 'AI Video Creation Card', videoUrl: 'Video Studio URL (optional)', support: 'Floating Support Button',
     rechargeEstimatorGroups: 'Recharge estimator groups', rechargeEstimatorGroupsHint: 'Select groups to show their token-priced models. Leave empty to use the default list.',
     rechargeEstimatorModels: 'Choose models by group', rechargeEstimatorModelsHint: 'Expand a group and select the models to show. Leave all models unchecked to show every eligible model in that group.',
@@ -20,8 +20,8 @@ export default {
     goSettings: 'Upload QR code in Settings'
   },
   journal: {
-    title: 'Check-in Journal', preview: 'Frontend Preview', history: 'Check-in History', emptyHistory: 'No check-ins yet',
-    normal: 'Standard Check-in', plus: 'Check-in Plus', days: '{count} / {total} days', day: 'Day {day}',
+    title: 'Activities', preview: 'Frontend Preview', history: 'Check-in History', emptyHistory: 'No check-ins yet',
+    normal: 'Daily Check-in', days: '{count} / {total} days', day: 'Day {day}',
     checkin: '✓ Check In', checked: 'Checked In Today', checkedWithReward: 'Checked In Today +${amount}',
     checkingIn: 'Checking in...', disabled: 'Check-in is currently disabled', loadFailed: 'Failed to load check-in status', retry: 'Retry',
     dailyReward: 'Daily Reward', fullReward: '{total}-Day Reward',
@@ -29,7 +29,10 @@ export default {
     checkinSuccess: 'Checked in! Received ${amount} balance',
     checkinBonus: 'Checked in! Received ${amount} (includes ${bonus} streak bonus)',
     alreadyCheckedIn: 'Already checked in today (synced with QQ Bot)',
-    todayUsage: 'Today’s Usage', remaining: '{tokens} to go to reach target', reached: 'Today’s target reached'
+    previousActivity: 'Previous activity', nextActivity: 'Next activity',
+    periods: { once: 'One-time', daily: 'Daily', weekly: 'Weekly', periodic: 'Recurring' },
+    status: { inProgress: 'In progress', completed: 'Completed', pending: 'Awaiting fulfillment', claimed: 'Reward issued', unbound: 'QQ unlinked' },
+    cycles: 'Cycles settled: {count}', taskReward: 'Reward', cycleReward: 'Reward per cycle'
   },
   promo: {
     chat: 'Start an AI Conversation', download: 'Download Client', downloadUnavailable: 'The client download URL is unavailable.',

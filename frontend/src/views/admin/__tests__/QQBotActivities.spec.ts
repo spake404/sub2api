@@ -25,7 +25,7 @@ function growthConfig(chances = [0, 0, 0]) {
     { id: 'binding', name: '完成账号绑定', kind: 'binding', target: 1, chances: chances[0], enabled: chances[0]! > 0 },
     { id: 'first_usage', name: '首次成功 API 调用', kind: 'usage_count', target: 1, chances: chances[1], enabled: chances[1]! > 0 },
     { id: 'explorer', name: '模型探险家', kind: 'model_count', target: 3, chances: chances[2], enabled: chances[2]! > 0 }
-  ].map(task => ({ ...task, period: 'once', reward: rewardConfig(task.chances) })) }
+  ].map(task => ({ ...task, period: 'once', reward: rewardConfig(task.chances), workbench_visible: false, workbench_order: 0 })) }
 }
 
 describe('QQ activity pages with real translations', () => {
@@ -48,6 +48,45 @@ describe('QQ activity pages with real translations', () => {
     api.saveLottery.mockImplementation(async c => c)
     api.lotteryDraws.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
     api.lotteryState.mockResolvedValue({ user_id: 7, recharge_total: 35, earned: 3, used: 1, remaining: 2, next_recharge: 5 })
+  })
+
+  it('saves workbench controls for check-in and both growth task sections', async () => {
+    const checkin = mount(QQBotCheckinSettings, { global: { plugins: [i18n('en')] } })
+    await flushPromises()
+    const checkinVisibility = checkin.findAll('label').find(label => label.text() === 'Show on the Account Workbench')!
+    expect(checkinVisibility.get('input').element.checked).toBe(true)
+    await checkinVisibility.get('input').setValue(false)
+    const checkinPosition = checkin.get('input[max="999"]')
+    await checkinPosition.setValue(3)
+    await checkin.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveCheckin).toHaveBeenLastCalledWith(expect.objectContaining({ workbench_visible: false, workbench_order: 3 }))
+    await checkinPosition.setValue('')
+    await checkin.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveCheckin).toHaveBeenLastCalledWith(expect.objectContaining({ workbench_visible: false, workbench_order: 0 }))
+    checkin.unmount()
+
+    const growth = mount(QQBotGrowthSettings, { global: { plugins: [i18n('en')] } })
+    await flushPromises()
+    await growth.get('[data-testid="add-periodic-task"]').trigger('click')
+    for (const [section, cardSelector, formSelector] of [
+      ['tasks', 'growth-task', 'one-time-growth-form'],
+      ['periodic_tasks', 'periodic-task', 'periodic-growth-form']
+    ] as const) {
+      const card = growth.get(`[data-testid="${cardSelector}"]`)
+      const visibility = card.findAll('label').find(label => label.text() === 'Show on the Account Workbench')!
+      expect(visibility.get('input').element.checked).toBe(false)
+      await visibility.get('input').setValue(true)
+      await card.get('input[max="999"]').setValue(999)
+      await growth.get(`[data-testid="${formSelector}"]`).trigger('submit')
+      await flushPromises()
+      expect(api.saveCheckin).toHaveBeenLastCalledWith(expect.objectContaining({
+        workbench_visible: false, workbench_order: 0,
+        growth: expect.objectContaining({ [section]: expect.arrayContaining([expect.objectContaining({ workbench_visible: true, workbench_order: 999 })]) })
+      }))
+    }
+    growth.unmount()
   })
   afterEach(() => { try { expect(console.error).not.toHaveBeenCalled() } finally { delete config.global.stubs.RouterLink; vi.restoreAllMocks() } })
   it.each(['zh', 'en'] as const)('%s saves check-in range independently and rejects reversed endpoints', async locale => {
@@ -72,7 +111,7 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).toContain(translation.global.t('qqbot.minimumRecentRecharge', { days: 7 }))
     await w.get('form').trigger('submit')
     await flushPromises()
-    expect(api.saveCheckin).toHaveBeenCalledWith({ coupon_template_id: 0, coupon_quantity: 0, enabled: true, min_amount: 0.7, max_amount: 0.9, min_recharge_total: 12, min_recharge_30d: 5.25, recharge_window_days: 7, streak_days: 7, streak_chances: 0, streak_reward: rewardConfig(), reward_distribution: { lower_half_bps: 7000, next_quarter_bps: 2000, upper_quarter_bps: 1000 }, milestones: [], growth: growthConfig() })
+    expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ coupon_template_id: 0, coupon_quantity: 0, enabled: true, min_amount: 0.7, max_amount: 0.9, min_recharge_total: 12, min_recharge_30d: 5.25, recharge_window_days: 7, streak_days: 7, streak_chances: 0, streak_reward: rewardConfig(), reward_distribution: { lower_half_bps: 7000, next_quarter_bps: 2000, upper_quarter_bps: 1000 }, milestones: [], growth: growthConfig(), workbench_visible: true, workbench_order: 0 }))
     expect(w.get('[role="status"]').text()).toBe(translation.global.t('common.saved'))
     w.unmount()
   })
@@ -133,7 +172,7 @@ describe('QQ activity pages with real translations', () => {
     expect(w.get('[role="alert"]').text()).toBe('Save failed')
     expect(w.find('[data-testid="streak-chances"]').exists()).toBe(false)
     await w.get('form').trigger('submit'); await flushPromises()
-    expect(api.saveCheckin).toHaveBeenLastCalledWith({ coupon_template_id: 0, coupon_quantity: 0, enabled: true, min_amount: 0.1, max_amount: 0.5, min_recharge_total: 0, min_recharge_30d: 0, recharge_window_days: 30, streak_days: 7, streak_chances: 0, streak_reward: rewardConfig(), reward_distribution: { lower_half_bps: 7000, next_quarter_bps: 2000, upper_quarter_bps: 1000 }, milestones: [], growth: growthConfig([1, 0, 1000]) })
+    expect(api.saveCheckin).toHaveBeenLastCalledWith(expect.objectContaining({ coupon_template_id: 0, coupon_quantity: 0, enabled: true, min_amount: 0.1, max_amount: 0.5, min_recharge_total: 0, min_recharge_30d: 0, recharge_window_days: 30, streak_days: 7, streak_chances: 0, streak_reward: rewardConfig(), reward_distribution: { lower_half_bps: 7000, next_quarter_bps: 2000, upper_quarter_bps: 1000 }, milestones: [], growth: growthConfig([1, 0, 1000]), workbench_visible: true, workbench_order: 0 }))
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(w.get('[role="status"]').text()).toBe(translation.global.t('common.saved'))
     w.unmount()

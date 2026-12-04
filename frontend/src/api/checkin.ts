@@ -6,6 +6,24 @@ export interface WebCheckinRecord {
   source: 'web' | 'qqbot' | string
 }
 
+export interface WorkbenchActivity {
+  id: string
+  type: 'checkin' | 'growth_task' | 'periodic_task'
+  name: string
+  kind?: string
+  period?: 'once' | 'daily' | 'weekly' | 'periodic'
+  order: number
+  current?: number
+  target?: number
+  daily_amount?: number
+  progress_text?: string
+  reward_text?: string
+  status?: string
+  completed?: boolean
+  claimed?: boolean
+  cycles?: number
+}
+
 export interface WebCheckinStatus {
   enabled: boolean
   checked_today: boolean
@@ -21,6 +39,7 @@ export interface WebCheckinStatus {
   eligible: boolean
   ineligible_reason?: string
   recent_records: WebCheckinRecord[]
+  activities: WorkbenchActivity[]
 }
 
 export interface WebCheckinResult {

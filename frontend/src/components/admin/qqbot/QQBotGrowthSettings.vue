@@ -36,6 +36,12 @@
             <label class="block space-y-1">{{ t('qqbot.growth.targets.' + task.kind) }}<input v-model.number="task.target" :data-testid="'task-target-' + index" type="number" :min="isAmountKind(task.kind) ? 0.01 : 1" :max="targetLimit(task.kind, task.period)" :step="isAmountKind(task.kind) ? 0.01 : 1" :readonly="task.kind === 'binding'" required class="input" /></label>
             <label v-if="isDailyAmountKind(task.kind)" class="block space-y-1">{{ t('qqbot.growth.dailyAmount') }}<input v-model.number="task.daily_amount" :data-testid="'task-daily-amount-' + index" type="number" min="0.01" max="1000000000" step="0.01" required class="input" /></label>
           </div>
+          <div class="grid items-center gap-3 sm:grid-cols-2">
+            <label class="flex items-center gap-2 text-sm"><input v-model="task.workbench_visible" type="checkbox" />{{ t('qqbot.workbenchVisible') }}</label>
+            <label class="block space-y-1">{{ t('qqbot.workbenchTaskOrder') }}
+              <input :value="task.workbench_order || ''" type="number" min="1" max="999" step="1" class="input" :placeholder="t('qqbot.workbenchDefaultOrder')" @input="task.workbench_order = ($event.target as HTMLInputElement).valueAsNumber || 0" />
+            </label>
+          </div>
           <QQBotGrowthRewardFields v-model="task.reward" prefix="task" :index="index" />
           <p class="text-sm text-gray-500">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
           <p v-if="isDailyAmountKind(task.kind)" class="text-sm text-gray-500">{{ t('qqbot.growth.dailyAmountHelp') }}</p>
@@ -80,6 +86,12 @@
               </label>
               <label class="block space-y-1">{{ t('qqbot.growth.periodicTargets.' + task.kind) }}<input v-model.number="task.target" :data-testid="'periodic-target-' + index" type="number" :min="isAmountKind(task.kind) ? 0.01 : 1" :max="targetLimit(task.kind, task.period)" :step="isAmountKind(task.kind) ? 0.01 : 1" required class="input" /></label>
               <label v-if="isDailyAmountKind(task.kind)" class="block space-y-1">{{ t('qqbot.growth.dailyAmount') }}<input v-model.number="task.daily_amount" :data-testid="'periodic-daily-amount-' + index" type="number" min="0.01" max="1000000000" step="0.01" required class="input" /></label>
+            </div>
+            <div class="grid items-center gap-3 sm:grid-cols-2">
+              <label class="flex items-center gap-2 text-sm"><input v-model="task.workbench_visible" type="checkbox" />{{ t('qqbot.workbenchVisible') }}</label>
+              <label class="block space-y-1">{{ t('qqbot.workbenchTaskOrder') }}
+                <input :value="task.workbench_order || ''" type="number" min="1" max="999" step="1" class="input" :placeholder="t('qqbot.workbenchDefaultOrder')" @input="task.workbench_order = ($event.target as HTMLInputElement).valueAsNumber || 0" />
+              </label>
             </div>
             <QQBotGrowthRewardFields v-model="task.reward" prefix="periodic" :index="index" />
             <p class="text-sm text-gray-500">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>

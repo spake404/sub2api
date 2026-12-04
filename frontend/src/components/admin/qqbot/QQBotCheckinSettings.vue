@@ -10,6 +10,12 @@
         <label class="flex items-center gap-2"><input v-model="form.web_checkin_enabled" type="checkbox" aria-describedby="web-checkin-help" />{{ t('qqbot.enableWebCheckin') }}</label>
         <p id="web-checkin-help" class="text-sm text-gray-500">{{ t('qqbot.webCheckinHelp') }}</p>
       </div>
+      <div class="grid items-center gap-3 sm:grid-cols-2">
+        <label class="flex items-center gap-2"><input v-model="form.workbench_visible" type="checkbox" />{{ t('qqbot.workbenchVisible') }}</label>
+        <label class="block space-y-1">{{ t('qqbot.workbenchCheckinOrder') }}
+          <input :value="form.workbench_order || ''" type="number" min="1" max="999" step="1" class="input" :placeholder="t('qqbot.workbenchDefaultOrder')" @input="form.workbench_order = ($event.target as HTMLInputElement).valueAsNumber || 0" />
+        </label>
+      </div>
       <QQBotRewardItems :model-value="form" prefix="checkin" :allowed-types="['balance', 'coupon']" amount-field="min_amount" range amount-test-id="min-amount" max-amount-test-id="max-amount" @remove="resetDistribution">
         <template #balance-extra>
           <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">

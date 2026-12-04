@@ -1,12 +1,12 @@
 <template>
-  <section class="card p-5 sm:p-6">
+  <section v-if="activities.length" class="card p-4 sm:p-6">
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="text-[15px] font-semibold tracking-tight">{{ t('editorial.journal.title') }}</h2>
       </div>
       <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--ed-text-secondary)]">
         <time :datetime="today" class="editorial-tabular text-[var(--ed-text-muted)]">{{ displayDate }} · UTC+8</time>
-        <details class="relative" @keydown.esc="closeHistory">
+        <details v-if="hasCheckin" class="relative" @keydown.esc="closeHistory">
           <summary class="btn btn-secondary rounded-lg px-2.5 py-1 text-xs cursor-pointer list-none [&::-webkit-details-marker]:hidden">
             {{ t('editorial.journal.history') }}
           </summary>
@@ -24,118 +24,137 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      <div v-for="track in tracks" :key="track.type" class="editorial-panel flex min-h-[210px] min-w-0 flex-col rounded-xl p-4 sm:p-5">
-        <div class="mb-3.5 flex items-center justify-between gap-2">
-          <h3 class="flex items-center gap-1.5 text-sm font-semibold">
-            <Icon :name="track.type === 'normal' ? 'calendar' : 'bolt'" size="sm" class="text-[var(--ed-text-muted)]" aria-hidden="true" />
-            <span>{{ t(`editorial.journal.${track.type}`) }}</span>
-            <span v-if="track.type === 'plus'" class="editorial-pill rounded-full px-2 py-0.5 text-[10px] font-normal">{{ t('editorial.journal.preview') }}</span>
-          </h3>
-          <span class="editorial-tabular text-xs text-[var(--ed-text-muted)]">{{ t('editorial.journal.days', { count: track.days, total: track.totalDays }) }}</span>
-        </div>
-        <ol class="flex flex-wrap items-center gap-2">
-          <li
-            v-for="day in track.totalDays"
-            :key="day"
-            :aria-label="t('editorial.journal.day', { day })"
-            class="journal-tile editorial-tabular flex h-9 w-9 items-center justify-center rounded-lg border text-xs font-semibold"
-            :class="{
-              'journal-tile-complete': day <= track.days,
-              'journal-tile-pending': day > track.days && day < track.totalDays,
-              'journal-tile-gift': day === track.totalDays && day > track.days,
-              'journal-tile-stamp': track.type === 'normal' && stampedDay === day
-            }"
-          >
-            <Icon v-if="day === track.totalDays && track.totalDays > 1" name="gift" size="sm" aria-hidden="true" />
-            <template v-else>{{ day }}</template>
-          </li>
-        </ol>
+    <div class="flex items-center gap-1 sm:gap-3">
+      <button v-if="showArrows" type="button" class="btn btn-secondary grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 sm:h-10 sm:w-10" :aria-label="t('editorial.journal.previousActivity')" @click="move(-1)">
+        <Icon name="chevronLeft" size="sm" aria-hidden="true" />
+      </button>
 
-        <div v-if="track.type === 'normal'" class="relative flex flex-1 flex-col justify-center py-4">
-          <Transition name="reward-float">
-            <span
-              v-if="floatingReward"
-              class="journal-reward-float editorial-tabular pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-            >
-              +${{ floatingReward }}
-            </span>
-          </Transition>
+      <div class="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:gap-5" :class="{ 'lg:grid-cols-2': visibleCount === 2 }" aria-live="polite">
+        <article v-for="activity in visibleActivities" :key="activity.id" class="editorial-panel flex min-h-[210px] min-w-0 flex-col rounded-xl p-3 sm:p-5">
+          <template v-if="activity.type === 'checkin'">
+            <div class="mb-3.5 flex items-center justify-between gap-2">
+              <h3 class="flex items-center gap-1.5 text-sm font-semibold">
+                <Icon name="calendar" size="sm" class="shrink-0 text-[var(--ed-text-muted)]" aria-hidden="true" />
+                <span>{{ t('editorial.journal.normal') }}</span>
+              </h3>
+              <span class="editorial-tabular text-xs text-[var(--ed-text-muted)]">{{ t('editorial.journal.days', { count: normalDays, total: normalCycleDays }) }}</span>
+            </div>
+            <ol class="flex flex-wrap items-center gap-2">
+              <li
+                v-for="day in normalCycleDays"
+                :key="day"
+                :aria-label="t('editorial.journal.day', { day })"
+                class="journal-tile editorial-tabular flex h-9 w-9 items-center justify-center rounded-lg border text-xs font-semibold"
+                :class="{
+                  'journal-tile-complete': day <= normalDays,
+                  'journal-tile-pending': day > normalDays && day < normalCycleDays,
+                  'journal-tile-gift': day === normalCycleDays && day > normalDays,
+                  'journal-tile-stamp': stampedDay === day
+                }"
+              >
+                <Icon v-if="day === normalCycleDays && normalCycleDays > 1" name="gift" size="sm" aria-hidden="true" />
+                <template v-else>{{ day }}</template>
+              </li>
+            </ol>
 
-          <div
-            v-if="statusLoadError"
-            class="flex flex-col items-center gap-2 text-center"
-          >
-            <p class="text-xs text-[var(--ed-text-secondary)]">{{ t('editorial.journal.loadFailed') }}</p>
-            <button
-              type="button"
-              class="btn btn-secondary rounded-full px-4 py-1.5 text-xs font-medium"
-              :disabled="statusLoading"
-              @click="loadCheckinStatus"
-            >
-              {{ t('editorial.journal.retry') }}
-            </button>
-          </div>
-          <div
-            v-else-if="checkedToday"
-            class="journal-checked-pill editorial-tabular flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-medium"
-            :class="{ 'journal-checked-pop': justCheckedIn }"
-          >
-            <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <circle cx="10" cy="10" r="7.5" />
-              <path d="M6.8 10.2l2.2 2.2 4.3-4.6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>{{ checkedBadgeText }}</span>
-          </div>
-          <button
-            v-else
-            type="button"
-            class="btn btn-primary w-full rounded-full py-2.5 text-sm font-medium"
-            :disabled="submitting || !canCheckin"
-            @click="handleCheckin"
-          >
-            {{ submitting ? t('editorial.journal.checkingIn') : !backendEnabled ? t('editorial.journal.disabled') : t('editorial.journal.checkin') }}
-          </button>
-          <p v-if="!checkedToday && ineligibleReason" class="mt-1.5 text-center text-[11px] text-[var(--ed-text-muted)]">
-            {{ ineligibleReason }}
-          </p>
-        </div>
-        <div v-else class="space-y-2 py-4 text-xs">
-          <div class="flex flex-wrap justify-between gap-1">
-            <span class="text-[var(--ed-text-secondary)]">{{ t('editorial.journal.todayUsage') }}</span>
-            <span class="editorial-tabular font-medium">{{ todayTokens === null ? '—' : formatCompactTokens(todayTokens) }} <span class="font-normal text-[var(--ed-text-muted)]">/ {{ formatCompactTokens(target) }} Token</span></span>
-          </div>
-          <progress class="journal-progress block h-1.5 w-full" :aria-label="t('editorial.journal.todayUsage')" :value="todayTokens ?? undefined" :max="target" />
-          <p v-if="todayTokens !== null" class="text-[11px] text-[var(--ed-text-muted)]">{{ remaining ? t('editorial.journal.remaining', { tokens: formatCompactTokens(remaining) }) : t('editorial.journal.reached') }}</p>
-        </div>
+            <div class="relative flex flex-1 flex-col justify-center py-4">
+              <Transition name="reward-float">
+                <span
+                  v-if="floatingReward"
+                  class="journal-reward-float editorial-tabular pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                >
+                  +${{ floatingReward }}
+                </span>
+              </Transition>
 
-        <dl class="mt-auto flex flex-wrap gap-x-8 gap-y-2 border-t border-[var(--ed-border)] pt-3 text-xs">
-          <div v-for="reward in track.rewards" :key="reward.label">
-            <dt class="text-[11px] text-[var(--ed-text-muted)]">{{ t(`editorial.journal.${reward.label}`, { total: track.totalDays }) }}</dt>
-            <dd class="editorial-tabular mt-1 font-semibold">${{ reward.value }}</dd>
-          </div>
-        </dl>
+              <div
+                v-if="statusLoadError"
+                class="flex flex-col items-center gap-2 text-center"
+              >
+                <p class="text-xs text-[var(--ed-text-secondary)]">{{ t('editorial.journal.loadFailed') }}</p>
+                <button
+                  type="button"
+                  class="btn btn-secondary rounded-full px-4 py-1.5 text-xs font-medium"
+                  :disabled="statusLoading"
+                  @click="loadCheckinStatus"
+                >
+                  {{ t('editorial.journal.retry') }}
+                </button>
+              </div>
+              <div
+                v-else-if="checkedToday"
+                class="journal-checked-pill editorial-tabular flex w-full items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-medium"
+                :class="{ 'journal-checked-pop': justCheckedIn }"
+              >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7.5" />
+                  <path d="M6.8 10.2l2.2 2.2 4.3-4.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>{{ checkedBadgeText }}</span>
+              </div>
+              <button
+                v-else
+                type="button"
+                class="btn btn-primary w-full rounded-full py-2.5 text-sm font-medium"
+                :disabled="submitting || !canCheckin"
+                @click="handleCheckin"
+              >
+                {{ submitting ? t('editorial.journal.checkingIn') : !backendEnabled ? t('editorial.journal.disabled') : t('editorial.journal.checkin') }}
+              </button>
+              <p v-if="!checkedToday && ineligibleReason" class="mt-1.5 text-center text-[11px] text-[var(--ed-text-muted)]">
+                {{ ineligibleReason }}
+              </p>
+            </div>
+            <dl class="mt-auto flex flex-wrap gap-x-8 gap-y-2 border-t border-[var(--ed-border)] pt-3 text-xs">
+              <div v-for="reward in checkinRewards" :key="reward.label">
+                <dt class="text-[11px] text-[var(--ed-text-muted)]">{{ t(`editorial.journal.${reward.label}`, { total: normalCycleDays }) }}</dt>
+                <dd class="editorial-tabular mt-1 font-semibold">${{ reward.value }}</dd>
+              </div>
+            </dl>
+          </template>
+
+          <template v-else>
+            <div class="mb-4 space-y-2">
+              <h3 class="break-words text-sm font-semibold">{{ activity.name }}</h3>
+              <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <span v-if="activity.period" class="editorial-pill rounded-full px-2 py-0.5">{{ t(`editorial.journal.periods.${activity.period}`) }}</span>
+                <span class="rounded-full px-2 py-0.5" :class="activity.completed || activity.claimed ? 'journal-checked-pill' : 'editorial-pill'">{{ activityStatus(activity) }}</span>
+                <span v-if="activity.cycles" class="editorial-pill rounded-full px-2 py-0.5">{{ t('editorial.journal.cycles', { count: activity.cycles }) }}</span>
+              </div>
+            </div>
+            <div class="space-y-2 pb-4">
+              <progress v-if="activity.target && activity.target > 0" class="journal-progress block h-1.5 w-full" :aria-label="activity.name" :value="Math.max(0, activity.current ?? 0)" :max="activity.target" />
+              <p v-if="activity.progress_text" class="break-words text-xs text-[var(--ed-text-secondary)]">{{ activity.progress_text }}</p>
+            </div>
+            <dl v-if="activity.reward_text" class="mt-auto border-t border-[var(--ed-border)] pt-3 text-xs">
+              <dt class="text-[11px] text-[var(--ed-text-muted)]">{{ t(activity.type === 'periodic_task' ? 'editorial.journal.cycleReward' : 'editorial.journal.taskReward') }}</dt>
+              <dd class="mt-1 break-words font-medium">{{ activity.reward_text }}</dd>
+            </dl>
+          </template>
+        </article>
       </div>
+
+      <button v-if="showArrows" type="button" class="btn btn-secondary grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 sm:h-10 sm:w-10" :aria-label="t('editorial.journal.nextActivity')" @click="move(1)">
+        <Icon name="chevronRight" size="sm" aria-hidden="true" />
+      </button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { checkinAPI, type WebCheckinStatus } from '@/api/checkin'
+import { checkinAPI, type WebCheckinStatus, type WorkbenchActivity } from '@/api/checkin'
 import { useAppStore, useAuthStore } from '@/stores'
-import { useWorkbenchPreferences, workbenchDate } from '@/composables/useWorkbenchPreferences'
+import { workbenchDate } from '@/composables/useWorkbenchPreferences'
 
-const props = defineProps<{ todayTokens: number | null }>()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
-const { checkin } = useWorkbenchPreferences()
 
 const today = ref(workbenchDate())
-const target = 100_000_000
 const backendStatus = ref<WebCheckinStatus | null>(null)
 const statusLoading = ref(false)
 const statusLoadError = ref(false)
@@ -144,7 +163,33 @@ const stampedDay = ref<number | null>(null)
 const justCheckedIn = ref(false)
 const floatingReward = ref('')
 
-const remaining = computed(() => Math.max(0, target - (props.todayTokens ?? 0)))
+const desktop = useMediaQuery('(min-width: 1024px)')
+const startIndex = ref(0)
+const activities = computed<WorkbenchActivity[]>(() => backendStatus.value?.activities ?? [
+  { id: 'checkin', type: 'checkin', name: t('editorial.journal.normal'), order: 0 }
+])
+const hasCheckin = computed(() => activities.value.some(activity => activity.type === 'checkin'))
+const visibleCount = computed(() => Math.min(activities.value.length, desktop.value ? 2 : 1))
+const showArrows = computed(() => activities.value.length > visibleCount.value)
+const visibleActivities = computed(() => {
+  const list = activities.value
+  const start = showArrows.value ? startIndex.value : 0
+  return Array.from({ length: visibleCount.value }, (_, offset) => list[(start + offset) % list.length]!)
+})
+
+function move(direction: number) {
+  const length = activities.value.length
+  startIndex.value = (startIndex.value % length + direction + length) % length
+}
+
+function activityStatus(activity: WorkbenchActivity) {
+  if (activity.status === 'unbound') return t('editorial.journal.status.unbound')
+  if (activity.status === 'pending') return t('editorial.journal.status.pending')
+  if (activity.type === 'growth_task' && activity.claimed) return t('editorial.journal.status.claimed')
+  if (activity.completed) return t('editorial.journal.status.completed')
+  return t('editorial.journal.status.inProgress')
+}
+
 const backendEnabled = computed(() => backendStatus.value ? backendStatus.value.enabled : true)
 const ineligibleReason = computed(() => backendStatus.value?.ineligible_reason || '')
 const canCheckin = computed(() => {
@@ -208,17 +253,13 @@ function formatRange(min: number, max: number): string {
   return `${formatRewardAmount(min)}–${formatRewardAmount(max)}`
 }
 
-const tracks = computed(() => {
+const checkinRewards = computed(() => {
   const status = backendStatus.value
   const dailyRange = status ? formatRange(status.min_amount, status.max_amount) : '—'
   const streakRange = status ? formatRange(status.streak_min_amount, status.streak_max_amount) : '—'
-  const normalRewards = normalCycleDays.value > 1
+  return normalCycleDays.value > 1
     ? [{ label: 'dailyReward', value: dailyRange }, { label: 'fullReward', value: streakRange }]
     : [{ label: 'dailyReward', value: dailyRange }]
-  return [
-    { type: 'normal', days: normalDays.value, totalDays: normalCycleDays.value, rewards: normalRewards },
-    { type: 'plus', days: checkin.plusDays, totalDays: 7, rewards: [{ label: 'dailyReward', value: '0.10–1.00' }, { label: 'fullReward', value: '1.00–5.00' }] }
-  ]
 })
 
 let animationTimer: ReturnType<typeof setTimeout> | undefined
@@ -281,17 +322,6 @@ async function handleCheckin() {
   } finally {
     submitting.value = false
   }
-}
-
-function formatCompactTokens(tokens: number) {
-  if (locale.value.startsWith('zh')) {
-    if (tokens >= 100_000_000) return `${+(tokens / 100_000_000).toFixed(1)}亿`
-    if (tokens >= 10_000) return `${+(tokens / 10_000).toFixed(1)}万`
-    return tokens.toLocaleString(locale.value)
-  }
-  if (tokens >= 1_000_000) return `${+(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1_000) return `${+(tokens / 1_000).toFixed(1)}K`
-  return tokens.toLocaleString(locale.value)
 }
 
 function closeHistory(event: KeyboardEvent) {

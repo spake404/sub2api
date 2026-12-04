@@ -3,7 +3,7 @@ export default {
   support: '联系客服', supportUnavailable: '暂未配置客服联系方式',
   settings: {
     title: '工作台模块', local: '这些设置保存在当前浏览器中，后端持久化接入前仅供预览。',
-    checkin: '签到手账（普通签到 + 签到 Plus）', webChat: 'WebChat 推广卡片', webChatUrl: 'WebChat 地址（可选）',
+    checkin: '工作台活动', webChat: 'WebChat 推广卡片', webChatUrl: 'WebChat 地址（可选）',
     video: 'AI 视频创作卡片', videoUrl: '视频创作地址（可选）', support: '悬浮客服按钮',
     rechargeEstimatorGroups: '充值估算器可选分组', rechargeEstimatorGroupsHint: '勾选后只显示这些分组里有有效 Token 价格的模型。留空时沿用默认列表。',
     rechargeEstimatorModels: '按分组选择模型', rechargeEstimatorModelsHint: '展开分组，勾选要展示的模型。某个分组不勾选任何模型时，展示该分组所有符合条件的模型。',
@@ -20,8 +20,8 @@ export default {
     goSettings: '前往系统设置上传二维码'
   },
   journal: {
-    title: '签到手账', preview: '前端预览', history: '签到记录', emptyHistory: '暂无签到记录',
-    normal: '普通签到', plus: '签到 Plus', days: '{count} / {total} 天', day: '第 {day} 天',
+    title: '活动', preview: '前端预览', history: '签到记录', emptyHistory: '暂无签到记录',
+    normal: '每日签到', days: '{count} / {total} 天', day: '第 {day} 天',
     checkin: '✓ 签到', checked: '今日已签', checkedWithReward: '今日已签 +${amount}',
     checkingIn: '签到中...', disabled: '签到活动暂未开启', loadFailed: '签到状态加载失败，请重试', retry: '重试',
     dailyReward: '每日奖励', fullReward: '集满 {total} 天',
@@ -29,7 +29,10 @@ export default {
     checkinSuccess: '签到成功，获得 ${amount} 余额',
     checkinBonus: '签到成功，获得 ${amount}（含连签奖励 ${bonus}）',
     alreadyCheckedIn: '今日已完成签到（含 QQ 机器人签到）',
-    todayUsage: '今日用量', remaining: '还差 {tokens} 达到目标', reached: '今日已达标'
+    previousActivity: '上一个活动', nextActivity: '下一个活动',
+    periods: { once: '一次性', daily: '每日', weekly: '每周', periodic: '循环' },
+    status: { inProgress: '进行中', completed: '已达标', pending: '待发放', claimed: '奖励已发放', unbound: 'QQ 未绑定' },
+    cycles: '已结算 {count} 轮', taskReward: '奖励', cycleReward: '每轮奖励'
   },
   promo: {
     chat: '开始智能对话', download: '下载客户端', downloadUnavailable: '暂未配置客户端下载地址',

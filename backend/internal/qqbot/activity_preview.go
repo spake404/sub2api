@@ -144,31 +144,16 @@ func (s *Service) PreviewActivities(ctx context.Context, uid int64) (ActivityPre
 	}
 	progress := progressByPeriod["once"]
 	for _, task := range checkin.Growth.PeriodicTasks {
-		if isGrowthAmountDayKind(task.Kind) {
-			var cursor time.Time
-			var cycles int64
-			err = tx.QueryRowContext(ctx, `SELECT last_reward_day,cycles FROM qq_bot_growth_amount_day_progress WHERE user_id=$1 AND task_id=$2 AND kind=$3`, uid, task.ID, task.Kind).Scan(&cursor, &cycles)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return out, err
-			}
-			ok, description := previewPeriodicAmountDays(task, progress, cursor, at)
-			reward := task.reward()
-			status := fmt.Sprintf("已结算 %d 轮", cycles)
-			if ok {
-				status += "；待结算"
-			}
-			out.Tasks = append(out.Tasks, PreviewTask{ID: "periodic:" + task.ID, Name: task.Name, Progress: description, Eligible: out.Bound && c.Enabled && task.Enabled && reward.enabled() && ok, Status: status, Reward: reward.description()})
-			continue
+		state, e := readPeriodicGrowthProgress(ctx, tx, uid, task, progress, at)
+		if e != nil {
+			return out, e
 		}
-		consumed, cycles := decimal.Zero, int64(0)
-		err = tx.QueryRowContext(ctx, `SELECT consumed,cycles FROM qq_bot_periodic_growth_progress WHERE user_id=$1 AND task_id=$2 AND kind=$3`, uid, task.ID, task.Kind).Scan(&consumed, &cycles)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return out, err
+		status := fmt.Sprintf("已结算 %d 轮", state.cycles)
+		if isGrowthAmountDayKind(task.Kind) && state.completed {
+			status += "；待结算"
 		}
-		target := decimal.NewFromFloat(task.Target)
-		remaining := decimal.Max(decimal.Zero, progress.value(task.Kind).Sub(consumed))
 		reward := task.reward()
-		out.Tasks = append(out.Tasks, PreviewTask{ID: "periodic:" + task.ID, Name: task.Name, Progress: periodicProgressText(task.Kind, remaining, target), Eligible: out.Bound && c.Enabled && task.Enabled && reward.enabled() && target.IsPositive() && remaining.GreaterThanOrEqual(target), Status: fmt.Sprintf("已结算 %d 轮", cycles), Reward: reward.description()})
+		out.Tasks = append(out.Tasks, PreviewTask{ID: "periodic:" + task.ID, Name: task.Name, Progress: state.text, Eligible: out.Bound && c.Enabled && task.Enabled && reward.enabled() && state.completed, Status: status, Reward: reward.description()})
 	}
 	for _, milestone := range checkin.Milestones {
 		progress := growthProgress{total: total, streak: streak}
@@ -201,7 +186,7 @@ func (s *Service) PreviewActivities(ctx context.Context, uid int64) (ActivityPre
 	return out, tx.Commit()
 }
 
-func previewPeriodicAmountDays(task GrowthTask, progress growthProgress, cursor, at time.Time) (bool, string) {
+func previewPeriodicAmountDays(task GrowthTask, progress growthProgress, cursor, at time.Time) (float64, bool, string) {
 	dates := dailyGrowthDates(progress, task)
 	unsettled := make([]time.Time, 0, len(dates))
 	for _, date := range dates {
@@ -223,5 +208,5 @@ func previewPeriodicAmountDays(task GrowthTask, progress growthProgress, cursor,
 	if growthAmountDaySource(task.Kind) == "recharge" {
 		source = "有效充值"
 	}
-	return task.Target > 0 && float64(count) >= task.Target, fmt.Sprintf("%s %d/%.0f 天（每日%s满 USD %.2f）", label, count, task.Target, source, task.DailyAmount)
+	return float64(count), task.Target > 0 && float64(count) >= task.Target, fmt.Sprintf("%s %d/%.0f 天（每日%s满 USD %.2f）", label, count, task.Target, source, task.DailyAmount)
 }

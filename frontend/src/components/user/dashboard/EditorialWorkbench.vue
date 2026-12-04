@@ -21,7 +21,7 @@
     </header>
 
     <div class="mx-auto w-full max-w-[1260px] space-y-6 min-[2200px]:-mt-24">
-      <CheckinJournalCard v-if="prefs.checkinEnabled" :today-tokens="stats?.today_tokens ?? null" />
+      <CheckinJournalCard v-if="prefs.checkinEnabled" />
       <EditorialPromoRow :platform-quotas="platformQuotas" :plans-link="plansLink" />
 
       <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">

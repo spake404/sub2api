@@ -1,10 +1,22 @@
-import { qqbotAPI, type QQCheckinConfig, type QQCheckinRewardDistribution } from '@/api/qqbot'
+import { qqbotAPI, type QQCheckinConfig, type QQCheckinRewardDistribution, type QQGrowthTask } from '@/api/qqbot'
 import { normalizeGrowthReward } from './growthReward'
 
+function workbenchFields(config: { workbench_visible?: boolean; workbench_order?: number }, defaultVisible: boolean) {
+  return { workbench_visible: config.workbench_visible ?? defaultVisible, workbench_order: config.workbench_order ?? 0 }
+}
+
 export async function loadCheckinConfig(): Promise<QQCheckinConfig> {
-  const config = await qqbotAPI.checkinConfig()
+  return normalizeCheckinConfig(await qqbotAPI.checkinConfig())
+}
+
+function normalizeCheckinConfig(config: QQCheckinConfig): QQCheckinConfig {
+  const tasks: (Omit<QQGrowthTask, 'reward'> & { reward?: QQGrowthTask['reward'] })[] = config.growth?.tasks ?? [
+    { id: 'binding', name: '完成账号绑定', kind: 'binding', target: 1, chances: config.growth?.binding_chances ?? 0, enabled: (config.growth?.binding_chances ?? 0) > 0 },
+    { id: 'first_usage', name: '首次成功 API 调用', kind: 'usage_count', target: 1, chances: config.growth?.first_usage_chances ?? 0, enabled: (config.growth?.first_usage_chances ?? 0) > 0 }
+  ]
   return {
     ...config,
+    ...workbenchFields(config, true),
     web_checkin_enabled: config.web_checkin_enabled ?? false,
     coupon_template_id: config.coupon_template_id ?? 0,
     coupon_quantity: config.coupon_quantity ?? 0,
@@ -18,11 +30,8 @@ export async function loadCheckinConfig(): Promise<QQCheckinConfig> {
       binding_chances: config.growth?.binding_chances ?? 0,
       first_usage_chances: config.growth?.first_usage_chances ?? 0,
       checkin_30_chances: config.growth?.checkin_30_chances ?? 0,
-      periodic_tasks: (config.growth?.periodic_tasks ?? []).map(task => ({ ...task, reward: normalizeGrowthReward(task.reward, task.chances) })),
-      tasks: (config.growth?.tasks ?? [
-        { id: 'binding', name: '完成账号绑定', kind: 'binding', target: 1, chances: config.growth?.binding_chances ?? 0, enabled: (config.growth?.binding_chances ?? 0) > 0 },
-        { id: 'first_usage', name: '首次成功 API 调用', kind: 'usage_count', target: 1, chances: config.growth?.first_usage_chances ?? 0, enabled: (config.growth?.first_usage_chances ?? 0) > 0 }
-      ]).map(task => ({ ...task, ...(!('period' in task) || !task.period ? { period: 'once' as const } : {}), reward: normalizeGrowthReward('reward' in task ? task.reward : undefined, task.chances) }))
+      periodic_tasks: (config.growth?.periodic_tasks ?? []).map(task => ({ ...task, ...workbenchFields(task, false), reward: normalizeGrowthReward(task.reward, task.chances) })),
+      tasks: tasks.map(task => ({ ...task, ...workbenchFields(task, false), period: task.period || 'once', reward: normalizeGrowthReward(task.reward, task.chances) }))
     }
   }
 }
@@ -33,7 +42,8 @@ let pendingSave = Promise.resolve()
 function saveConfigPatch(version: string | undefined, section: string, patch: Partial<QQCheckinConfig> | ((current: QQCheckinConfig) => Partial<QQCheckinConfig>)): Promise<QQCheckinConfig> {
   const saved = pendingSave.then(async () => {
     const current = await loadCheckinConfig()
-    return qqbotAPI.saveCheckin({ ...current, ...(typeof patch === 'function' ? patch(current) : patch), _version: version, _section: version ? section : undefined })
+    const response = await qqbotAPI.saveCheckin({ ...current, ...(typeof patch === 'function' ? patch(current) : patch), _version: version, _section: version ? section : undefined })
+    return normalizeCheckinConfig(response)
   })
   pendingSave = saved.then(() => undefined, () => undefined)
   return saved
@@ -42,6 +52,7 @@ function saveConfigPatch(version: string | undefined, section: string, patch: Pa
 export function saveCheckinSettings(config: QQCheckinConfig): Promise<QQCheckinConfig> {
   return saveConfigPatch(config._sections?.checkin || config._version, 'checkin', {
     enabled: config.enabled,
+    ...workbenchFields(config, true),
     web_checkin_enabled: config.web_checkin_enabled ?? false,
     coupon_template_id: config.coupon_template_id ?? 0,
     coupon_quantity: config.coupon_quantity ?? 0,
@@ -66,6 +77,6 @@ export function validCheckinDistribution(distribution: QQCheckinRewardDistributi
 }
 
 export function saveGrowthSettings(config: QQCheckinConfig, section: 'tasks' | 'periodic_tasks' = 'tasks'): Promise<QQCheckinConfig> {
-  const tasks = config.growth[section].map(task => ({ ...task, reward: { ...task.reward }, chances: task.reward.type === 'chances' ? task.reward.quantity : 0 }))
+  const tasks = config.growth[section].map(task => ({ ...task, ...workbenchFields(task, false), reward: { ...task.reward }, chances: task.reward.type === 'chances' ? task.reward.quantity : 0 }))
   return saveConfigPatch(config._sections?.[section] || config._version, section, current => ({ growth: { ...current.growth, [section]: tasks } }))
 }
