@@ -615,6 +615,27 @@ func TestOverrideFilesNeverReceiveImmutableCacheHeaders(t *testing.T) {
 	})
 }
 
+func TestFrontendServerQQGroupTrialImage(t *testing.T) {
+	server := &FrontendServer{overrideDir: t.TempDir()}
+	router := gin.New()
+	router.Use(server.Middleware())
+	const imagePath = "/qq-group-trial.jpg"
+	request := func() *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, imagePath, nil))
+		return response
+	}
+
+	require.Equal(t, http.StatusNotFound, request().Code)
+	image := []byte{0xff, 0xd8, 0xff, 0xd9}
+	require.NoError(t, os.WriteFile(filepath.Join(server.overrideDir, imagePath[1:]), image, 0o644))
+	response := request()
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "image/jpeg", response.Header().Get("Content-Type"))
+	require.Equal(t, "no-cache", response.Header().Get("Cache-Control"))
+	require.Equal(t, image, response.Body.Bytes())
+}
+
 func TestFrontendServer_Middleware(t *testing.T) {
 	t.Run("skips_api_routes", func(t *testing.T) {
 		provider := &mockSettingsProvider{

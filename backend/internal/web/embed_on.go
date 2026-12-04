@@ -99,6 +99,15 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			cleanPath = "index.html"
 		}
 
+		// This image is configured per deployment in data/public.
+		if cleanPath == "qq-group-trial.jpg" {
+			c.Header("Cache-Control", "no-cache")
+			if !s.tryServeOverride(c, cleanPath) {
+				c.AbortWithStatus(http.StatusNotFound)
+			}
+			return
+		}
+
 		// For index.html or SPA routes, serve with injected settings
 		if cleanPath == "index.html" || !s.fileExists(cleanPath) {
 			s.serveIndexHTML(c)

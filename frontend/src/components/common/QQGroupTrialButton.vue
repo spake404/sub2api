@@ -3,7 +3,7 @@
     <button
       type="button"
       class="editorial-trial-btn hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors sm:inline-flex"
-      @click="open = true"
+      @click="openTrial"
     >
       <Icon name="gift" size="xs" aria-hidden="true" />
       <span>{{ t('editorial.qqTrial.button') }}</span>
@@ -43,7 +43,8 @@
               v-if="qrSrc"
               :src="qrSrc"
               :alt="t('editorial.qqTrial.qrAlt')"
-              class="max-h-56 w-auto rounded-lg object-contain"
+              class="max-h-[min(56dvh,28rem)] w-auto rounded-lg object-contain"
+              @error="onQrLoadError"
             />
             <div v-else class="space-y-2 py-6 text-xs text-[var(--ed-text-muted)]">
               <p>{{ t('editorial.qqTrial.unconfigured') }}</p>
@@ -75,8 +76,19 @@ const authStore = useAuthStore()
 const { prefs } = useWorkbenchPreferences()
 
 const open = ref(false)
+const defaultQrUnavailable = ref(false)
 const isAdmin = computed(() => authStore.user?.role === 'admin')
-const qrSrc = computed(() => sanitizeQrImageSrc(prefs.qqGroupQrCode))
+const localQrSrc = computed(() => sanitizeQrImageSrc(prefs.qqGroupQrCode))
+const qrSrc = computed(() => localQrSrc.value || (defaultQrUnavailable.value ? '' : '/qq-group-trial.jpg'))
+
+function openTrial() {
+  defaultQrUnavailable.value = false
+  open.value = true
+}
+
+function onQrLoadError() {
+  if (!localQrSrc.value) defaultQrUnavailable.value = true
+}
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && open.value) {
