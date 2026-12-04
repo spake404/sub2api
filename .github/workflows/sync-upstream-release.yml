@@ -1,0 +1,460 @@
+name: Sync Upstream Release & Package
+
+on:
+  schedule:
+    # 每天北京时间 04:17（UTC 20:17）自动检查一次 ranxi2001/sub2api 最新正式 Release
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+    inputs:
+      force_package:
+        description: '即使上游无新版本，也对当前 main 分支立即打 Tag 并构建发布包与 GHCR 镜像'
+        required: false
+        type: boolean
+        default: false
+      simple_release:
+        description: '简化打包（仅构建 x86_64 GHCR 镜像，跳过多平台二进制包与 reauth-runtime）'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: sync-upstream-release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: ranxi2001/sub2api
+
+jobs:
+  sync-upstream:
+    name: Check & Merge Upstream Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      should_package: ${{ steps.sync.outputs.should_package }}
+      release_tag: ${{ steps.sync.outputs.release_tag }}
+      simple_release: ${{ steps.sync.outputs.simple_release }}
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync latest upstream release and prepare tag
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_PACKAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.force_package == true }}
+          SIMPLE_INPUT: ${{ (github.event_name == 'workflow_dispatch' && inputs.simple_release == true) || vars.SIMPLE_RELEASE == 'true' }}
+        run: |
+          set -euo pipefail
+
+          echo "simple_release=${SIMPLE_INPUT}" >> "$GITHUB_OUTPUT"
+
+          RELEASE_JSON=$(gh api "repos/${UPSTREAM_REPO}/releases/latest")
+          UPSTREAM_TAG=$(jq -r '.tag_name' <<< "$RELEASE_JSON")
+          UPSTREAM_URL=$(jq -r '.html_url' <<< "$RELEASE_JSON")
+          if [[ -z "$UPSTREAM_TAG" || "$UPSTREAM_TAG" == "null" ]]; then
+            echo "::error::无法获取 ${UPSTREAM_REPO} 的最新 Release"
+            exit 1
+          fi
+          echo "检测到上游最新正式 Release: ${UPSTREAM_TAG} (${UPSTREAM_URL})"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || \
+            git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch upstream "refs/tags/${UPSTREAM_TAG}:refs/remotes/upstream-tags/${UPSTREAM_TAG}" --no-tags
+          UPSTREAM_COMMIT=$(git rev-parse --verify "refs/remotes/upstream-tags/${UPSTREAM_TAG}^{commit}")
+          echo "上游 ${UPSTREAM_TAG} 对应提交: ${UPSTREAM_COMMIT}"
+
+          SYNCED_NEW=false
+          if git merge-base --is-ancestor "$UPSTREAM_COMMIT" HEAD; then
+            echo "当前 main 已包含上游 ${UPSTREAM_TAG}。"
+          else
+            echo "发现上游新版本 ${UPSTREAM_TAG}，开始自动合并到 main..."
+            if git merge --no-edit -m "chore(sync): merge upstream release ${UPSTREAM_TAG}" "$UPSTREAM_COMMIT"; then
+              git push origin HEAD:refs/heads/main
+              SYNCED_NEW=true
+              echo "已成功将 ${UPSTREAM_TAG} 合入 main 并推送。"
+            else
+              CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+              git merge --abort || true
+              SYNC_BRANCH="sync/upstream-${UPSTREAM_TAG}"
+              git push --force origin "${UPSTREAM_COMMIT}:refs/heads/${SYNC_BRANCH}"
+
+              ISSUE_TITLE="[Sync Conflict] 上游 ${UPSTREAM_TAG} 自动合并存在冲突"
+              EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${ISSUE_TITLE}\" in:title" --json number --jq 'length')
+              if [[ "$EXISTING" == "0" ]]; then
+                BODY=$(cat <<EOF
+          上游仓库 [\`${UPSTREAM_REPO}\`](${UPSTREAM_URL}) 发布了新版本 **\`${UPSTREAM_TAG}\`**，自动合入 \`main\` 时检测到定制代码冲突，已中止自动覆盖以保护定制改动。
+
+          ### 冲突文件
+          \`\`\`text
+          ${CONFLICTS}
+          \`\`\`
+
+          ### 本地处理步骤
+          \`\`\`bash
+          git fetch origin
+          git checkout main
+          git pull origin main
+          git merge origin/${SYNC_BRANCH}
+          # 解决冲突后提交并推送：
+          git push origin main
+          \`\`\`
+          解决并推送后，可在 Actions 页面手动运行 **Sync Upstream Release & Package** 并勾选 \`force_package\` 完成自动打包。
+          EOF
+                )
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$BODY"
+              fi
+              echo "::error::合并 ${UPSTREAM_TAG} 时发生代码冲突，已推送到 ${SYNC_BRANCH} 并创建 Issue 提醒。"
+              exit 1
+            fi
+          fi
+
+          if [[ "$SYNCED_NEW" != "true" && "$FORCE_PACKAGE" != "true" ]]; then
+            echo "无需触发打包（无上游新版本且未勾选 force_package）。"
+            echo "should_package=false" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git fetch origin --tags --force
+          BASE_VERSION=$(tr -d '[:space:]' < backend/cmd/server/VERSION)
+          CANDIDATE_TAG="v${BASE_VERSION}"
+
+          if git rev-parse -q --verify "refs/tags/${CANDIDATE_TAG}" >/dev/null; then
+            EXISTING_TAG_SHA=$(git rev-parse --verify "refs/tags/${CANDIDATE_TAG}^{commit}")
+            HEAD_SHA=$(git rev-parse HEAD)
+            if [[ "$EXISTING_TAG_SHA" == "$HEAD_SHA" ]] && ! gh release view "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              RELEASE_TAG="$CANDIDATE_TAG"
+            else
+              IDX=1
+              while git rev-parse -q --verify "refs/tags/v${BASE_VERSION}-custom.${IDX}" >/dev/null; do
+                IDX=$((IDX + 1))
+              done
+              RELEASE_TAG="v${BASE_VERSION}-custom.${IDX}"
+            fi
+          else
+            RELEASE_TAG="$CANDIDATE_TAG"
+          fi
+
+          HEAD_SHORT=$(git rev-parse --short HEAD)
+          TAG_NOTE=$(cat <<EOF
+          基于上游 [${UPSTREAM_REPO} ${UPSTREAM_TAG}](${UPSTREAM_URL}) 自动同步与定制构建（Commit: \`${HEAD_SHORT}\`）。
+          EOF
+          )
+          git tag -a -f "$RELEASE_TAG" -m "$TAG_NOTE" HEAD
+          git push origin "refs/tags/${RELEASE_TAG}" --force
+
+          echo "已创建并推送打包标签: ${RELEASE_TAG}"
+          echo "should_package=true" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    name: Prepare Build Matrix
+    needs: sync-upstream
+    if: needs.sync-upstream.outputs.should_package == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      owner_lower: ${{ steps.plan.outputs.owner_lower }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      date: ${{ steps.plan.outputs.date }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      simple: ${{ steps.plan.outputs.simple }}
+    steps:
+      - name: Checkout tagged release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync-upstream.outputs.release_tag }}
+          fetch-depth: 0
+      - name: Stage release tooling
+        run: cp -R .github/release-tools "$RUNNER_TEMP/release-tools"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r "$RUNNER_TEMP/release-tools/requirements-release.txt"
+      - name: Resolve source commit and target matrix
+        id: plan
+        env:
+          REQUESTED_REF: ${{ needs.sync-upstream.outputs.release_tag }}
+          SIMPLE_RELEASE: ${{ needs.sync-upstream.outputs.simple_release }}
+        run: |
+          args=(--ref "$REQUESTED_REF" --allow-version-mismatch)
+          if [[ "$SIMPLE_RELEASE" == "true" ]]; then args+=(--simple); fi
+          python "$RUNNER_TEMP/release-tools/release_matrix.py" plan "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sync-release-tooling
+          path: ${{ runner.temp }}/release-tools/
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sync-version-file
+          path: backend/cmd/server/VERSION
+          retention-days: 1
+
+  build-frontend:
+    name: Build Frontend
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm run build
+        working-directory: frontend
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sync-frontend-dist
+          path: backend/internal/web/dist/
+          retention-days: 1
+
+  build-binaries:
+    name: Build Binaries (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: [prepare, build-frontend]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_DATE: ${{ needs.prepare.outputs.date }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: sync-release-tooling
+          path: ${{ runner.temp }}/release-tools/
+      - uses: actions/download-artifact@v8
+        with:
+          name: sync-version-file
+          path: backend/cmd/server/
+      - uses: actions/download-artifact@v8
+        with:
+          name: sync-frontend-dist
+          path: backend/internal/web/dist/
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: false
+      - name: Verify Go version matches go.mod
+        run: |
+          EXPECTED_GO=$(awk '/^go /{print "go"$2; exit}' backend/go.mod)
+          go version | grep -q "$EXPECTED_GO"
+      - name: Restore target-specific Go cache
+        id: go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: release-go-${{ runner.os }}-${{ runner.arch }}-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('backend/go.mod', 'backend/go.sum') }}-${{ needs.prepare.outputs.sha }}
+          restore-keys: |
+            release-go-${{ runner.os }}-${{ runner.arch }}-${{ matrix.goos }}-${{ matrix.goarch }}-${{ hashFiles('backend/go.mod', 'backend/go.sum') }}-
+            release-go-${{ runner.os }}-${{ runner.arch }}-${{ matrix.goos }}-${{ matrix.goarch }}-
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r "$RUNNER_TEMP/release-tools/requirements-release.txt"
+      - name: Select GoReleaser target
+        env:
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+        run: python "$RUNNER_TEMP/release-tools/release_matrix.py" config build --goos "$TARGET_OS" --goarch "$TARGET_ARCH" --output "$RUNNER_TEMP/goreleaser.matrix.yaml"
+      - name: Build and archive target
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: '~> v2'
+          args: release --snapshot --clean --skip=validate,publish,docker,announce --config=${{ runner.temp }}/goreleaser.matrix.yaml
+        env:
+          GITHUB_REPO_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO_OWNER_LOWER: ${{ needs.prepare.outputs.owner_lower }}
+          GITHUB_REPO_NAME: sub2api
+          DOCKERHUB_USERNAME: skip
+          TAG_MESSAGE: ''
+      - name: Verify and collect target archive
+        env:
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: python "$RUNNER_TEMP/release-tools/release_matrix.py" collect --version "$RELEASE_VERSION" --sha "$RELEASE_SHA" --goos "$TARGET_OS" --goarch "$TARGET_ARCH" --output matrix-output
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sync-release-binary-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: matrix-output/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save updated target cache
+        if: ${{ steps.go-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  build-reauth-runtime:
+    name: Build Reauth Runtime (${{ matrix.arch }})
+    needs: prepare
+    if: needs.prepare.outputs.simple != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and validate portable re-login runtime
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash tools/reauth-runtime/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sync-reauth-runtime-${{ matrix.arch }}
+          path: reauth-output/*.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GHCR Images & GitHub Release
+    needs: [prepare, build-binaries, build-reauth-runtime]
+    if: |
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.build-binaries.result == 'success' &&
+      (needs.build-reauth-runtime.result == 'success' || needs.build-reauth-runtime.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      SIMPLE_RELEASE: ${{ needs.prepare.outputs.simple }}
+      DRY_RUN: 'false'
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: sync-release-tooling
+          path: ${{ runner.temp }}/release-tools/
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sync-release-binary-*
+          path: release-input
+          merge-multiple: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r "$RUNNER_TEMP/release-tools/requirements-release.txt"
+      - name: Verify complete matrix and prepare Docker contexts
+        run: |
+          args=(--version "$RELEASE_VERSION" --sha "$RELEASE_SHA" --input release-input --output .release-context)
+          if [[ "$SIMPLE_RELEASE" == "true" ]]; then args+=(--simple); fi
+          python "$RUNNER_TEMP/release-tools/release_matrix.py" contexts "${args[@]}"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push GHCR Docker images
+        env:
+          DOCKERHUB_USERNAME: skip
+        run: |
+          bash "$RUNNER_TEMP/release-tools/release-images.sh"
+          # 若为 -custom.N 版本，同样更新 ghcr.io/<owner>/sub2api:latest 指向最新定制包
+          if [[ "$RELEASE_VERSION" == *-custom.* ]]; then
+            IMAGE_REPO="ghcr.io/${{ needs.prepare.outputs.owner_lower }}/sub2api"
+            if [[ "$SIMPLE_RELEASE" == "true" ]]; then
+              docker buildx imagetools create --tag "${IMAGE_REPO}:latest" "${IMAGE_REPO}:${RELEASE_VERSION}"
+            else
+              docker buildx imagetools create --tag "${IMAGE_REPO}:latest" \
+                "${IMAGE_REPO}:${RELEASE_VERSION}-amd64" "${IMAGE_REPO}:${RELEASE_VERSION}-arm64"
+            fi
+          fi
+      - name: Get annotated tag notes
+        id: tag_message
+        run: |
+          TAG_MESSAGE=$(git tag -l --format='%(contents:body)' "$RELEASE_TAG")
+          DELIMITER="TAG_MESSAGE_$(openssl rand -hex 16)"
+          {
+            echo "message<<$DELIMITER"
+            echo "$TAG_MESSAGE"
+            echo "$DELIMITER"
+          } >> "$GITHUB_OUTPUT"
+      - name: Prepare publication-only GoReleaser config
+        run: |
+          args=(publish --output "$RUNNER_TEMP/goreleaser.publisher.yaml")
+          if [[ "$SIMPLE_RELEASE" == "true" ]]; then args+=(--simple); fi
+          python "$RUNNER_TEMP/release-tools/release_matrix.py" config "${args[@]}"
+      - name: Publish GitHub Release and archives
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: '~> v2'
+          args: release --clean --skip=validate,before,docker --config=${{ runner.temp }}/goreleaser.publisher.yaml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ needs.prepare.outputs.tag }}
+          TAG_MESSAGE: ${{ steps.tag_message.outputs.message }}
+          GITHUB_REPO_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO_NAME: ${{ needs.prepare.outputs.owner_lower != '' && 'sub2api' || 'sub2api' }}
+          GITHUB_REPO_OWNER_LOWER: ${{ needs.prepare.outputs.owner_lower }}
+          DOCKERHUB_USERNAME: skip
+      - name: Download re-login runtimes
+        if: needs.prepare.outputs.simple != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: sync-reauth-runtime-*
+          path: reauth-output
+          merge-multiple: true
+      - name: Upload verified re-login runtimes to GitHub Release
+        if: needs.prepare.outputs.simple != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" reauth-output/*.tar.gz --repo "$GITHUB_REPOSITORY"
