@@ -386,11 +386,12 @@ type UpdateSettingsRequest struct {
 	APIKeyMultiGroupEnabled *bool `json:"api_key_multi_group_enabled"`
 
 	// Model Plaza feature switches + description
-	ModelPlazaEnabled      *bool                               `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth  *bool                               `json:"model_plaza_require_auth"`
-	ModelPlazaDescription  *string                             `json:"model_plaza_description"`
-	ModelPlazaUSDToCNYRate *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
-	ModelPlazaCurrency     *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
+	ModelPlazaEnabled         *bool                               `json:"model_plaza_enabled"`
+	ModelPlazaRequireAuth     *bool                               `json:"model_plaza_require_auth"`
+	ModelPlazaDescription     *string                             `json:"model_plaza_description"`
+	ModelPlazaUSDToCNYRate    *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
+	ModelPlazaCurrency        *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
+	RechargeEstimatorGroupIDs *[]int64                            `json:"recharge_estimator_group_ids"`
 
 	// Plugin management menu visibility switch; plugin runtime is unaffected.
 	PluginManagementEnabled *bool `json:"plugin_management_enabled"`
@@ -2454,6 +2455,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaRequireAuth
 		}(),
+		RechargeEstimatorGroupIDs: func() []int64 {
+			if req.RechargeEstimatorGroupIDs != nil {
+				return *req.RechargeEstimatorGroupIDs
+			}
+			return previousSettings.RechargeEstimatorGroupIDs
+		}(),
 		ModelPlazaCurrency: func() service.ModelPlazaCurrencySettings {
 			if req.ModelPlazaCurrency != nil {
 				return *req.ModelPlazaCurrency
@@ -2959,12 +2966,13 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionEnabled:      updatedSettings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:  updatedSettings.APIKeyMultiGroupEnabled,
 
-		ModelPlazaEnabled:       updatedSettings.ModelPlazaEnabled,
-		ModelPlazaRequireAuth:   updatedSettings.ModelPlazaRequireAuth,
-		ModelPlazaDescription:   updatedSettings.ModelPlazaDescription,
-		ModelPlazaUSDToCNYRate:  updatedSettings.ModelPlazaUSDToCNYRate,
-		ModelPlazaCurrency:      updatedSettings.ModelPlazaCurrency,
-		PluginManagementEnabled: updatedSettings.PluginManagementEnabled,
+		ModelPlazaEnabled:         updatedSettings.ModelPlazaEnabled,
+		ModelPlazaRequireAuth:     updatedSettings.ModelPlazaRequireAuth,
+		ModelPlazaDescription:     updatedSettings.ModelPlazaDescription,
+		ModelPlazaUSDToCNYRate:    updatedSettings.ModelPlazaUSDToCNYRate,
+		ModelPlazaCurrency:        updatedSettings.ModelPlazaCurrency,
+		RechargeEstimatorGroupIDs: updatedSettings.RechargeEstimatorGroupIDs,
+		PluginManagementEnabled:   updatedSettings.PluginManagementEnabled,
 
 		SupportTicketEnabled: updatedSettings.SupportTicketEnabled,
 		SupportTicket:        updatedSettings.SupportTicket,

@@ -547,6 +547,8 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	settings.ModelPlazaCurrency = plazaCurrency
 	plazaCurrencyJSON, _ := json.Marshal(plazaCurrency)
 	updates[SettingKeyModelPlazaCurrency] = string(plazaCurrencyJSON)
+	groupIDsJSON, _ := json.Marshal(normalizeRechargeEstimatorGroupIDs(settings.RechargeEstimatorGroupIDs))
+	updates[SettingKeyRechargeEstimatorGroupIDs] = string(groupIDsJSON)
 	updates[SettingKeyModelPlazaUSDToCNYRate] = strconv.FormatFloat(settings.ModelPlazaUSDToCNYRate, 'f', -1, 64)
 	updates[SettingKeyPluginManagementEnabled] = strconv.FormatBool(settings.PluginManagementEnabled)
 

@@ -595,9 +595,10 @@ const (
 
 	// SettingKeyModelPlazaDescription stores the Markdown blurb rendered at the top of
 	// the Model Plaza page (global pricing notes, exchange rate, promotions, ...).
-	SettingKeyModelPlazaDescription  = "model_plaza_description"
-	SettingKeyModelPlazaUSDToCNYRate = "model_plaza_usd_to_cny_rate"
-	SettingKeyModelPlazaCurrency     = "model_plaza_currency"
+	SettingKeyModelPlazaDescription     = "model_plaza_description"
+	SettingKeyModelPlazaUSDToCNYRate    = "model_plaza_usd_to_cny_rate"
+	SettingKeyModelPlazaCurrency        = "model_plaza_currency"
+	SettingKeyRechargeEstimatorGroupIDs = "recharge_estimator_group_ids"
 
 	// SettingKeyPluginManagementEnabled controls sidebar visibility only; it does
 	// not stop or otherwise change already loaded plugin runtimes.

@@ -7877,6 +7877,20 @@
             </div>
 
             <ModelPlazaCurrencySettings v-if="form.model_plaza_enabled" v-model="form.model_plaza_currency" />
+            <fieldset v-if="form.model_plaza_enabled" class="space-y-2">
+              <legend class="text-sm font-medium">{{ t('editorial.settings.rechargeEstimatorGroups') }}</legend>
+              <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('editorial.settings.rechargeEstimatorGroupsHint') }}</p>
+              <div class="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">
+                <label v-for="group in rechargeEstimatorGroups" :key="group.id" class="flex items-center gap-2 text-sm">
+                  <input v-model="form.recharge_estimator_group_ids" type="checkbox" :value="group.id" />
+                  {{ group.name }}
+                </label>
+                <label v-for="id in (form.recharge_estimator_group_ids ?? []).filter(id => !rechargeEstimatorGroups.some(group => group.id === id))" :key="id" class="flex items-center gap-2 text-sm">
+                  <input v-model="form.recharge_estimator_group_ids" type="checkbox" :value="id" />
+                  #{{ id }}
+                </label>
+              </div>
+            </fieldset>
             <div v-if="form.model_plaza_enabled">
               <label for="plaza-exchange-rate" class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t('admin.settings.features.modelPlaza.displayExchangeRate') }}
@@ -10831,6 +10845,7 @@ const form = reactive<SettingsForm>({
   model_plaza_description: '',
   model_plaza_usd_to_cny_rate: 7,
   model_plaza_currency: defaultPlazaCurrencySettings(),
+  recharge_estimator_group_ids: [] as number[],
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
   // Support tickets (网站工单) switch + form config
@@ -11859,6 +11874,7 @@ async function loadSettings() {
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }
+    form.recharge_estimator_group_ids = settings.recharge_estimator_group_ids ?? [];
     syncCaptchaProviderSelection();
     if (!form.claude_oauth_system_prompt_blocks?.trim()) {
       form.claude_oauth_system_prompt_blocks =
@@ -12040,9 +12056,12 @@ async function loadSettings() {
   }
 }
 
+const rechargeEstimatorGroups = ref<AdminGroup[]>([]);
+
 async function loadSubscriptionGroups() {
   try {
     const groups = await adminAPI.groups.getAll();
+    rechargeEstimatorGroups.value = groups.filter(group => group.subscription_type !== "subscription");
     subscriptionGroups.value = groups.filter(
       (group) =>
         group.subscription_type === "subscription" && group.status === "active",
@@ -12671,6 +12690,7 @@ async function saveSettings() {
       model_plaza_description: form.model_plaza_description,
       model_plaza_usd_to_cny_rate: form.model_plaza_usd_to_cny_rate,
       model_plaza_currency: form.model_plaza_currency,
+      recharge_estimator_group_ids: form.recharge_estimator_group_ids,
       plugin_management_enabled: form.plugin_management_enabled,
       // Support tickets: blank category rows are dropped; the server trims and deduplicates.
       support_ticket_enabled: form.support_ticket_enabled,

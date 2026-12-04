@@ -99,6 +99,7 @@
                 <RechargeCreditEstimator
                   :credited-amount="validAmount > 0 ? creditedAmount : 0"
                   :bonus-amount="showBonusRow ? bonusQuote.bonus : 0"
+                  :payment-quote="estimatorPaymentQuote"
                   :excited="payButtonHovered"
                 />
               </div>
@@ -856,6 +857,11 @@ const feeRateLabel = computed(() => feeRangeVaries.value
   : String(selectedFeeRange.value.min))
 const hasFee = computed(() => selectedFeeRange.value.max > 0)
 const rechargeQuote = computed(() => methodQuote(payBaseAmount.value, selectedMethod.value))
+const estimatorPaymentQuote = computed(() => {
+  if (!selectedMethod.value || validAmount.value <= 0 ||
+      (selectedCouponId.value && (couponPending.value || couponQuote.value === null))) return undefined
+  return { currency: selectedCurrency.value, min: rechargeQuote.value.min.total, max: rechargeQuote.value.max.total }
+})
 const showActualPay = computed(() => hasFee.value || discountAmount.value > 0)
 
 function formatQuoteRange(quote: ReturnType<typeof methodQuote>, field: 'fee' | 'total'): string {

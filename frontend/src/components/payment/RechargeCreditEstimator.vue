@@ -71,11 +71,11 @@
 
               <!-- Discount badge with black tooltip -->
               <span
-                v-if="activeModel.discountLabel"
+                v-if="officialPriceShare"
                 class="group/tip relative inline-flex cursor-default items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
                 @click.stop
               >
-                {{ activeModel.discountLabel }}
+                {{ t('editorial.payment.officialPriceShare', { share: officialPriceShare }) }}
                 <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 -translate-x-1/2 whitespace-nowrap rounded-xl bg-[#111318] px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
                   {{ t('editorial.payment.discountTooltip') }}
                 </span>
@@ -86,7 +86,7 @@
                 class="group/tip editorial-tabular relative inline-flex cursor-default items-center rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ed-text-secondary)]"
                 @click.stop
               >
-                ×{{ activeModel.rate }}
+                {{ t('editorial.payment.siteRate', { rate: activeModel.rate }) }}
                 <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 w-max max-w-[230px] -translate-x-1/2 whitespace-normal rounded-xl bg-[#111318] px-3 py-2 text-left text-xs font-medium leading-relaxed text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
                   {{ t('editorial.payment.rateTooltip', { rate: activeModel.rate }) }}
                 </span>
@@ -119,14 +119,8 @@
               >
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-sm font-semibold text-[var(--ed-text)]">{{ item.displayName }}</span>
-                  <span
-                    v-if="item.discountLabel"
-                    class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-                  >
-                    {{ item.discountLabel }}
-                  </span>
                   <span class="editorial-tabular rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ed-text-secondary)]">
-                    ×{{ item.rate }}
+                    {{ t('editorial.payment.siteRate', { rate: item.rate }) }}
                   </span>
                 </div>
                 <span class="truncate text-xs text-[var(--ed-text-muted)]">
@@ -176,7 +170,7 @@ interface EstimatorModel {
   platform: string
   groupName: string
   rate: number
-  discountLabel: string
+  officialUsdPerTurn: number | null
   inputPer1M: number
   outputPer1M: number
 }
@@ -185,6 +179,7 @@ const props = withDefaults(defineProps<{
   creditedAmount: number
   bonusAmount?: number
   excited?: boolean
+  paymentQuote?: { currency: string; min: number; max: number }
 }>(), {
   bonusAmount: 0,
   excited: false
@@ -198,18 +193,35 @@ const isHappy = computed(() => props.excited || mascotHovered.value)
 
 const estimatorModels = ref<EstimatorModel[]>([])
 const selectedModelKey = ref('')
+const usdToCny = ref<number>()
 
 const activeModel = computed(
   () => estimatorModels.value.find((item) => item.key === selectedModelKey.value) ?? estimatorModels.value[0]
 )
 
-const estimatedTurns = computed(() => {
-  const budget = Math.max(0, props.creditedAmount)
+const balancePerTurn = computed(() => {
   const model = activeModel.value
-  if (!budget || !model) return 0
-  const costPerTurn = (4000 / 1_000_000) * model.inputPer1M + (1000 / 1_000_000) * model.outputPer1M
-  if (costPerTurn <= 0) return 0
-  return Math.floor(budget / costPerTurn)
+  return model ? 0.004 * model.inputPer1M + 0.001 * model.outputPer1M : 0
+})
+
+const estimatedTurns = computed(() => balancePerTurn.value > 0
+  ? Math.floor(Math.max(0, props.creditedAmount) / balancePerTurn.value)
+  : 0)
+
+const officialPriceShare = computed(() => {
+  const quote = props.paymentQuote
+  const fx = usdToCny.value
+  const officialUsd = activeModel.value?.officialUsdPerTurn
+  if (!quote || !fx || !Number.isFinite(fx) || fx <= 0 || !officialUsd || props.creditedAmount <= 0 ||
+      ![quote.min, quote.max].every(amount => Number.isFinite(amount) && amount > 0) ||
+      (quote.currency !== 'CNY' && quote.currency !== 'USD')) return ''
+
+  const cnyPerPaymentUnit = quote.currency === 'USD' ? fx : 1
+  const sharePerPaymentUnit = balancePerTurn.value * cnyPerPaymentUnit / (props.creditedAmount * officialUsd * fx)
+  const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
+  const min = percent.format(quote.min * sharePerPaymentUnit)
+  const max = percent.format(quote.max * sharePerPaymentUnit)
+  return min === max ? min : `${min}–${max}`
 })
 
 const estimatedInputTokens = computed(() => estimatedTurns.value * 4000)
@@ -253,9 +265,13 @@ onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
   try {
     const plaza = await getModelPlaza()
+    usdToCny.value = plaza.usd_to_cny_rate
     const groups = plaza.groups ?? []
+    const configuredGroups = plaza.recharge_estimator_group_ids
+    const allowedGroups = configuredGroups && new Set(configuredGroups)
     const loaded: EstimatorModel[] = []
     for (const group of groups) {
+      if (allowedGroups && !allowedGroups.has(group.id)) continue
       if (group.subscription_type === 'subscription') continue
       const rate = group.user_rate_multiplier ?? group.rate_multiplier
       if (!Number.isFinite(rate) || rate <= 0) continue
@@ -265,7 +281,12 @@ onMounted(async () => {
         const rawOut = model.pricing.output_price
         if (typeof rawIn === 'number' && Number.isFinite(rawIn) && rawIn > 0 &&
             typeof rawOut === 'number' && Number.isFinite(rawOut) && rawOut > 0) {
-          const discountPct = rate < 1 ? Math.round((1 - rate) * 100) : 0
+          const officialIn = model.official_pricing?.input_price
+          const officialOut = model.official_pricing?.output_price
+          const officialUsdPerTurn = typeof officialIn === 'number' && Number.isFinite(officialIn) && officialIn > 0 &&
+            typeof officialOut === 'number' && Number.isFinite(officialOut) && officialOut > 0
+            ? 4000 * officialIn + 1000 * officialOut
+            : null
           loaded.push({
             key: `${group.id}:${model.name}`,
             displayName: formatDisplayName(model.name),
@@ -273,14 +294,14 @@ onMounted(async () => {
             platform: model.platform || group.platform || '',
             groupName: group.name,
             rate,
-            discountLabel: discountPct > 0 ? `-${discountPct}%` : '',
+            officialUsdPerTurn,
             inputPer1M: rawIn * 1_000_000 * rate,
             outputPer1M: rawOut * 1_000_000 * rate
           })
         }
       }
     }
-    estimatorModels.value = loaded.slice(0, 12)
+    estimatorModels.value = allowedGroups ? loaded : loaded.slice(0, 12)
     selectedModelKey.value = estimatorModels.value[0]?.key ?? ''
   } catch {
     estimatorModels.value = []

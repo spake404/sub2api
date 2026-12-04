@@ -2,6 +2,7 @@ package handler
 
 import (
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -103,10 +104,11 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
-	Description  string                             `json:"description"`
-	USDToCNYRate float64                            `json:"usd_to_cny_rate"`
-	Currency     service.ModelPlazaCurrencySettings `json:"currency"`
-	Groups       []modelPlazaGroup                  `json:"groups"`
+	Description               string                             `json:"description"`
+	USDToCNYRate              float64                            `json:"usd_to_cny_rate"`
+	Currency                  service.ModelPlazaCurrencySettings `json:"currency"`
+	RechargeEstimatorGroupIDs *[]int64                           `json:"recharge_estimator_group_ids,omitempty"`
+	Groups                    []modelPlazaGroup                  `json:"groups"`
 }
 
 // Get 返回模型广场数据。
@@ -165,11 +167,22 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 追加语言缓存维度，保留 CORS 的 Vary: Origin 和用户模型限制。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"), deniedModels)
+	var estimatorGroups *[]int64
+	if len(rt.RechargeEstimatorGroupIDs) > 0 {
+		ids := make([]int64, 0, len(out))
+		for _, group := range out {
+			if slices.Contains(rt.RechargeEstimatorGroupIDs, group.ID) {
+				ids = append(ids, group.ID)
+			}
+		}
+		estimatorGroups = &ids
+	}
 	response.Success(c, modelPlazaResponse{
-		Description:  rt.Description,
-		USDToCNYRate: rt.USDToCNYRate,
-		Currency:     visiblePlazaCurrency(rt.Currency, out),
-		Groups:       out,
+		Description:               rt.Description,
+		USDToCNYRate:              rt.USDToCNYRate,
+		Currency:                  visiblePlazaCurrency(rt.Currency, out),
+		RechargeEstimatorGroupIDs: estimatorGroups,
+		Groups:                    out,
 	})
 }
 

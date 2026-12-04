@@ -99,6 +99,7 @@ export interface ModelPlazaResponse {
   /** 管理员配置的全局价格说明（Markdown）。 */
   description: string
   groups: ModelPlazaGroup[]
+  recharge_estimator_group_ids?: number[]
 }
 
 /** 获取模型广场数据。开关未启用时后端返回 404。 */

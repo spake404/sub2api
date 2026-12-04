@@ -563,11 +563,12 @@ func (s *SettingService) GetAvailableChannelsRuntime(ctx context.Context) Availa
 // ModelPlazaRuntime is the lightweight view of the model-plaza feature consumed
 // by the public plaza handler.
 type ModelPlazaRuntime struct {
-	Enabled      bool
-	RequireAuth  bool
-	Description  string
-	USDToCNYRate float64
-	Currency     ModelPlazaCurrencySettings
+	Enabled                   bool
+	RequireAuth               bool
+	Description               string
+	USDToCNYRate              float64
+	Currency                  ModelPlazaCurrencySettings
+	RechargeEstimatorGroupIDs []int64
 }
 
 // GetModelPlazaRuntime reads the model-plaza feature switches directly from the
@@ -580,16 +581,18 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		SettingKeyModelPlazaDescription,
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
+		SettingKeyRechargeEstimatorGroupIDs,
 	})
 	if err != nil {
 		return ModelPlazaRuntime{Enabled: false}
 	}
 	return ModelPlazaRuntime{
-		Enabled:      vals[SettingKeyModelPlazaEnabled] == "true",
-		RequireAuth:  vals[SettingKeyModelPlazaRequireAuth] == "true",
-		Description:  vals[SettingKeyModelPlazaDescription],
-		USDToCNYRate: modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
-		Currency:     parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),
+		Enabled:                   vals[SettingKeyModelPlazaEnabled] == "true",
+		RequireAuth:               vals[SettingKeyModelPlazaRequireAuth] == "true",
+		Description:               vals[SettingKeyModelPlazaDescription],
+		USDToCNYRate:              modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
+		Currency:                  parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),
+		RechargeEstimatorGroupIDs: parseRechargeEstimatorGroupIDs(vals[SettingKeyRechargeEstimatorGroupIDs]),
 	}
 }
 
