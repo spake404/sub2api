@@ -103,10 +103,10 @@
         <div v-else class="space-y-2 py-4 text-xs">
           <div class="flex flex-wrap justify-between gap-1">
             <span class="text-[var(--ed-text-secondary)]">{{ t('editorial.journal.todayUsage') }}</span>
-            <span class="editorial-tabular font-medium">{{ formatCompactTokens(todayTokens) }} <span class="font-normal text-[var(--ed-text-muted)]">/ {{ formatCompactTokens(target) }} Token</span></span>
+            <span class="editorial-tabular font-medium">{{ todayTokens === null ? '—' : formatCompactTokens(todayTokens) }} <span class="font-normal text-[var(--ed-text-muted)]">/ {{ formatCompactTokens(target) }} Token</span></span>
           </div>
-          <progress class="journal-progress block h-1.5 w-full" :aria-label="t('editorial.journal.todayUsage')" :value="todayTokens" :max="target" />
-          <p class="text-[11px] text-[var(--ed-text-muted)]">{{ remaining ? t('editorial.journal.remaining', { tokens: formatCompactTokens(remaining) }) : t('editorial.journal.reached') }}</p>
+          <progress class="journal-progress block h-1.5 w-full" :aria-label="t('editorial.journal.todayUsage')" :value="todayTokens ?? undefined" :max="target" />
+          <p v-if="todayTokens !== null" class="text-[11px] text-[var(--ed-text-muted)]">{{ remaining ? t('editorial.journal.remaining', { tokens: formatCompactTokens(remaining) }) : t('editorial.journal.reached') }}</p>
         </div>
 
         <dl class="mt-auto flex flex-wrap gap-x-8 gap-y-2 border-t border-[var(--ed-border)] pt-3 text-xs">
@@ -128,7 +128,7 @@ import { checkinAPI, type WebCheckinStatus } from '@/api/checkin'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useWorkbenchPreferences, workbenchDate } from '@/composables/useWorkbenchPreferences'
 
-const props = defineProps<{ todayTokens: number }>()
+const props = defineProps<{ todayTokens: number | null }>()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -144,7 +144,7 @@ const stampedDay = ref<number | null>(null)
 const justCheckedIn = ref(false)
 const floatingReward = ref('')
 
-const remaining = computed(() => Math.max(0, target - props.todayTokens))
+const remaining = computed(() => Math.max(0, target - (props.todayTokens ?? 0)))
 const backendEnabled = computed(() => backendStatus.value ? backendStatus.value.enabled : true)
 const ineligibleReason = computed(() => backendStatus.value?.ineligible_reason || '')
 const canCheckin = computed(() => {

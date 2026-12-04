@@ -15,14 +15,13 @@
         </div>
         <div>
           <dt class="text-xs text-[var(--ed-text-secondary)]">{{ t('editorial.todayCost') }}</dt>
-          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">${{ formatBalance(stats?.today_actual_cost ?? stats?.today_cost ?? 0) }}</dd>
+          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">{{ stats ? `$${formatBalance(stats.today_actual_cost ?? stats.today_cost ?? 0)}` : '—' }}</dd>
         </div>
       </dl>
     </header>
 
-    <div v-if="loading && !stats" class="flex justify-center py-12"><LoadingSpinner /></div>
-    <div v-else class="mx-auto w-full max-w-[1260px] space-y-6 min-[2200px]:-mt-24">
-      <CheckinJournalCard v-if="prefs.checkinEnabled" :today-tokens="stats?.today_tokens || 0" />
+    <div class="mx-auto w-full max-w-[1260px] space-y-6 min-[2200px]:-mt-24">
+      <CheckinJournalCard v-if="prefs.checkinEnabled" :today-tokens="stats?.today_tokens ?? null" />
       <EditorialPromoRow :platform-quotas="platformQuotas" :plans-link="plansLink" />
 
       <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -35,7 +34,7 @@
               </button>
             </div>
             <p class="editorial-tabular text-xs text-[var(--ed-text-muted)]">
-              {{ (stats?.total_requests || 0).toLocaleString(locale) }} / {{ formatTokens(stats?.total_tokens || 0) }}
+              {{ stats ? `${stats.total_requests.toLocaleString(locale)} / ${formatTokens(stats.total_tokens)}` : '—' }}
             </p>
           </div>
           <div v-if="loadingCharts && !models.length" class="grid flex-1 place-items-center"><LoadingSpinner size="sm" /></div>
