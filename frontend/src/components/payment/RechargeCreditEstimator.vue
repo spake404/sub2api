@@ -69,10 +69,20 @@
             <div v-if="activeModel" class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="truncate text-sm font-semibold text-[var(--ed-text)]">{{ activeModel.displayName }}</span>
 
-              <!-- Discount badge with black tooltip -->
+              <span
+                v-if="activeModel.discountLabel"
+                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                @click.stop
+              >
+                {{ activeModel.discountLabel }}
+                <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 w-max max-w-[230px] -translate-x-1/2 whitespace-normal rounded-xl bg-[#111318] px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
+                  {{ t('editorial.payment.nominalDiscountTooltip') }}
+                </span>
+              </span>
+
               <span
                 v-if="officialPriceShare"
-                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ed-ink)]"
                 @click.stop
               >
                 {{ t('editorial.payment.officialPriceShare', { share: officialPriceShare }) }}
@@ -119,6 +129,13 @@
               >
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-sm font-semibold text-[var(--ed-text)]">{{ item.displayName }}</span>
+                  <span
+                    v-if="item.discountLabel"
+                    :title="t('editorial.payment.nominalDiscountTooltip')"
+                    class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                  >
+                    {{ item.discountLabel }}
+                  </span>
                   <span class="editorial-tabular rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ed-text-secondary)]">
                     {{ t('editorial.payment.siteRate', { rate: item.rate }) }}
                   </span>
@@ -170,6 +187,7 @@ interface EstimatorModel {
   platform: string
   groupName: string
   rate: number
+  discountLabel: string
   officialUsdPerTurn: number | null
   inputPer1M: number
   outputPer1M: number
@@ -294,6 +312,7 @@ onMounted(async () => {
             platform: model.platform || group.platform || '',
             groupName: group.name,
             rate,
+            discountLabel: rate < 1 ? `-${Math.round((1 - rate) * 100)}%` : '',
             officialUsdPerTurn,
             inputPer1M: rawIn * 1_000_000 * rate,
             outputPer1M: rawOut * 1_000_000 * rate
