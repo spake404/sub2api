@@ -71,7 +71,7 @@
 
               <span
                 v-if="priceComparisons.get(activeModel.key)"
-                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ed-ink)]"
+                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
                 @click.stop
               >
                 {{ priceComparisons.get(activeModel.key) }}
@@ -121,7 +121,7 @@
                   <span
                     v-if="priceComparisons.get(item.key)"
                     :title="comparisonTooltip"
-                    class="rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ed-ink)]"
+                    class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
                   >
                     {{ priceComparisons.get(item.key) }}
                   </span>
