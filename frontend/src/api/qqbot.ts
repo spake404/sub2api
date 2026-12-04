@@ -146,6 +146,7 @@ export interface QQBindingState {
 }
 export type QQGrowthTaskKind = 'binding' | 'usage_count' | 'checkin_total' | 'checkin_streak' | 'recharge_total' | 'usage_tokens' | 'usage_amount' | 'usage_days' | 'model_count' | 'invite_count' | 'usage_amount_days' | 'usage_amount_streak' | 'recharge_days' | 'recharge_streak'
 export type QQGrowthTaskPeriod = 'once' | 'daily' | 'weekly'
+export type QQWorkbenchCompletedBehavior = 'keep' | 'hide' | 'sink'
 export interface QQGrowthReward {
   coupon_template_id?: number
   type: QQRewardType; amount: number; quantity: number; prize_name: string; claim_instructions: string
@@ -153,6 +154,7 @@ export interface QQGrowthReward {
 export interface QQGrowthTask {
   workbench_visible?: boolean
   workbench_order?: number
+  workbench_completed_behavior?: QQWorkbenchCompletedBehavior
   period?: QQGrowthTaskPeriod
   daily_amount?: number
   reward: QQGrowthReward

@@ -17,17 +17,18 @@ const maxGrowthTasks = 12
 var growthTaskIDPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
 
 type GrowthTask struct {
-	Reward           *GrowthReward `json:"reward,omitempty"`
-	ID               string        `json:"id"`
-	Name             string        `json:"name"`
-	Kind             string        `json:"kind"`
-	Period           string        `json:"period,omitempty"`
-	Target           float64       `json:"target"`
-	DailyAmount      float64       `json:"daily_amount,omitempty"`
-	Chances          int           `json:"chances"`
-	Enabled          bool          `json:"enabled"`
-	WorkbenchVisible bool          `json:"workbench_visible,omitempty"`
-	WorkbenchOrder   int           `json:"workbench_order,omitempty"`
+	Reward                     *GrowthReward `json:"reward,omitempty"`
+	ID                         string        `json:"id"`
+	Name                       string        `json:"name"`
+	Kind                       string        `json:"kind"`
+	Period                     string        `json:"period,omitempty"`
+	Target                     float64       `json:"target"`
+	DailyAmount                float64       `json:"daily_amount,omitempty"`
+	Chances                    int           `json:"chances"`
+	Enabled                    bool          `json:"enabled"`
+	WorkbenchVisible           bool          `json:"workbench_visible,omitempty"`
+	WorkbenchOrder             int           `json:"workbench_order,omitempty"`
+	WorkbenchCompletedBehavior string        `json:"workbench_completed_behavior,omitempty"`
 }
 
 func (g GrowthConfig) tasks() []GrowthTask {
@@ -83,6 +84,11 @@ func validateGrowth(c CheckinConfig) error {
 	for _, task := range tasks {
 		if task.WorkbenchOrder < 0 || task.WorkbenchOrder > 999 {
 			return errors.New("成长任务工作台显示位次须为 0～999 的整数")
+		}
+		switch task.WorkbenchCompletedBehavior {
+		case "", "keep", "hide", "sink":
+		default:
+			return errors.New("成长任务领完后的工作台显示方式不正确")
 		}
 		period := growthTaskPeriod(task)
 		if period != "once" && period != "daily" && period != "weekly" {

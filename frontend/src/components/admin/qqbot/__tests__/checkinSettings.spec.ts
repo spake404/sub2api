@@ -103,4 +103,13 @@ describe('check-in draft revision protection', () => {
     expect((await loadCheckinConfig()).milestones[0]!.kind).toBe('checkin_total')
   })
 
+  it('defaults and saves workbench_completed_behavior on growth tasks', async () => {
+    api.checkinConfig.mockResolvedValue({ ...draft(), growth: { ...draft().growth, tasks: [{ id: 'binding', name: 'Bind', kind: 'binding', target: 1, chances: 1, enabled: true, reward: draft().streak_reward }] } })
+    const config = await loadCheckinConfig()
+    expect(config.growth.tasks[0]!.workbench_completed_behavior).toBe('keep')
+    config.growth.tasks[0]!.workbench_completed_behavior = 'sink'
+    await saveGrowthSettings(config, 'tasks')
+    expect(api.saveCheckin.mock.lastCall![0].growth.tasks[0].workbench_completed_behavior).toBe('sink')
+  })
+
 })

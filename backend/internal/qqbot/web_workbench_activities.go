@@ -26,7 +26,11 @@ type WorkbenchActivity struct {
 }
 
 func readWorkbenchActivities(ctx context.Context, tx *sql.Tx, cfg CheckinConfig, checkin WebCheckinStatus, member string, uid int64, at time.Time) ([]WorkbenchActivity, error) {
-	activities := []WorkbenchActivity{}
+	type orderedActivity struct {
+		activity WorkbenchActivity
+		sunk     bool
+	}
+	ordered := []orderedActivity{}
 	if cfg.workbenchVisible() {
 		activity := WorkbenchActivity{ID: "checkin", Type: "checkin", Name: "每日签到", Period: "daily", Order: cfg.WorkbenchOrder, Target: 1, Status: "available"}
 		switch {
@@ -37,7 +41,7 @@ func readWorkbenchActivities(ctx context.Context, tx *sql.Tx, cfg CheckinConfig,
 		case !checkin.Eligible:
 			activity.Status = "ineligible"
 		}
-		activities = append(activities, activity)
+		ordered = append(ordered, orderedActivity{activity: activity})
 	}
 
 	var visibleTasks []GrowthTask
@@ -49,6 +53,10 @@ func readWorkbenchActivities(ctx context.Context, tx *sql.Tx, cfg CheckinConfig,
 		}
 	}
 	if len(visibleTasks) == 0 {
+		activities := make([]WorkbenchActivity, len(ordered))
+		for i, item := range ordered {
+			activities[i] = item.activity
+		}
 		return activities, nil
 	}
 	progressByPeriod, err := loadGrowthProgress(ctx, tx, uid, visibleTasks, at, false)
@@ -64,7 +72,14 @@ func readWorkbenchActivities(ctx context.Context, tx *sql.Tx, cfg CheckinConfig,
 		if err != nil {
 			return nil, err
 		}
-		activities = append(activities, workbenchGrowthTask(task, progressByPeriod[period], member, snapshot, status))
+		activity := workbenchGrowthTask(task, progressByPeriod[period], member, snapshot, status)
+		if activity.Claimed && task.WorkbenchCompletedBehavior == "hide" {
+			continue
+		}
+		ordered = append(ordered, orderedActivity{
+			activity: activity,
+			sunk:     activity.Claimed && task.WorkbenchCompletedBehavior == "sink",
+		})
 	}
 	for _, task := range cfg.Growth.PeriodicTasks {
 		if !task.Enabled || !task.WorkbenchVisible {
@@ -83,12 +98,19 @@ func readWorkbenchActivities(ctx context.Context, tx *sql.Tx, cfg CheckinConfig,
 		if state.completed {
 			activity.Status = "completed"
 		}
-		activities = append(activities, activity)
+		ordered = append(ordered, orderedActivity{activity: activity})
 	}
-	sort.SliceStable(activities, func(i, j int) bool {
-		left, right := activities[i].Order, activities[j].Order
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].sunk != ordered[j].sunk {
+			return !ordered[i].sunk
+		}
+		left, right := ordered[i].activity.Order, ordered[j].activity.Order
 		return left > 0 && (right == 0 || left < right)
 	})
+	activities := make([]WorkbenchActivity, len(ordered))
+	for i, item := range ordered {
+		activities[i] = item.activity
+	}
 	return activities, nil
 }
 

@@ -36,10 +36,17 @@
             <label class="block space-y-1">{{ t('qqbot.growth.targets.' + task.kind) }}<input v-model.number="task.target" :data-testid="'task-target-' + index" type="number" :min="isAmountKind(task.kind) ? 0.01 : 1" :max="targetLimit(task.kind, task.period)" :step="isAmountKind(task.kind) ? 0.01 : 1" :readonly="task.kind === 'binding'" required class="input" /></label>
             <label v-if="isDailyAmountKind(task.kind)" class="block space-y-1">{{ t('qqbot.growth.dailyAmount') }}<input v-model.number="task.daily_amount" :data-testid="'task-daily-amount-' + index" type="number" min="0.01" max="1000000000" step="0.01" required class="input" /></label>
           </div>
-          <div class="grid items-center gap-3 sm:grid-cols-2">
+          <div class="grid items-center gap-3 sm:grid-cols-3">
             <label class="flex items-center gap-2 text-sm"><input v-model="task.workbench_visible" type="checkbox" />{{ t('qqbot.workbenchVisible') }}</label>
             <label class="block space-y-1">{{ t('qqbot.workbenchTaskOrder') }}
               <input :value="task.workbench_order || ''" type="number" min="1" max="999" step="1" class="input" :placeholder="t('qqbot.workbenchDefaultOrder')" @input="task.workbench_order = ($event.target as HTMLInputElement).valueAsNumber || 0" />
+            </label>
+            <label class="block space-y-1">{{ t('qqbot.workbenchCompletedBehavior') }}
+              <select v-model="task.workbench_completed_behavior" class="input">
+                <option value="keep">{{ t('qqbot.workbenchCompletedKeep') }}</option>
+                <option value="sink">{{ t('qqbot.workbenchCompletedSink') }}</option>
+                <option value="hide">{{ t('qqbot.workbenchCompletedHide') }}</option>
+              </select>
             </label>
           </div>
           <QQBotGrowthRewardFields v-model="task.reward" prefix="task" :index="index" />
@@ -190,7 +197,7 @@ function targetLimit(kind: QQGrowthTaskKind, period?: QQGrowthTaskPeriod) {
 function addTask(section: 'tasks' | 'periodic_tasks') {
   if (!form.value || busy.value || form.value.growth[section].length >= maxTasks) return
   const kind = section === 'tasks' ? newTaskKind.value : newPeriodicKind.value
-  form.value.growth[section].push({ id: 'task_' + crypto.randomUUID().replace(/-/g, ''), name: Array.from(t('qqbot.growth.kinds.' + kind)).slice(0, 40).join(''), kind, target: targets[kind], ...(section === 'tasks' || isDailyAmountKind(kind) ? { period: 'once' as const } : {}), ...(isDailyAmountKind(kind) ? { daily_amount: 10 } : {}), chances: 1, reward: normalizeGrowthReward(undefined, 1), enabled: false })
+  form.value.growth[section].push({ id: 'task_' + crypto.randomUUID().replace(/-/g, ''), name: Array.from(t('qqbot.growth.kinds.' + kind)).slice(0, 40).join(''), kind, target: targets[kind], ...(section === 'tasks' ? { period: 'once' as const, workbench_completed_behavior: 'keep' as const } : isDailyAmountKind(kind) ? { period: 'once' as const } : {}), ...(isDailyAmountKind(kind) ? { daily_amount: 10 } : {}), chances: 1, reward: normalizeGrowthReward(undefined, 1), enabled: false })
 }
 
 function validTask(task: QQGrowthTask) {

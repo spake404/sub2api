@@ -34,6 +34,14 @@ func TestWorkbenchConfigValidation(t *testing.T) {
 		require.ErrorContains(t, validateGrowth(cfg), "工作台显示位次")
 		cfg.Growth.Tasks, cfg.Growth.PeriodicTasks = cfg.Growth.PeriodicTasks, nil
 	}
+	cfg.Growth.Tasks[0].WorkbenchOrder = 0
+	for _, valid := range []string{"", "keep", "hide", "sink"} {
+		cfg.Growth.Tasks[0].WorkbenchCompletedBehavior = valid
+		require.NoError(t, validateGrowth(cfg))
+	}
+	cfg.Growth.Tasks[0].WorkbenchCompletedBehavior = "archive"
+	require.ErrorContains(t, validateGrowth(cfg), "领完后的工作台显示方式")
+	cfg.Growth.Tasks[0].WorkbenchCompletedBehavior = ""
 }
 
 func TestWorkbenchCheckinConfigMerge(t *testing.T) {
@@ -171,4 +179,44 @@ func TestWorkbenchGrowthTaskNumericProgress(t *testing.T) {
 			require.NotEmpty(t, activity.ProgressText)
 		})
 	}
+}
+
+func TestWorkbenchCompletedBehaviorHideAndSink(t *testing.T) {
+	const uid = int64(42)
+	at := time.Date(2026, 11, 26, 3, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectBegin()
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+
+	hidden := GrowthTask{ID: "bind_hide", Name: "Hide after claim", Kind: "binding", Target: 1, Enabled: true, WorkbenchVisible: true, WorkbenchOrder: 1, WorkbenchCompletedBehavior: "hide"}
+	sunk := GrowthTask{ID: "bind_sink", Name: "Sink after claim", Kind: "binding", Target: 1, Enabled: true, WorkbenchVisible: true, WorkbenchOrder: 1, WorkbenchCompletedBehavior: "sink"}
+	kept := GrowthTask{ID: "bind_keep", Name: "Keep after claim", Kind: "binding", Target: 1, Enabled: true, WorkbenchVisible: true, WorkbenchOrder: 2, WorkbenchCompletedBehavior: "keep"}
+	unclaimedHide := GrowthTask{ID: "bind_unclaimed", Name: "Unclaimed hide", Kind: "binding", Target: 1, Enabled: true, WorkbenchVisible: true, WorkbenchOrder: 3, WorkbenchCompletedBehavior: "hide"}
+	cfg := CheckinConfig{WorkbenchOrder: 2, Growth: GrowthConfig{Tasks: []GrowthTask{hidden, sunk, kept, unclaimedHide}}}
+
+	grantRow := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"reward_type", "amount", "quantity", "prize_name", "claim_instructions", "status", "coupon_template_id"}).
+			AddRow("balance", "2.00", 0, "", "", "fulfilled", 0)
+	}
+	mock.ExpectQuery(`FROM qq_bot_reward_codes`).WithArgs(growthTaskRewardKey(uid, hidden, at)).WillReturnRows(grantRow())
+	mock.ExpectQuery(`FROM qq_bot_reward_codes`).WithArgs(growthTaskRewardKey(uid, sunk, at)).WillReturnRows(grantRow())
+	mock.ExpectQuery(`FROM qq_bot_reward_codes`).WithArgs(growthTaskRewardKey(uid, kept, at)).WillReturnRows(grantRow())
+	mock.ExpectQuery(`FROM qq_bot_reward_codes`).WithArgs(growthTaskRewardKey(uid, unclaimedHide, at)).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`FROM qq_bot_lottery_chance_grants`).WithArgs(growthTaskRewardKey(uid, unclaimedHide, at)).WillReturnError(sql.ErrNoRows)
+
+	activities, err := readWorkbenchActivities(ctx, tx, cfg, WebCheckinStatus{Enabled: true, Eligible: true}, "member-1", uid, at)
+	require.NoError(t, err)
+	ids := make([]string, len(activities))
+	for i, item := range activities {
+		ids[i] = item.ID
+	}
+	require.Equal(t, []string{"checkin", "task:bind_keep", "task:bind_unclaimed", "task:bind_sink"}, ids)
+	mock.ExpectRollback()
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, mock.ExpectationsWereMet())
 }

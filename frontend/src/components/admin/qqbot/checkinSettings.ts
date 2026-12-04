@@ -31,7 +31,7 @@ function normalizeCheckinConfig(config: QQCheckinConfig): QQCheckinConfig {
       first_usage_chances: config.growth?.first_usage_chances ?? 0,
       checkin_30_chances: config.growth?.checkin_30_chances ?? 0,
       periodic_tasks: (config.growth?.periodic_tasks ?? []).map(task => ({ ...task, ...workbenchFields(task, false), reward: normalizeGrowthReward(task.reward, task.chances) })),
-      tasks: tasks.map(task => ({ ...task, ...workbenchFields(task, false), period: task.period || 'once', reward: normalizeGrowthReward(task.reward, task.chances) }))
+      tasks: tasks.map(task => ({ ...task, ...workbenchFields(task, false), workbench_completed_behavior: task.workbench_completed_behavior || 'keep', period: task.period || 'once', reward: normalizeGrowthReward(task.reward, task.chances) }))
     }
   }
 }
@@ -77,6 +77,6 @@ export function validCheckinDistribution(distribution: QQCheckinRewardDistributi
 }
 
 export function saveGrowthSettings(config: QQCheckinConfig, section: 'tasks' | 'periodic_tasks' = 'tasks'): Promise<QQCheckinConfig> {
-  const tasks = config.growth[section].map(task => ({ ...task, ...workbenchFields(task, false), reward: { ...task.reward }, chances: task.reward.type === 'chances' ? task.reward.quantity : 0 }))
+  const tasks = config.growth[section].map(task => ({ ...task, ...workbenchFields(task, false), ...(section === 'tasks' ? { workbench_completed_behavior: task.workbench_completed_behavior || 'keep' } : {}), reward: { ...task.reward }, chances: task.reward.type === 'chances' ? task.reward.quantity : 0 }))
   return saveConfigPatch(config._sections?.[section] || config._version, section, current => ({ growth: { ...current.growth, [section]: tasks } }))
 }
