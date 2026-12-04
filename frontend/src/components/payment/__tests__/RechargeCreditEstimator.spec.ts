@@ -34,12 +34,9 @@ describe('recharge credit estimator pricing', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain(unavailable)
     expect(wrapper.get('button').text()).toContain('siteRate 0.5')
-    expect(wrapper.get('button').text()).toContain('-50%')
     expect(wrapper.get('button').text()).not.toContain('officialPriceShare')
     expect(wrapper.text()).toContain('20K')
     expect(wrapper.text()).toContain('5K')
-    await wrapper.get('button').trigger('click')
-    expect(wrapper.get('[role="option"]').text()).toContain('-50%')
     wrapper.unmount()
   })
 
@@ -75,7 +72,15 @@ describe('recharge credit estimator pricing', () => {
     } })
     await flushPromises()
     expect(wrapper.get('button').text()).toContain('officialPriceShare 1.14%–1.2%')
-    expect(wrapper.get('button').text()).toContain('-92%')
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.get('[role="option"]').text()).toContain('officialPriceShare 1.14%–1.2%')
+    await wrapper.setProps({
+      creditedAmount: 0,
+      paymentQuote: undefined,
+      baseRecharge: { currency: 'CNY', creditsPerPaymentUnit: 2 }
+    })
+    expect(wrapper.get('button').text()).toContain('baseOfficialPriceShare 0.57%')
+    expect(wrapper.get('[role="option"]').text()).toContain('baseOfficialPriceShare 0.57%')
     wrapper.unmount()
   })
 })

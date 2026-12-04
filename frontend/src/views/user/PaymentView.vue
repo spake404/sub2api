@@ -100,6 +100,7 @@
                   :credited-amount="validAmount > 0 ? creditedAmount : 0"
                   :bonus-amount="showBonusRow ? bonusQuote.bonus : 0"
                   :payment-quote="estimatorPaymentQuote"
+                  :base-recharge="selectedMethod ? { currency: selectedCurrency, creditsPerPaymentUnit: balanceRechargeMultiplier } : undefined"
                   :excited="payButtonHovered"
                 />
               </div>

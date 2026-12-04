@@ -70,24 +70,13 @@
               <span class="truncate text-sm font-semibold text-[var(--ed-text)]">{{ activeModel.displayName }}</span>
 
               <span
-                v-if="activeModel.discountLabel"
-                class="group/tip relative inline-flex cursor-default items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-                @click.stop
-              >
-                {{ activeModel.discountLabel }}
-                <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 w-max max-w-[230px] -translate-x-1/2 whitespace-normal rounded-xl bg-[#111318] px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
-                  {{ t('editorial.payment.nominalDiscountTooltip') }}
-                </span>
-              </span>
-
-              <span
-                v-if="officialPriceShare"
+                v-if="priceComparisons.get(activeModel.key)"
                 class="group/tip relative inline-flex cursor-default items-center rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ed-ink)]"
                 @click.stop
               >
-                {{ t('editorial.payment.officialPriceShare', { share: officialPriceShare }) }}
-                <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 -translate-x-1/2 whitespace-nowrap rounded-xl bg-[#111318] px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
-                  {{ t('editorial.payment.discountTooltip') }}
+                {{ priceComparisons.get(activeModel.key) }}
+                <span class="estimator-tooltip pointer-events-none invisible absolute bottom-full left-1/2 z-40 mb-2.5 w-max max-w-[230px] -translate-x-1/2 whitespace-normal rounded-xl bg-[#111318] px-3 py-2 text-xs font-medium text-white opacity-0 shadow-lg transition-all duration-150 group-hover/tip:visible group-hover/tip:opacity-100">
+                  {{ comparisonTooltip }}
                 </span>
               </span>
 
@@ -130,11 +119,11 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-sm font-semibold text-[var(--ed-text)]">{{ item.displayName }}</span>
                   <span
-                    v-if="item.discountLabel"
-                    :title="t('editorial.payment.nominalDiscountTooltip')"
-                    class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                    v-if="priceComparisons.get(item.key)"
+                    :title="comparisonTooltip"
+                    class="rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ed-ink)]"
                   >
-                    {{ item.discountLabel }}
+                    {{ priceComparisons.get(item.key) }}
                   </span>
                   <span class="editorial-tabular rounded-full bg-[var(--ed-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--ed-text-secondary)]">
                     {{ t('editorial.payment.siteRate', { rate: item.rate }) }}
@@ -187,7 +176,6 @@ interface EstimatorModel {
   platform: string
   groupName: string
   rate: number
-  discountLabel: string
   officialUsdPerTurn: number | null
   inputPer1M: number
   outputPer1M: number
@@ -198,6 +186,7 @@ const props = withDefaults(defineProps<{
   bonusAmount?: number
   excited?: boolean
   paymentQuote?: { currency: string; min: number; max: number }
+  baseRecharge?: { currency: string; creditsPerPaymentUnit: number }
 }>(), {
   bonusAmount: 0,
   excited: false
@@ -226,20 +215,38 @@ const estimatedTurns = computed(() => balancePerTurn.value > 0
   ? Math.floor(Math.max(0, props.creditedAmount) / balancePerTurn.value)
   : 0)
 
-const officialPriceShare = computed(() => {
-  const quote = props.paymentQuote
-  const fx = usdToCny.value
-  const officialUsd = activeModel.value?.officialUsdPerTurn
-  if (!quote || !fx || !Number.isFinite(fx) || fx <= 0 || !officialUsd || props.creditedAmount <= 0 ||
-      ![quote.min, quote.max].every(amount => Number.isFinite(amount) && amount > 0) ||
-      (quote.currency !== 'CNY' && quote.currency !== 'USD')) return ''
+const comparisonTooltip = computed(() => t(props.paymentQuote
+  ? 'editorial.payment.discountTooltip'
+  : 'editorial.payment.baseDiscountTooltip'))
 
-  const cnyPerPaymentUnit = quote.currency === 'USD' ? fx : 1
-  const sharePerPaymentUnit = balancePerTurn.value * cnyPerPaymentUnit / (props.creditedAmount * officialUsd * fx)
+const priceComparisons = computed(() => {
+  const labels = new Map<string, string>()
+  const quote = props.paymentQuote
+  const base = props.baseRecharge
+  const fx = usdToCny.value
+  if (!fx || !Number.isFinite(fx) || fx <= 0) return labels
+
+  const currency = quote?.currency ?? base?.currency
+  if (currency !== 'CNY' && currency !== 'RMB' && currency !== 'USD') return labels
+  const credits = quote ? props.creditedAmount : base?.creditsPerPaymentUnit ?? 0
+  const min = quote?.min ?? 1
+  const max = quote?.max ?? 1
+  if (![credits, min, max].every(value => Number.isFinite(value) && value > 0)) return labels
+  if (!quote && props.creditedAmount > 0) return labels
+
+  const cnyPerPaymentUnit = currency === 'USD' ? fx : 1
   const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
-  const min = percent.format(quote.min * sharePerPaymentUnit)
-  const max = percent.format(quote.max * sharePerPaymentUnit)
-  return min === max ? min : `${min}–${max}`
+  for (const model of estimatorModels.value) {
+    if (!model.officialUsdPerTurn) continue
+    const balanceCost = 0.004 * model.inputPer1M + 0.001 * model.outputPer1M
+    const sharePerPaymentUnit = (balanceCost / credits) * cnyPerPaymentUnit / (model.officialUsdPerTurn * fx)
+    const minShare = percent.format(min * sharePerPaymentUnit)
+    const maxShare = percent.format(max * sharePerPaymentUnit)
+    labels.set(model.key, t(quote ? 'editorial.payment.officialPriceShare' : 'editorial.payment.baseOfficialPriceShare', {
+      share: minShare === maxShare ? minShare : `${minShare}–${maxShare}`
+    }))
+  }
+  return labels
 })
 
 const estimatedInputTokens = computed(() => estimatedTurns.value * 4000)
@@ -312,7 +319,6 @@ onMounted(async () => {
             platform: model.platform || group.platform || '',
             groupName: group.name,
             rate,
-            discountLabel: rate < 1 ? `-${Math.round((1 - rate) * 100)}%` : '',
             officialUsdPerTurn,
             inputPer1M: rawIn * 1_000_000 * rate,
             outputPer1M: rawOut * 1_000_000 * rate
