@@ -569,6 +569,7 @@ type ModelPlazaRuntime struct {
 	USDToCNYRate              float64
 	Currency                  ModelPlazaCurrencySettings
 	RechargeEstimatorGroupIDs []int64
+	RechargeEstimatorModels   map[int64][]string
 }
 
 // GetModelPlazaRuntime reads the model-plaza feature switches directly from the
@@ -582,6 +583,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
 		SettingKeyRechargeEstimatorGroupIDs,
+		SettingKeyRechargeEstimatorModels,
 	})
 	if err != nil {
 		return ModelPlazaRuntime{Enabled: false}
@@ -593,6 +595,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		USDToCNYRate:              modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
 		Currency:                  parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),
 		RechargeEstimatorGroupIDs: parseRechargeEstimatorGroupIDs(vals[SettingKeyRechargeEstimatorGroupIDs]),
+		RechargeEstimatorModels:   parseRechargeEstimatorModels(vals[SettingKeyRechargeEstimatorModels]),
 	}
 }
 

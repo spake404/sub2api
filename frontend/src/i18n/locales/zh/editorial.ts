@@ -6,6 +6,8 @@ export default {
     checkin: '签到手账（普通签到 + 签到 Plus）', webChat: 'WebChat 推广卡片', webChatUrl: 'WebChat 地址（可选）',
     video: 'AI 视频创作卡片', videoUrl: '视频创作地址（可选）', support: '悬浮客服按钮',
     rechargeEstimatorGroups: '充值估算器可选分组', rechargeEstimatorGroupsHint: '勾选后只显示这些分组里有有效 Token 价格的模型。留空时沿用默认列表。',
+    rechargeEstimatorModels: '按分组选择模型', rechargeEstimatorModelsHint: '展开分组，勾选要展示的模型。某个分组不勾选任何模型时，展示该分组所有符合条件的模型。',
+    rechargeEstimatorModelsRetry: '模型列表加载失败，点击重试', rechargeEstimatorModelsEmpty: '此分组暂无符合条件的模型。',
     qqGroupTrial: '顶栏「添加QQ群获得5余额试用」按钮', qqGroupQrCode: 'QQ 群二维码（图片链接或本地上传）',
     qqGroupQrPlaceholder: '输入图片链接 https://... 或点击右侧上传本地二维码',
     uploadQr: '上传二维码', clearQr: '清除', qrTooLarge: '二维码图片不能超过 2MB', qrInvalidFile: '请选择 PNG / JPG / WebP / GIF 格式的图片'

@@ -108,6 +108,7 @@ type modelPlazaResponse struct {
 	USDToCNYRate              float64                            `json:"usd_to_cny_rate"`
 	Currency                  service.ModelPlazaCurrencySettings `json:"currency"`
 	RechargeEstimatorGroupIDs *[]int64                           `json:"recharge_estimator_group_ids,omitempty"`
+	RechargeEstimatorModels   map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
 	Groups                    []modelPlazaGroup                  `json:"groups"`
 }
 
@@ -182,8 +183,58 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		USDToCNYRate:              rt.USDToCNYRate,
 		Currency:                  visiblePlazaCurrency(rt.Currency, out),
 		RechargeEstimatorGroupIDs: estimatorGroups,
+		RechargeEstimatorModels:   visibleEstimatorModels(out, estimatorGroups, rt.RechargeEstimatorModels),
 		Groups:                    out,
 	})
+}
+
+func visibleEstimatorModels(groups []modelPlazaGroup, allowedGroups *[]int64, configured map[int64][]string) map[int64][]string {
+	if allowedGroups == nil || len(configured) == 0 {
+		return nil
+	}
+	result := make(map[int64][]string)
+	for _, group := range groups {
+		if !slices.Contains(*allowedGroups, group.ID) || len(configured[group.ID]) == 0 {
+			continue
+		}
+		models := make([]string, 0)
+		for _, model := range group.Models {
+			key := model.Platform + ":" + model.Name
+			if slices.Contains(configured[group.ID], key) {
+				models = append(models, key)
+			}
+		}
+		result[group.ID] = models
+	}
+	return result
+}
+
+// ListRechargeEstimatorModels lists priced model candidates for the admin settings form.
+func (h *ModelPlazaHandler) ListRechargeEstimatorModels(c *gin.Context) {
+	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	type candidate struct {
+		Name     string `json:"name"`
+		Platform string `json:"platform"`
+	}
+	result := make(map[int64][]candidate)
+	for _, group := range groups {
+		if group.SubscriptionType == "subscription" {
+			continue
+		}
+		for _, model := range group.Models {
+			pricing := model.Pricing
+			if pricing == nil || pricing.BillingMode != service.BillingModeToken || pricing.InputPrice == nil || pricing.OutputPrice == nil ||
+				*pricing.InputPrice <= 0 || *pricing.OutputPrice <= 0 {
+				continue
+			}
+			result[group.ID] = append(result[group.ID], candidate{Name: model.Name, Platform: model.Platform})
+		}
+	}
+	response.Success(c, result)
 }
 
 // filterPlazaVisibleGroups 按登录态裁剪分组可见性。

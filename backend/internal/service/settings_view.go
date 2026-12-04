@@ -252,6 +252,7 @@ type SystemSettings struct {
 	ModelPlazaUSDToCNYRate    float64                    `json:"model_plaza_usd_to_cny_rate"`
 	ModelPlazaCurrency        ModelPlazaCurrencySettings `json:"model_plaza_currency"`
 	RechargeEstimatorGroupIDs []int64                    `json:"recharge_estimator_group_ids,omitempty"`
+	RechargeEstimatorModels   map[int64][]string         `json:"recharge_estimator_models,omitempty"`
 	PluginManagementEnabled   bool                       `json:"plugin_management_enabled"`
 
 	// Support tickets ("网站工单") switch + form config

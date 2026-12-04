@@ -665,6 +665,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")
 	}
+	if !reflect.DeepEqual(before.RechargeEstimatorModels, after.RechargeEstimatorModels) {
+		changed = append(changed, "recharge_estimator_models")
+	}
 	if !reflect.DeepEqual(before.RechargeEstimatorGroupIDs, after.RechargeEstimatorGroupIDs) {
 		changed = append(changed, "recharge_estimator_group_ids")
 	}

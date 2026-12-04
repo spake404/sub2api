@@ -301,6 +301,9 @@ onMounted(async () => {
       const rate = group.user_rate_multiplier ?? group.rate_multiplier
       if (!Number.isFinite(rate) || rate <= 0) continue
       for (const model of group.models ?? []) {
+        const key = `${model.platform}:${model.name}`
+        const selectedModels = plaza.recharge_estimator_models?.[group.id]
+        if (selectedModels && !selectedModels.includes(key)) continue
         if (model.pricing?.billing_mode !== 'token') continue
         const rawIn = model.pricing.input_price
         const rawOut = model.pricing.output_price
@@ -313,7 +316,7 @@ onMounted(async () => {
             ? 4000 * officialIn + 1000 * officialOut
             : null
           loaded.push({
-            key: `${group.id}:${model.name}`,
+            key: `${group.id}:${key}`,
             displayName: formatDisplayName(model.name),
             modelId: model.name,
             platform: model.platform || group.platform || '',

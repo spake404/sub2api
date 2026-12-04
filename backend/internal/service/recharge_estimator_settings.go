@@ -1,6 +1,10 @@
 package service
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 func parseRechargeEstimatorGroupIDs(raw string) []int64 {
 	var ids []int64
@@ -19,6 +23,33 @@ func normalizeRechargeEstimatorGroupIDs(ids []int64) []int64 {
 		}
 		seen[id] = struct{}{}
 		result = append(result, id)
+	}
+	return result
+}
+
+func parseRechargeEstimatorModels(raw string) map[int64][]string {
+	var selection map[int64][]string
+	if json.Unmarshal([]byte(raw), &selection) != nil {
+		return nil
+	}
+	return normalizeRechargeEstimatorModels(selection)
+}
+
+func normalizeRechargeEstimatorModels(selection map[int64][]string) map[int64][]string {
+	result := make(map[int64][]string)
+	for groupID, models := range selection {
+		if groupID <= 0 {
+			continue
+		}
+		for _, model := range models {
+			model = strings.TrimSpace(model)
+			if model != "" && !slices.Contains(result[groupID], model) {
+				result[groupID] = append(result[groupID], model)
+			}
+		}
+	}
+	if len(result) == 0 {
+		return nil
 	}
 	return result
 }

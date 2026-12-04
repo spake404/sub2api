@@ -100,6 +100,7 @@ export interface ModelPlazaResponse {
   description: string
   groups: ModelPlazaGroup[]
   recharge_estimator_group_ids?: number[]
+  recharge_estimator_models?: Record<number, string[]>
 }
 
 /** 获取模型广场数据。开关未启用时后端返回 404。 */

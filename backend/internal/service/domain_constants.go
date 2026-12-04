@@ -599,6 +599,7 @@ const (
 	SettingKeyModelPlazaUSDToCNYRate    = "model_plaza_usd_to_cny_rate"
 	SettingKeyModelPlazaCurrency        = "model_plaza_currency"
 	SettingKeyRechargeEstimatorGroupIDs = "recharge_estimator_group_ids"
+	SettingKeyRechargeEstimatorModels   = "recharge_estimator_models"
 
 	// SettingKeyPluginManagementEnabled controls sidebar visibility only; it does
 	// not stop or otherwise change already loaded plugin runtimes.

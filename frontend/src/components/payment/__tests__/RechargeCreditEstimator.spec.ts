@@ -83,4 +83,25 @@ describe('recharge credit estimator pricing', () => {
     expect(wrapper.get('[role="option"]').text()).toContain('baseOfficialPriceShare 0.57%')
     wrapper.unmount()
   })
+
+  it('uses a model selection only in its configured group', async () => {
+    const pricing = { billing_mode: 'token', input_price: 1e-6, output_price: 2e-6 }
+    const models = ['auto-review', 'chat'].map(name => ({ name, platform: 'openai', pricing }))
+    getModelPlaza.mockResolvedValue({
+      recharge_estimator_group_ids: [1, 2, 3],
+      recharge_estimator_models: { 1: ['openai:chat'], 3: [] },
+      groups: ['Restricted', 'All', 'Hidden'].map((name, index) => ({
+        id: index + 1, name, rate_multiplier: 1, models
+      }))
+    })
+    const wrapper = mount(RechargeCreditEstimator, { props: { creditedAmount: 10 } })
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.findAll('[role="option"]').map(option => option.text())).toEqual([
+      expect.stringContaining('chat · openai · Restricted'),
+      expect.stringContaining('auto-review · openai · All'),
+      expect.stringContaining('chat · openai · All')
+    ])
+    wrapper.unmount()
+  })
 })

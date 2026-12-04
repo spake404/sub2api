@@ -6,6 +6,8 @@ export default {
     checkin: 'Check-in Journal (Standard + Plus)', webChat: 'WebChat Promo Card', webChatUrl: 'WebChat URL (optional)',
     video: 'AI Video Creation Card', videoUrl: 'Video Studio URL (optional)', support: 'Floating Support Button',
     rechargeEstimatorGroups: 'Recharge estimator groups', rechargeEstimatorGroupsHint: 'Select groups to show their token-priced models. Leave empty to use the default list.',
+    rechargeEstimatorModels: 'Choose models by group', rechargeEstimatorModelsHint: 'Expand a group and select the models to show. Leave all models unchecked to show every eligible model in that group.',
+    rechargeEstimatorModelsRetry: 'Model list failed to load. Retry', rechargeEstimatorModelsEmpty: 'This group has no eligible models.',
     qqGroupTrial: 'Header "Join QQ Group for $5 Trial" Button', qqGroupQrCode: 'QQ Group QR Code (Image URL or Upload)',
     qqGroupQrPlaceholder: 'Paste image URL https://... or upload a local QR image',
     uploadQr: 'Upload QR', clearQr: 'Clear', qrTooLarge: 'QR image must be 2MB or smaller', qrInvalidFile: 'Please select a PNG, JPG, WebP, or GIF image'

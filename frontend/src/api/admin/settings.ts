@@ -784,6 +784,7 @@ export interface SystemSettings {
   model_plaza_usd_to_cny_rate?: number;
   model_plaza_currency?: PlazaCurrencySettings;
   recharge_estimator_group_ids?: number[];
+  recharge_estimator_models?: Record<number, string[]>;
   plugin_management_enabled: boolean;
 
   // Support tickets (网站工单) switch + form config
@@ -1153,6 +1154,7 @@ export interface UpdateSettingsRequest {
   model_plaza_usd_to_cny_rate?: number;
   model_plaza_currency?: PlazaCurrencySettings;
   recharge_estimator_group_ids?: number[];
+  recharge_estimator_models?: Record<number, string[]>;
   plugin_management_enabled?: boolean;
 
   // Support tickets (网站工单) switch + form config
@@ -1197,6 +1199,11 @@ export interface UpdateSettingsRequest {
  * Get all system settings
  * @returns System settings
  */
+export async function getRechargeEstimatorModels(): Promise<Record<number, { name: string; platform: string }[]>> {
+  const { data } = await apiClient.get<Record<number, { name: string; platform: string }[]>>('/admin/settings/recharge-estimator-models');
+  return data;
+}
+
 export async function getSettings(): Promise<SystemSettings> {
   const { data } = await apiClient.get<SystemSettings>("/admin/settings");
   return data;
@@ -1756,6 +1763,7 @@ export async function resetWebSearchUsage(payload: {
 
 export const settingsAPI = {
   getSettings,
+  getRechargeEstimatorModels,
   updateSettings,
   testSmtpConnection,
   sendTestEmail,

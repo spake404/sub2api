@@ -7890,6 +7890,27 @@
                   #{{ id }}
                 </label>
               </div>
+              <div v-if="selectedEstimatorGroups.length" class="space-y-2 border-t border-gray-200 pt-3 dark:border-dark-600">
+                <h3 class="text-sm font-medium">{{ t('editorial.settings.rechargeEstimatorModels') }}</h3>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('editorial.settings.rechargeEstimatorModelsHint') }}</p>
+                <button v-if="estimatorModelsFailed" type="button" class="btn btn-secondary" @click="loadRechargeEstimatorModels">
+                  {{ t('editorial.settings.rechargeEstimatorModelsRetry') }}
+                </button>
+                <p v-else-if="estimatorModelsLoading" class="text-xs" role="status">{{ t('common.loading') }}</p>
+                <details v-for="group in selectedEstimatorGroups" v-else :key="group.id" class="rounded-lg border p-2 dark:border-dark-600">
+                  <summary class="cursor-pointer text-sm">{{ group.name }}</summary>
+                  <p v-if="!estimatorModelChoices(group.id).length" class="mt-2 text-xs text-gray-500">
+                    {{ t('editorial.settings.rechargeEstimatorModelsEmpty') }}
+                  </p>
+                  <div class="mt-2 grid max-h-56 gap-2 overflow-auto sm:grid-cols-2">
+                    <label v-for="model in estimatorModelChoices(group.id)" :key="model.key" class="flex items-center gap-2 text-sm">
+                      <input type="checkbox" :checked="form.recharge_estimator_models?.[group.id]?.includes(model.key) ?? false"
+                        @change="setEstimatorModel(group.id, model.key, ($event.target as HTMLInputElement).checked)" />
+                      <span>{{ model.label }}</span>
+                    </label>
+                  </div>
+                </details>
+              </div>
             </fieldset>
             <div v-if="form.model_plaza_enabled">
               <label for="plaza-exchange-rate" class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -10845,7 +10866,8 @@ const form = reactive<SettingsForm>({
   model_plaza_description: '',
   model_plaza_usd_to_cny_rate: 7,
   model_plaza_currency: defaultPlazaCurrencySettings(),
-  recharge_estimator_group_ids: [] as number[],
+  recharge_estimator_group_ids: [],
+  recharge_estimator_models: {},
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
   // Support tickets (网站工单) switch + form config
@@ -11875,6 +11897,7 @@ async function loadSettings() {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }
     form.recharge_estimator_group_ids = settings.recharge_estimator_group_ids ?? [];
+    form.recharge_estimator_models = settings.recharge_estimator_models ?? {};
     syncCaptchaProviderSelection();
     if (!form.claude_oauth_system_prompt_blocks?.trim()) {
       form.claude_oauth_system_prompt_blocks =
@@ -12057,6 +12080,50 @@ async function loadSettings() {
 }
 
 const rechargeEstimatorGroups = ref<AdminGroup[]>([]);
+const estimatorModelCatalog = ref<Record<number, { name: string; platform: string }[]> | null>(null);
+const estimatorModelsLoading = ref(false);
+const estimatorModelsFailed = ref(false);
+const selectedEstimatorGroups = computed(() => rechargeEstimatorGroups.value.filter(group =>
+  form.recharge_estimator_group_ids?.includes(group.id),
+));
+
+async function loadRechargeEstimatorModels() {
+  if (estimatorModelsLoading.value) return;
+  estimatorModelsLoading.value = true;
+  estimatorModelsFailed.value = false;
+  try {
+    estimatorModelCatalog.value = await adminAPI.settings.getRechargeEstimatorModels();
+  } catch {
+    estimatorModelsFailed.value = true;
+  } finally {
+    estimatorModelsLoading.value = false;
+  }
+}
+
+watch(() => form.model_plaza_enabled && selectedEstimatorGroups.value.length > 0, enabled => {
+  if (enabled && estimatorModelCatalog.value === null) void loadRechargeEstimatorModels();
+});
+
+function estimatorModelChoices(groupId: number) {
+  const choices = new Map<string, string>();
+  for (const { name, platform } of estimatorModelCatalog.value?.[groupId] ?? []) {
+    choices.set(`${platform}:${name}`, platform ? `${name} · ${platform}` : name);
+  }
+  for (const key of form.recharge_estimator_models?.[groupId] ?? []) {
+    if (!choices.has(key)) choices.set(key, key);
+  }
+  return Array.from(choices, ([key, label]) => ({ key, label }));
+}
+
+function setEstimatorModel(groupId: number, model: string, selected: boolean) {
+  const selections = { ...form.recharge_estimator_models };
+  const models = new Set(selections[groupId]);
+  if (selected) models.add(model);
+  else models.delete(model);
+  if (models.size) selections[groupId] = [...models];
+  else delete selections[groupId];
+  form.recharge_estimator_models = selections;
+}
 
 async function loadSubscriptionGroups() {
   try {
@@ -12691,6 +12758,7 @@ async function saveSettings() {
       model_plaza_usd_to_cny_rate: form.model_plaza_usd_to_cny_rate,
       model_plaza_currency: form.model_plaza_currency,
       recharge_estimator_group_ids: form.recharge_estimator_group_ids,
+      recharge_estimator_models: form.recharge_estimator_models,
       plugin_management_enabled: form.plugin_management_enabled,
       // Support tickets: blank category rows are dropped; the server trims and deduplicates.
       support_ticket_enabled: form.support_ticket_enabled,

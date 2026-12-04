@@ -392,6 +392,7 @@ type UpdateSettingsRequest struct {
 	ModelPlazaUSDToCNYRate    *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
 	ModelPlazaCurrency        *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
 	RechargeEstimatorGroupIDs *[]int64                            `json:"recharge_estimator_group_ids"`
+	RechargeEstimatorModels   *map[int64][]string                 `json:"recharge_estimator_models"`
 
 	// Plugin management menu visibility switch; plugin runtime is unaffected.
 	PluginManagementEnabled *bool `json:"plugin_management_enabled"`
@@ -2455,6 +2456,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaRequireAuth
 		}(),
+		RechargeEstimatorModels: func() map[int64][]string {
+			if req.RechargeEstimatorModels != nil {
+				return *req.RechargeEstimatorModels
+			}
+			return previousSettings.RechargeEstimatorModels
+		}(),
 		RechargeEstimatorGroupIDs: func() []int64 {
 			if req.RechargeEstimatorGroupIDs != nil {
 				return *req.RechargeEstimatorGroupIDs
@@ -2972,6 +2979,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaUSDToCNYRate:    updatedSettings.ModelPlazaUSDToCNYRate,
 		ModelPlazaCurrency:        updatedSettings.ModelPlazaCurrency,
 		RechargeEstimatorGroupIDs: updatedSettings.RechargeEstimatorGroupIDs,
+		RechargeEstimatorModels:   updatedSettings.RechargeEstimatorModels,
 		PluginManagementEnabled:   updatedSettings.PluginManagementEnabled,
 
 		SupportTicketEnabled: updatedSettings.SupportTicketEnabled,
