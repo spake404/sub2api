@@ -35,7 +35,13 @@
         </div>
       </div>
 
-      <div class="grid min-w-0 grid-cols-1 gap-3 sm:gap-5" :class="{ 'lg:grid-cols-2': visibleCount === 2 }" aria-live="polite">
+      <div class="overflow-hidden">
+        <div
+          :key="slideKey"
+          class="grid min-w-0 grid-cols-1 gap-3 sm:gap-5"
+          :class="[{ 'lg:grid-cols-2': visibleCount === 2 }, slideClass]"
+          aria-live="polite"
+        >
         <article v-for="activity in visibleActivities" :key="activity.id" class="editorial-panel flex min-h-[210px] min-w-0 flex-col rounded-xl p-3 sm:p-5">
           <template v-if="activity.type === 'checkin'">
             <div class="mb-3.5 flex items-center justify-between gap-2">
@@ -138,6 +144,21 @@
             </dl>
           </template>
         </article>
+        </div>
+      </div>
+
+      <div v-if="showArrows" class="mt-4 flex items-center justify-center gap-2.5" role="tablist" :aria-label="t('editorial.journal.pageList')">
+        <button
+          v-for="page in centeredPages"
+          :key="page"
+          type="button"
+          role="tab"
+          :aria-selected="page === activeIndex"
+          :aria-label="t('editorial.journal.goToPage', { page: page + 1 })"
+          class="journal-dot rounded-full transition-all duration-200"
+          :class="page === activeIndex ? 'journal-dot-active h-2.5 w-2.5 scale-125' : 'h-2 w-2'"
+          @click="goTo(page)"
+        />
       </div>
     </section>
 
@@ -177,21 +198,53 @@ const floatingReward = ref('')
 
 const desktop = useMediaQuery('(min-width: 1024px)')
 const startIndex = ref(0)
+const slideStep = ref(0)
+const slideDirection = ref<'none' | 'next' | 'prev'>('none')
 const activities = computed<WorkbenchActivity[]>(() => backendStatus.value?.activities ?? [
   { id: 'checkin', type: 'checkin', name: t('editorial.journal.normal'), order: 0 }
 ])
 const hasCheckin = computed(() => activities.value.some(activity => activity.type === 'checkin'))
 const visibleCount = computed(() => Math.min(activities.value.length, desktop.value ? 2 : 1))
 const showArrows = computed(() => activities.value.length > visibleCount.value)
+const activeIndex = computed(() => {
+  const length = activities.value.length
+  return showArrows.value && length > 0 ? ((startIndex.value % length) + length) % length : 0
+})
+const centeredPages = computed(() => {
+  const length = activities.value.length
+  if (!showArrows.value || length <= 1) return []
+  const leftCount = Math.floor((length - 1) / 2)
+  return Array.from({ length }, (_, slot) => (slot - leftCount + length) % length)
+})
+const slideKey = computed(() => `${activeIndex.value}-${slideStep.value}`)
+const slideClass = computed(() => {
+  if (slideDirection.value === 'next') return 'journal-slide-next'
+  if (slideDirection.value === 'prev') return 'journal-slide-prev'
+  return ''
+})
 const visibleActivities = computed(() => {
   const list = activities.value
-  const start = showArrows.value ? startIndex.value : 0
+  const start = activeIndex.value
   return Array.from({ length: visibleCount.value }, (_, offset) => list[(start + offset) % list.length]!)
 })
 
 function move(direction: number) {
   const length = activities.value.length
-  startIndex.value = (startIndex.value % length + direction + length) % length
+  if (length <= 1) return
+  slideDirection.value = direction > 0 ? 'next' : 'prev'
+  slideStep.value += 1
+  startIndex.value = (activeIndex.value + direction + length) % length
+}
+
+function goTo(page: number) {
+  const length = activities.value.length
+  if (length <= 1 || page === activeIndex.value) return
+  const pages = centeredPages.value
+  const currentSlot = pages.indexOf(activeIndex.value)
+  const targetSlot = pages.indexOf(page)
+  slideDirection.value = targetSlot >= currentSlot ? 'next' : 'prev'
+  slideStep.value += 1
+  startIndex.value = page
 }
 
 function activityStatus(activity: WorkbenchActivity) {
@@ -434,4 +487,20 @@ onUnmounted(() => {
 .journal-progress::-webkit-progress-bar { background: var(--ed-surface-muted); }
 .journal-progress::-webkit-progress-value { background: var(--ed-ink); border-radius: 9999px; }
 .journal-progress::-moz-progress-bar { background: var(--ed-ink); border-radius: 9999px; }
+.journal-dot { background: var(--ed-border-strong); }
+.journal-dot:hover { background: var(--ed-text-muted); }
+.journal-dot-active { background: var(--ed-ink); }
+.journal-slide-next { animation: journal-slide-from-right 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.journal-slide-prev { animation: journal-slide-from-left 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes journal-slide-from-right {
+  0% { opacity: 0.2; transform: translateX(28px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes journal-slide-from-left {
+  0% { opacity: 0.2; transform: translateX(-28px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journal-slide-next, .journal-slide-prev { animation: none; }
+}
 </style>

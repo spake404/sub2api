@@ -29,7 +29,7 @@ export default {
     checkinSuccess: 'Checked in! Received ${amount} balance',
     checkinBonus: 'Checked in! Received ${amount} (includes ${bonus} streak bonus)',
     alreadyCheckedIn: 'Already checked in today (synced with QQ Bot)',
-    previousActivity: 'Previous activity', nextActivity: 'Next activity',
+    previousActivity: 'Previous activity', nextActivity: 'Next activity', pageList: 'Activity pages', goToPage: 'Go to page {page}',
     periods: { once: 'One-time', daily: 'Daily', weekly: 'Weekly', periodic: 'Recurring' },
     status: { inProgress: 'In progress', completed: 'Completed', pending: 'Awaiting fulfillment', claimed: 'Reward issued', unbound: 'QQ unlinked' },
     cycles: 'Cycles settled: {count}', taskReward: 'Reward', cycleReward: 'Reward per cycle'

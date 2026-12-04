@@ -71,6 +71,14 @@ describe('workbench activities', () => {
     expect(headings(card)).toEqual(['Daily Check-in', 'API challenge'])
     await card.get(next).trigger('click')
     expect(headings(card)).toEqual(['API challenge', 'Recharge cycle'])
+
+    const dots = card.findAll('[role="tab"]')
+    expect(dots.map(dot => dot.attributes('aria-label'))).toEqual(['Go to page 3', 'Go to page 1', 'Go to page 2'])
+    expect(dots[2]!.attributes('aria-selected')).toBe('true')
+    expect(dots[2]!.classes()).toContain('journal-dot-active')
+    await dots[1]!.trigger('click')
+    expect(headings(card)).toEqual(['Daily Check-in', 'API challenge'])
+    expect(card.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
   })
 
   it('renders one card on mobile and updates navigation across the desktop breakpoint', async () => {

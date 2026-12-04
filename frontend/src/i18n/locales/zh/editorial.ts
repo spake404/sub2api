@@ -29,7 +29,7 @@ export default {
     checkinSuccess: '签到成功，获得 ${amount} 余额',
     checkinBonus: '签到成功，获得 ${amount}（含连签奖励 ${bonus}）',
     alreadyCheckedIn: '今日已完成签到（含 QQ 机器人签到）',
-    previousActivity: '上一个活动', nextActivity: '下一个活动',
+    previousActivity: '上一个活动', nextActivity: '下一个活动', pageList: '活动页码', goToPage: '切换到第 {page} 页',
     periods: { once: '一次性', daily: '每日', weekly: '每周', periodic: '循环' },
     status: { inProgress: '进行中', completed: '已达标', pending: '待发放', claimed: '奖励已发放', unbound: 'QQ 未绑定' },
     cycles: '已结算 {count} 轮', taskReward: '奖励', cycleReward: '每轮奖励'
