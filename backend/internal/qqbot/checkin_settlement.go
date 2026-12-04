@@ -40,7 +40,7 @@ func checkinKey(uid int64, date string) string {
 
 func todayCheckin(ctx context.Context, tx *sql.Tx, appID, memberID string, uid int64, date string) (float64, bool, error) {
 	var amount float64
-	err := tx.QueryRowContext(ctx, `SELECT amount FROM qq_bot_rewards WHERE kind='checkin' AND (
+	err := tx.QueryRowContext(ctx, `SELECT CASE WHEN user_id=$3 THEN amount ELSE 0 END FROM qq_bot_rewards WHERE kind='checkin' AND (
  reward_key=$5 OR ((created_at AT TIME ZONE 'Asia/Shanghai')::date=$4::date
  AND (user_id=$3 OR (app_id=$1 AND member_id=NULLIF($2,'')))))
  ORDER BY (user_id=$3) DESC, created_at DESC, id DESC LIMIT 1`, appID, memberID, uid, date, checkinKey(uid, date)).Scan(&amount)
@@ -89,7 +89,7 @@ func settleDailyCheckin(ctx context.Context, tx *sql.Tx, c Config, cfg CheckinCo
 	err = creditQQReward(ctx, tx, c, job, uid, key, "checkin", 0, sourceMember, result.amount, at)
 	if errors.Is(err, sql.ErrNoRows) {
 		result.already = true
-		err = tx.QueryRowContext(ctx, `SELECT amount FROM qq_bot_rewards WHERE reward_key=$1`, key).Scan(&result.amount)
+		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN user_id=$2 THEN amount ELSE 0 END FROM qq_bot_rewards WHERE reward_key=$1`, key, uid).Scan(&result.amount)
 		return result, err
 	}
 	if err != nil {

@@ -871,6 +871,8 @@ export default { qqbot: {
   "checkinTitle": "签到配置",
   "checkinHelp": "配置群内每日签到额度，金额随机抽取并直接计入绑定的网站账号。",
   "enableCheckin": "开启签到奖励",
+  "enableWebCheckin": "允许在网页领取签到奖励",
+  "webCheckinHelp": "默认关闭。开启后，满足充值门槛的用户可在网页签到领取奖励（无需绑定 QQ），与 QQ 签到共用每日领取次数。",
   "minAmount": "最低金额（USD）",
   "maxAmount": "最高金额（USD）",
   "checkinDistributionTitle": "奖励区间概率（仅管理员）",

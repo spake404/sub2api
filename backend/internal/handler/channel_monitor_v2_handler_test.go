@@ -47,6 +47,39 @@ func TestChannelMonitorV2MatrixHandlerRejectsInvalidGroupBy(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
+type channelMonitorV4UsersRepoStub struct {
+	service.ChannelMonitorV2Repository
+}
+
+func (channelMonitorV4UsersRepoStub) GetConfig(context.Context) (*service.ChannelMonitorV2Config, error) {
+	return &service.ChannelMonitorV2Config{Enabled: true}, nil
+}
+
+func (channelMonitorV4UsersRepoStub) GetUsers(context.Context, service.ChannelMonitorV2Filter, service.ChannelMonitorV2Config, bool) (*service.ChannelMonitorV2List[service.ChannelMonitorV2UserRow], error) {
+	return nil, nil
+}
+
+type channelMonitorV4RuntimeStub struct{}
+
+func (channelMonitorV4RuntimeStub) GetChannelMonitorRuntime(context.Context) service.ChannelMonitorRuntime {
+	return service.ChannelMonitorRuntime{Enabled: true, Mode: service.ChannelMonitorModeV4}
+}
+
+func TestChannelMonitorV2UsersHandlerReturnsEmptyRankingInV4(t *testing.T) {
+	svc := service.NewChannelMonitorV2Service(channelMonitorV4UsersRepoStub{})
+	svc.SetRuntimeReader(channelMonitorV4RuntimeStub{})
+	h := &ChannelMonitorV2Handler{service: svc, apiKeyService: &channelMonitorV2GroupAuthorizerStub{}}
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/channel-monitor-v2/users", nil)
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
+
+	h.Users(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"items":[]`)
+}
+
 func TestChannelMonitorV2ScopeFilterUsesAvailableGroupsForOrdinaryUser(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)

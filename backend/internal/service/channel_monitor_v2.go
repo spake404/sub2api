@@ -461,7 +461,8 @@ func (s *ChannelMonitorV2Service) hideUserRankingForViewer(ctx context.Context, 
 	if s == nil || s.settings == nil {
 		return false
 	}
-	return s.settings.GetChannelMonitorRuntime(ctx).HideUserRanking
+	runtime := s.settings.GetChannelMonitorRuntime(ctx)
+	return runtime.Mode == ChannelMonitorModeV4 || runtime.HideUserRanking
 }
 
 func (s *ChannelMonitorV2Service) GetConfig(ctx context.Context) (*ChannelMonitorV2Config, error) {

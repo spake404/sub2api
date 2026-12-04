@@ -5,6 +5,7 @@ export async function loadCheckinConfig(): Promise<QQCheckinConfig> {
   const config = await qqbotAPI.checkinConfig()
   return {
     ...config,
+    web_checkin_enabled: config.web_checkin_enabled ?? false,
     coupon_template_id: config.coupon_template_id ?? 0,
     coupon_quantity: config.coupon_quantity ?? 0,
     milestones: (config.milestones ?? []).map(milestone => ({ ...milestone, kind: milestone.kind || 'checkin_total', reward: normalizeGrowthReward(milestone.reward) })),
@@ -41,6 +42,7 @@ function saveConfigPatch(version: string | undefined, section: string, patch: Pa
 export function saveCheckinSettings(config: QQCheckinConfig): Promise<QQCheckinConfig> {
   return saveConfigPatch(config._sections?.checkin || config._version, 'checkin', {
     enabled: config.enabled,
+    web_checkin_enabled: config.web_checkin_enabled ?? false,
     coupon_template_id: config.coupon_template_id ?? 0,
     coupon_quantity: config.coupon_quantity ?? 0,
     min_amount: config.min_amount,

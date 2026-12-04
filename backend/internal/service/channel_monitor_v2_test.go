@@ -549,22 +549,41 @@ func (s channelMonitorV2RuntimeStub) GetChannelMonitorRuntime(context.Context) C
 	return s.rt
 }
 
-func TestChannelMonitorV2UsersHiddenWhenSettingEnabled(t *testing.T) {
-	selfID, otherID := int64(7), int64(9)
-	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, users: &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{
-		{UserID: &otherID, Email: "other@example.com", Username: "other"},
-		{UserID: &selfID, Email: "self@example.com", Username: "self"},
-	}}}
-	svc := NewChannelMonitorV2Service(repo)
-	svc.SetRuntimeReader(channelMonitorV2RuntimeStub{rt: ChannelMonitorRuntime{HideUserRanking: true}})
+func TestChannelMonitorV2UsersRankingVisibility(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		mode            string
+		hideUserRanking bool
+		wantUserRows    int
+	}{
+		{name: "v2 with setting off", mode: ChannelMonitorModeV2, wantUserRows: 2},
+		{name: "v2 with setting on", mode: ChannelMonitorModeV2, hideUserRanking: true},
+		{name: "v4 with setting off", mode: ChannelMonitorModeV4},
+		{name: "v4 with setting on", mode: ChannelMonitorModeV4, hideUserRanking: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			selfID, otherID := int64(7), int64(9)
+			repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Enabled: true}, users: &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{
+				{UserID: &otherID, Email: "other@example.com", Username: "other"},
+				{UserID: &selfID, Email: "self@example.com", Username: "self"},
+			}}}
+			svc := NewChannelMonitorV2Service(repo)
+			svc.SetRuntimeReader(channelMonitorV2RuntimeStub{rt: ChannelMonitorRuntime{
+				Enabled: true, Mode: test.mode, HideUserRanking: test.hideUserRanking,
+			}})
 
-	hidden, err := svc.Users(context.Background(), ChannelMonitorV2Filter{}, selfID, false)
-	require.NoError(t, err)
-	require.Empty(t, hidden.Items)
+			admin, err := svc.Users(context.Background(), ChannelMonitorV2Filter{}, selfID, true)
+			require.NoError(t, err)
+			require.Len(t, admin.Items, 2)
+			require.Equal(t, &otherID, admin.Items[0].UserID)
+			require.Equal(t, "other@example.com", admin.Items[0].Email)
 
-	admin, err := svc.Users(context.Background(), ChannelMonitorV2Filter{}, selfID, true)
-	require.NoError(t, err)
-	require.Len(t, admin.Items, 2)
+			public, err := svc.Users(context.Background(), ChannelMonitorV2Filter{}, selfID, false)
+			require.NoError(t, err)
+			require.NotNil(t, public.Items)
+			require.Len(t, public.Items, test.wantUserRows)
+		})
+	}
 }
 
 func TestChannelMonitorV2UsersRemovesOtherUserIdentity(t *testing.T) {

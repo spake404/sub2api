@@ -196,16 +196,8 @@ const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const isHappy = computed(() => props.excited || mascotHovered.value)
 
-const fallbackModels: EstimatorModel[] = [
-  { key: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', modelId: 'gpt-6.2-astra', platform: 'openai', groupName: 'OpenAI', rate: 0.35, discountLabel: '-65%', inputPer1M: 0.6125, outputPer1M: 2.45 },
-  { key: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', modelId: 'gpt-6.2-sol', platform: 'openai', groupName: 'OpenAI', rate: 0.35, discountLabel: '-65%', inputPer1M: 0.875, outputPer1M: 3.5 },
-  { key: 'gemini-4-neon', displayName: 'Gemini 4 Neon', modelId: 'gemini-4-neon', platform: 'gemini', groupName: 'Gemini', rate: 0.6, discountLabel: '-40%', inputPer1M: 0.75, outputPer1M: 6.0 },
-  { key: 'claude-4.5-sonnet', displayName: 'Claude 4.5 Sonnet', modelId: 'claude-4.5-sonnet', platform: 'anthropic', groupName: 'Claude', rate: 0.8, discountLabel: '-20%', inputPer1M: 2.4, outputPer1M: 12.0 },
-  { key: 'deepseek-reasoner', displayName: 'DeepSeek R1', modelId: 'deepseek-reasoner', platform: 'deepseek', groupName: 'DeepSeek', rate: 0.5, discountLabel: '-50%', inputPer1M: 0.275, outputPer1M: 1.095 }
-]
-
-const estimatorModels = ref<EstimatorModel[]>(fallbackModels)
-const selectedModelKey = ref<string>(fallbackModels[0].key)
+const estimatorModels = ref<EstimatorModel[]>([])
+const selectedModelKey = ref('')
 
 const activeModel = computed(
   () => estimatorModels.value.find((item) => item.key === selectedModelKey.value) ?? estimatorModels.value[0]
@@ -265,11 +257,14 @@ onMounted(async () => {
     const loaded: EstimatorModel[] = []
     for (const group of groups) {
       if (group.subscription_type === 'subscription') continue
-      const rate = group.user_rate_multiplier ?? group.rate_multiplier ?? 1
+      const rate = group.user_rate_multiplier ?? group.rate_multiplier
+      if (!Number.isFinite(rate) || rate <= 0) continue
       for (const model of group.models ?? []) {
-        const rawIn = model.pricing?.input_price ?? model.official_pricing?.input_price
-        const rawOut = model.pricing?.output_price ?? model.official_pricing?.output_price
-        if (typeof rawIn === 'number' && typeof rawOut === 'number' && rawIn > 0 && rawOut > 0) {
+        if (model.pricing?.billing_mode !== 'token') continue
+        const rawIn = model.pricing.input_price
+        const rawOut = model.pricing.output_price
+        if (typeof rawIn === 'number' && Number.isFinite(rawIn) && rawIn > 0 &&
+            typeof rawOut === 'number' && Number.isFinite(rawOut) && rawOut > 0) {
           const discountPct = rate < 1 ? Math.round((1 - rate) * 100) : 0
           loaded.push({
             key: `${group.id}:${model.name}`,
@@ -285,15 +280,11 @@ onMounted(async () => {
         }
       }
     }
-    if (loaded.length > 0) {
-      estimatorModels.value = loaded.slice(0, 12)
-      selectedModelKey.value = estimatorModels.value[0].key
-    } else if (groups.length > 0) {
-      estimatorModels.value = []
-      selectedModelKey.value = ''
-    }
+    estimatorModels.value = loaded.slice(0, 12)
+    selectedModelKey.value = estimatorModels.value[0]?.key ?? ''
   } catch {
-    // Keep fallback models when model plaza is disabled or unavailable.
+    estimatorModels.value = []
+    selectedModelKey.value = ''
   }
 })
 

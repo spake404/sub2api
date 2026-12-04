@@ -20,6 +20,13 @@ describe('check-in draft revision protection', () => {
     await saveCheckinSettings(config)
     expect(api.saveCheckin.mock.lastCall![0]).toEqual(expect.objectContaining({ coupon_template_id: 12, coupon_quantity: 3 }))
   })
+  it('defaults legacy web claims to off and saves explicit opt-in in the check-in section', async () => {
+    const config = await loadCheckinConfig()
+    expect(config.web_checkin_enabled).toBe(false)
+    config.web_checkin_enabled = true
+    await saveCheckinSettings(config)
+    expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ web_checkin_enabled: true, _section: 'checkin' }))
+  })
   it('keeps the original section revision while refreshing unrelated fields', async () => {
     await saveCheckinSettings({ ...draft(), _version: 'old-whole-config', _sections: { checkin: 'old-checkin' } })
     expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ _version: 'old-checkin', _section: 'checkin' }))

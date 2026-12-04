@@ -26,11 +26,33 @@ type CheckinConfig struct {
 	StreakChances      int                        `json:"streak_chances"`
 	Growth             GrowthConfig               `json:"growth"`
 	Enabled            bool                       `json:"enabled"`
+	WebCheckinEnabled  bool                       `json:"web_checkin_enabled"`
 	MinAmount          float64                    `json:"min_amount"`
 	MaxAmount          float64                    `json:"max_amount"`
 	RewardDistribution *CheckinRewardDistribution `json:"reward_distribution,omitempty"`
 	RechargeRequirement
+	webCheckinEnabledOmitted bool
 }
+
+func (c *CheckinConfig) UnmarshalJSON(data []byte) error {
+	type checkinConfigJSON CheckinConfig
+	decoded := checkinConfigJSON(*c)
+	var payload struct {
+		*checkinConfigJSON
+		WebCheckinEnabled *bool `json:"web_checkin_enabled"`
+	}
+	payload.checkinConfigJSON = &decoded
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
+	}
+	decoded.webCheckinEnabledOmitted = payload.WebCheckinEnabled == nil
+	if payload.WebCheckinEnabled != nil {
+		decoded.WebCheckinEnabled = *payload.WebCheckinEnabled
+	}
+	*c = CheckinConfig(decoded)
+	return nil
+}
+
 type InviteConfig struct {
 	CouponTemplateID int64   `json:"coupon_template_id,omitempty"`
 	CouponQuantity   int     `json:"coupon_quantity,omitempty"`
@@ -105,6 +127,7 @@ func loadCheckinConfig(ctx context.Context, db queryRower, legacy float64) (Chec
 	c := CheckinConfig{Enabled: legacy > 0, MinAmount: legacy, MaxAmount: legacy,
 		RechargeRequirement: RechargeRequirement{RechargeWindowDays: DefaultRechargeWindowDays}}
 	_, err := readActivityConfig(ctx, db, checkinConfigKey, &c)
+	c.webCheckinEnabledOmitted = false
 	if c.RewardDistribution == nil {
 		distribution := c.rewardDistribution()
 		c.RewardDistribution = &distribution
@@ -274,6 +297,9 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		}
 		if next.Milestones == nil {
 			next.Milestones = current.Milestones
+		}
+		if next.webCheckinEnabledOmitted {
+			next.WebCheckinEnabled = current.WebCheckinEnabled
 		}
 		switch section {
 		case "checkin":

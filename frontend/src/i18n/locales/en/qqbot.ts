@@ -871,6 +871,8 @@ export default { qqbot: {
   "checkinTitle": "Check-in settings",
   "checkinHelp": "Configure daily group check-in rewards, credited directly to the bound website account.",
   "enableCheckin": "Enable check-in rewards",
+  "enableWebCheckin": "Allow check-in rewards on the website",
+  "webCheckinHelp": "Off by default. When enabled, eligible users can claim rewards on the website without linking QQ. Website and QQ check-ins share the same daily claim limit.",
   "minAmount": "Minimum amount (USD)",
   "maxAmount": "Maximum amount (USD)",
   "checkinDistributionTitle": "Reward band probabilities (administrators only)",

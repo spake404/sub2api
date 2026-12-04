@@ -6,6 +6,10 @@
     <p v-if="dirty" class="text-sm text-amber-700">{{ t('qqbot.workspace.unsaved') }}</p>
     <form v-if="form" class="card space-y-5 p-6" @submit.prevent="save">
       <label class="flex items-center gap-2"><input v-model="form.enabled" type="checkbox" />{{ t('qqbot.enableCheckin') }}</label>
+      <div class="space-y-1">
+        <label class="flex items-center gap-2"><input v-model="form.web_checkin_enabled" type="checkbox" aria-describedby="web-checkin-help" />{{ t('qqbot.enableWebCheckin') }}</label>
+        <p id="web-checkin-help" class="text-sm text-gray-500">{{ t('qqbot.webCheckinHelp') }}</p>
+      </div>
       <QQBotRewardItems :model-value="form" prefix="checkin" :allowed-types="['balance', 'coupon']" amount-field="min_amount" range amount-test-id="min-amount" max-amount-test-id="max-amount" @remove="resetDistribution">
         <template #balance-extra>
           <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">

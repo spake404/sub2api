@@ -89,6 +89,9 @@ func (s *Service) PerformWebCheckin(ctx context.Context, uid int64) (WebCheckinR
 	if err != nil {
 		return WebCheckinResult{}, err
 	}
+	if !cfg.webEnabled() {
+		return WebCheckinResult{}, &WebCheckinUnavailable{Reason: checkinDisabled}
+	}
 	member, err := webCheckinMember(ctx, tx, configuredApp, uid)
 	if err != nil {
 		return WebCheckinResult{}, err
@@ -132,9 +135,13 @@ func webCheckinMember(ctx context.Context, tx *sql.Tx, appID string, uid int64) 
 	return member, err
 }
 
+func (c CheckinConfig) webEnabled() bool {
+	return c.Enabled && c.WebCheckinEnabled
+}
+
 func readWebCheckinStatus(ctx context.Context, tx *sql.Tx, c Config, cfg CheckinConfig, member string, uid int64, at time.Time) (WebCheckinStatus, error) {
 	status := WebCheckinStatus{
-		Enabled: cfg.Enabled, TodayDate: day(at), CycleDays: cfg.streakDays(),
+		Enabled: cfg.webEnabled(), TodayDate: day(at), CycleDays: cfg.streakDays(),
 		MinAmount: cfg.MinAmount, MaxAmount: cfg.MaxAmount, RecentRecords: []WebCheckinRecord{},
 	}
 	if status.CycleDays <= 0 {
@@ -155,9 +162,12 @@ func readWebCheckinStatus(ctx context.Context, tx *sql.Tx, c Config, cfg Checkin
 	if status.StreakDays > 0 {
 		status.StreakDays = (status.StreakDays-1)%status.CycleDays + 1
 	}
-	status.IneligibleReason, err = checkinIneligibleReason(ctx, tx, cfg, uid, false)
-	if err != nil {
-		return status, err
+	status.IneligibleReason = checkinDisabled
+	if status.Enabled {
+		status.IneligibleReason, err = checkinIneligibleReason(ctx, tx, cfg, uid, false)
+		if err != nil {
+			return status, err
+		}
 	}
 	status.Eligible = status.IneligibleReason == ""
 	rows, err := tx.QueryContext(ctx, `SELECT TO_CHAR(created_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'), amount,
