@@ -24,6 +24,14 @@ const periodic: WorkbenchActivity = {
   id: 'periodic:recharge', type: 'periodic_task', name: 'Recharge cycle', period: 'periodic', order: 0,
   target: 20, progress_text: 'USD 0/20', reward_text: 'USD 2', claimed: true, cycles: 2
 }
+const extraOne: WorkbenchActivity = {
+  id: 'task:invite', type: 'growth_task', name: 'Invite friends', period: 'once', order: 0,
+  current: 1, target: 3, progress_text: '1/3', reward_text: 'USD 5', status: 'in_progress'
+}
+const extraTwo: WorkbenchActivity = {
+  id: 'task:spend', type: 'growth_task', name: 'Daily spend', period: 'daily', order: 0,
+  current: 10, target: 50, progress_text: 'USD 10/50', reward_text: 'USD 1', status: 'in_progress'
+}
 
 const previous = 'button[aria-label="Previous activity"]'
 const next = 'button[aria-label="Next activity"]'
@@ -50,8 +58,8 @@ afterEach(() => {
 })
 
 describe('workbench activities', () => {
-  it('renders two real cards on desktop and wraps both ends of the carousel', async () => {
-    const card = await mountJournal([checkin, growth, periodic])
+  it('renders full pages on desktop and wraps both ends of the carousel', async () => {
+    const card = await mountJournal([checkin, growth, periodic, extraOne, extraTwo])
     expect(headings(card)).toEqual(['Daily Check-in', 'API challenge'])
     expect(card.text()).toContain('Weekly')
     expect(card.text()).toContain('In progress')
@@ -61,16 +69,16 @@ describe('workbench activities', () => {
     expect(card.get<HTMLProgressElement>('progress').element.max).toBe(10)
 
     await card.get(previous).trigger('click')
-    expect(headings(card)).toEqual(['Recharge cycle', 'Daily Check-in'])
-    expect(card.text()).toContain('Recurring')
-    expect(card.text()).toContain('Cycles settled: 2')
-    expect(card.text()).toContain('Reward per cycle')
-    expect(card.get('progress').attributes('value')).toBe('0')
+    expect(headings(card)).toEqual(['Daily spend'])
 
     await card.get(next).trigger('click')
     expect(headings(card)).toEqual(['Daily Check-in', 'API challenge'])
     await card.get(next).trigger('click')
-    expect(headings(card)).toEqual(['API challenge', 'Recharge cycle'])
+    expect(headings(card)).toEqual(['Recharge cycle', 'Invite friends'])
+    expect(card.text()).toContain('Recurring')
+    expect(card.text()).toContain('Cycles settled: 2')
+    expect(card.text()).toContain('Reward per cycle')
+    expect(card.get('progress').attributes('value')).toBe('0')
 
     const dots = card.findAll('[role="tab"]')
     expect(dots.map(dot => dot.attributes('aria-label'))).toEqual(['Go to page 3', 'Go to page 1', 'Go to page 2'])
