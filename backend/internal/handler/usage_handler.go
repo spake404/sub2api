@@ -569,10 +569,21 @@ func apiKeyDailyUsageRange(days int, userTZ string) (time.Time, time.Time) {
 
 // DashboardStats handles getting user dashboard statistics
 // GET /api/v1/usage/dashboard/stats
+// view=workbench selects the usage totals shown in the workbench.
 func (h *UsageHandler) DashboardStats(c *gin.Context) {
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+
+	if c.Query("view") == "workbench" {
+		stats, err := h.usageService.GetUserWorkbenchStats(c.Request.Context(), subject.UserID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, stats)
 		return
 	}
 

@@ -55,6 +55,10 @@ export interface UserDashboardStats {
   by_platform?: PlatformDashboardStats[]
 }
 
+export type UserWorkbenchStats = Pick<UserDashboardStats,
+  'total_requests' | 'total_tokens' | 'today_tokens' | 'today_cost' | 'today_actual_cost'
+>
+
 export interface TrendParams {
   start_date?: string
   end_date?: string
@@ -262,6 +266,11 @@ export async function getDashboardStats(): Promise<UserDashboardStats> {
   return data
 }
 
+export async function getWorkbenchStats(): Promise<UserWorkbenchStats> {
+  const { data } = await apiClient.get<UserWorkbenchStats>('/usage/dashboard/stats', { params: { view: 'workbench' } })
+  return data
+}
+
 /**
  * Get user usage trend data
  * @param params - Query parameters for filtering
@@ -387,6 +396,7 @@ export const usageAPI = {
   getById,
   // Dashboard
   getDashboardStats,
+  getWorkbenchStats,
   getDashboardTrend,
   getDashboardModels,
   getMyApiKeyDailyUsage,

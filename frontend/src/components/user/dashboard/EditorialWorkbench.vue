@@ -115,13 +115,13 @@ import UserDashboardRecentUsage from './UserDashboardRecentUsage.vue'
 import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { formatTokensK as formatTokens } from '@/utils/format'
-import type { UserDashboardStats } from '@/api/usage'
+import type { UserWorkbenchStats } from '@/api/usage'
 import type { ModelStat, PlatformQuotaItem, TrendDataPoint, UsageLog, User } from '@/types'
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip)
 
 const props = defineProps<{
-  stats: UserDashboardStats | null
+  stats: UserWorkbenchStats | null
   user: User | null
   balance: number
   isSimple: boolean

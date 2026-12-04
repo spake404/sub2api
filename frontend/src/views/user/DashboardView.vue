@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'; import { useAuthStore } from '@/stores/auth'; import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
+import { ref, computed, onMounted } from 'vue'; import { useAuthStore } from '@/stores/auth'; import { usageAPI, type UserWorkbenchStats } from '@/api/usage'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EditorialWorkbench from '@/components/user/dashboard/EditorialWorkbench.vue'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
@@ -19,7 +19,7 @@ import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
 
 const authStore = useAuthStore(); const user = computed(() => authStore.user)
-const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
+const stats = ref<UserWorkbenchStats | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
 const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
 
@@ -28,7 +28,7 @@ const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000)))
 const loadStats = async () => {
   loading.value = true
   try {
-    stats.value = await usageAPI.getDashboardStats()
+    stats.value = await usageAPI.getWorkbenchStats()
   } catch (error) {
     console.error('Failed to load dashboard stats:', error)
   } finally {

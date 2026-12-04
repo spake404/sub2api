@@ -26,6 +26,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUserDashboardStatsContract(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	deps := newContractDeps(t)
+	const path = "/api/v1/usage/dashboard/stats"
+
+	status, body := doRequest(t, deps.router, http.MethodGet, path+"?view=workbench", "", nil)
+	require.Equal(t, http.StatusOK, status)
+	require.JSONEq(t, `{
+		"code": 0, "message": "success", "data": {
+			"total_requests": 1, "total_tokens": 12, "today_tokens": 5,
+			"today_cost": 0.5, "today_actual_cost": 0.3
+		}
+	}`, body)
+
+	status, body = doRequest(t, deps.router, http.MethodGet, path, "", nil)
+	require.Equal(t, http.StatusOK, status)
+	require.Contains(t, body, `"by_platform"`)
+	require.Contains(t, body, `"rpm":8`)
+	unknownStatus, unknownBody := doRequest(t, deps.router, http.MethodGet, path+"?view=other", "", nil)
+	require.Equal(t, status, unknownStatus)
+	require.JSONEq(t, body, unknownBody)
+}
+
 func TestAPIContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -1675,6 +1698,7 @@ func newContractDeps(t *testing.T) *contractDeps {
 	v1Usage.Use(jwtAuth)
 	v1Usage.GET("/usage", usageHandler.List)
 	v1Usage.GET("/usage/stats", usageHandler.Stats)
+	v1Usage.GET("/usage/dashboard/stats", usageHandler.DashboardStats)
 
 	v1Subs := v1.Group("")
 	v1Subs.Use(jwtAuth)
@@ -2889,7 +2913,21 @@ func (r *stubUsageLogRepo) GetBatchAPIKeyUsageStats(ctx context.Context, apiKeyI
 }
 
 func (r *stubUsageLogRepo) GetUserDashboardStats(ctx context.Context, userID int64) (*usagestats.UserDashboardStats, error) {
-	return nil, errors.New("not implemented")
+	return &usagestats.UserDashboardStats{
+		TotalRequests: userID,
+		Rpm:           8,
+		ByPlatform:    []usagestats.PlatformDashboardStats{{Platform: "openai"}},
+	}, nil
+}
+
+func (r *stubUsageLogRepo) GetUserWorkbenchStats(ctx context.Context, userID int64) (*usagestats.UserWorkbenchStats, error) {
+	return &usagestats.UserWorkbenchStats{
+		TotalRequests:   userID,
+		TotalTokens:     12,
+		TodayTokens:     5,
+		TodayCost:       0.5,
+		TodayActualCost: 0.3,
+	}, nil
 }
 
 func (r *stubUsageLogRepo) GetAPIKeyDashboardStats(ctx context.Context, apiKeyID int64) (*usagestats.UserDashboardStats, error) {

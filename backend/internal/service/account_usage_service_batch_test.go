@@ -91,6 +91,9 @@ func (r *usageBatchLogRepoStub) GetBatchAPIKeyUsageStats(context.Context, []int6
 func (r *usageBatchLogRepoStub) GetUserDashboardStats(context.Context, int64) (*usagestats.UserDashboardStats, error) {
 	return nil, nil
 }
+func (r *usageBatchLogRepoStub) GetUserWorkbenchStats(context.Context, int64) (*usagestats.UserWorkbenchStats, error) {
+	return nil, nil
+}
 func (r *usageBatchLogRepoStub) GetAPIKeyDashboardStats(context.Context, int64) (*usagestats.UserDashboardStats, error) {
 	return nil, nil
 }

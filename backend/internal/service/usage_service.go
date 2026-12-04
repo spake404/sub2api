@@ -298,6 +298,14 @@ func (s *UsageService) GetUserDashboardStats(ctx context.Context, userID int64) 
 	return stats, nil
 }
 
+func (s *UsageService) GetUserWorkbenchStats(ctx context.Context, userID int64) (*usagestats.UserWorkbenchStats, error) {
+	stats, err := s.usageRepo.GetUserWorkbenchStats(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("get user workbench stats: %w", err)
+	}
+	return stats, nil
+}
+
 // GetAPIKeyDashboardStats returns dashboard summary stats filtered by API Key.
 func (s *UsageService) GetAPIKeyDashboardStats(ctx context.Context, apiKeyID int64) (*usagestats.UserDashboardStats, error) {
 	stats, err := s.usageRepo.GetAPIKeyDashboardStats(ctx, apiKeyID)

@@ -257,6 +257,15 @@ type UserDashboardStats struct {
 	ByPlatform []PlatformDashboardStats `json:"by_platform,omitempty"`
 }
 
+// UserWorkbenchStats holds the usage totals shown in the user workbench.
+type UserWorkbenchStats struct {
+	TotalRequests   int64   `json:"total_requests"`
+	TotalTokens     int64   `json:"total_tokens"`
+	TodayTokens     int64   `json:"today_tokens"`
+	TodayCost       float64 `json:"today_cost"`
+	TodayActualCost float64 `json:"today_actual_cost"`
+}
+
 // PlatformDashboardStats 单个平台的用量明细。
 type PlatformDashboardStats struct {
 	Platform        string  `json:"platform"`
