@@ -1,32 +1,43 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+    <div class="w-full space-y-5">
+      <header class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-0.5 pt-1">
+        <div>
+          <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-[40px] sm:leading-[1.15]">
+            {{ t('usage.title') }}
+          </h1>
+          <p class="mt-2 text-sm text-[var(--ed-text-secondary)]">
+            {{ t('editorial.usage.heroSubtitle') }}
+          </p>
+        </div>
+
+        <div v-if="showUsageControls" class="card flex flex-wrap items-center gap-3 px-4 py-2.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('admin.dashboard.timeRange') }}:</span>
+            <DateRangePicker
+              v-model:start-date="startDate"
+              v-model:end-date="endDate"
+              @change="onDateRangeChange"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('admin.dashboard.granularity') }}:</span>
+            <div class="w-28">
+              <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div v-if="showUsageControls && usageStats" class="editorial-usage-stats">
+        <UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      </div>
       <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
 
-      <div v-if="showUsageControls" class="space-y-4">
-        <div class="card p-4">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
-              <DateRangePicker
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
-                @change="onDateRangeChange"
-              />
-            </div>
-            <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div v-if="showUsageControls" class="space-y-5">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <ModelDistributionChart
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
@@ -50,7 +61,7 @@
           />
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <EndpointDistributionChart
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
@@ -70,8 +81,54 @@
         </div>
       </div>
 
-      <div v-if="showUsageControls" class="card p-6">
-        <div class="flex flex-wrap items-end justify-between gap-4">
+      <section v-if="showUsageControls" class="card space-y-4 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.usage.filterTitle') }}</h2>
+            <p class="mt-0.5 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.usage.filterSubtitle') }}</p>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2.5">
+            <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary rounded-lg px-3 py-2 text-xs">
+              {{ t('common.refresh') }}
+            </button>
+            <button type="button" @click="resetFilters" class="btn btn-secondary rounded-lg px-3 py-2 text-xs">
+              {{ t('common.reset') }}
+            </button>
+            <div class="relative" ref="columnDropdownRef">
+              <button
+                type="button"
+                data-testid="usage-column-settings"
+                @click="showColumnDropdown = !showColumnDropdown"
+                class="btn btn-secondary rounded-lg px-3 py-2 text-xs"
+                :title="t('admin.users.columnSettings')"
+              >
+                <Icon name="grid" size="sm" />
+                <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
+              </button>
+              <div
+                v-if="showColumnDropdown"
+                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+              >
+                <button
+                  v-for="col in currentToggleableColumns"
+                  :key="col.key"
+                  type="button"
+                  :data-testid="`usage-column-toggle-${col.key}`"
+                  @click="toggleCurrentColumn(col.key)"
+                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                >
+                  <span>{{ col.label }}</span>
+                  <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
+                </button>
+              </div>
+            </div>
+            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary rounded-lg px-3.5 py-2 text-xs">
+              {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--ed-border)] pt-4">
           <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
             <div class="w-full sm:w-auto sm:min-w-[220px]">
               <label class="input-label">{{ t('usage.errors.keyName') }}</label>
@@ -128,48 +185,8 @@
               <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
             </div>
           </div>
-
-          <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-            <button type="button" @click="refreshData" :disabled="activeTab === 'errors' ? errorLoading : loading" class="btn btn-secondary">
-              {{ t('common.refresh') }}
-            </button>
-            <button type="button" @click="resetFilters" class="btn btn-secondary">
-              {{ t('common.reset') }}
-            </button>
-            <div class="relative" ref="columnDropdownRef">
-              <button
-                type="button"
-                data-testid="usage-column-settings"
-                @click="showColumnDropdown = !showColumnDropdown"
-                class="btn btn-secondary px-2 md:px-3"
-                :title="t('admin.users.columnSettings')"
-              >
-                <Icon name="grid" size="sm" />
-                <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
-              </button>
-              <div
-                v-if="showColumnDropdown"
-                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-              >
-                <button
-                  v-for="col in currentToggleableColumns"
-                  :key="col.key"
-                  type="button"
-                  :data-testid="`usage-column-toggle-${col.key}`"
-                  @click="toggleCurrentColumn(col.key)"
-                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-                >
-                  <span>{{ col.label }}</span>
-                  <Icon v-if="isCurrentColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                </button>
-              </div>
-            </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary">
-              {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
-            </button>
-          </div>
         </div>
-      </div>
+      </section>
 
       <div ref="tabBar" class="flex scroll-mt-20 flex-wrap gap-2 border-b border-gray-200 dark:border-dark-700">
         <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
@@ -1036,3 +1053,36 @@ watch(endpointDistributionSource, () => {
   // Endpoint source switching is handled by the chart component using already loaded stats.
 })
 </script>
+
+<style scoped>
+.editorial-usage-stats :deep(.card) {
+  border-radius: 1rem;
+}
+.editorial-usage-stats :deep(.card:nth-child(1)) {
+  background: var(--ed-surface);
+}
+.editorial-usage-stats :deep(.card:nth-child(2)) {
+  background: #fdf9ec;
+  border-color: rgba(186, 146, 78, 0.18);
+}
+.editorial-usage-stats :deep(.card:nth-child(3)) {
+  background: #edf6f1;
+  border-color: rgba(50, 100, 85, 0.14);
+}
+.editorial-usage-stats :deep(.card:nth-child(4)) {
+  background: #f0f4f8;
+  border-color: rgba(71, 91, 116, 0.14);
+}
+:global(.dark) .editorial-usage-stats :deep(.card:nth-child(2)) {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.2);
+}
+:global(.dark) .editorial-usage-stats :deep(.card:nth-child(3)) {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.2);
+}
+:global(.dark) .editorial-usage-stats :deep(.card:nth-child(4)) {
+  background: rgba(100, 124, 153, 0.12);
+  border-color: rgba(100, 124, 153, 0.24);
+}
+</style>

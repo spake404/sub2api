@@ -94,7 +94,7 @@ const chartData = computed(() => {
     labels: props.trendData.map((d) => d.date),
     datasets: [
       {
-        label: 'Input',
+        label: t('editorial.analytics.input'),
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
         backgroundColor: `${chartColors.value.input}20`,
@@ -102,7 +102,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Output',
+        label: t('editorial.analytics.output'),
         data: props.trendData.map((d) => d.output_tokens),
         borderColor: chartColors.value.output,
         backgroundColor: `${chartColors.value.output}20`,
@@ -110,7 +110,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Creation',
+        label: t('editorial.analytics.cacheCreate'),
         data: props.trendData.map((d) => d.cache_creation_tokens),
         borderColor: chartColors.value.cacheCreation,
         backgroundColor: `${chartColors.value.cacheCreation}20`,
@@ -118,7 +118,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Read',
+        label: t('editorial.analytics.cacheRead'),
         data: props.trendData.map((d) => d.cache_read_tokens),
         borderColor: chartColors.value.cacheRead,
         backgroundColor: `${chartColors.value.cacheRead}20`,
@@ -126,7 +126,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: 'Cache Hit Rate',
+        label: t('editorial.analytics.cacheHitRate'),
         data: props.trendData.map((d) => {
           const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
           return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
@@ -168,13 +168,19 @@ const lineOptions = computed(() => ({
           if (context.dataset.yAxisID === 'yPercent') {
             return `${context.dataset.label}: ${context.raw.toFixed(1)}%`
           }
-          return `${context.dataset.label}: ${formatTokens(context.raw)}`
+          const value = Number(context.raw ?? 0)
+          const point = props.trendData[context.dataIndex]
+          const total = point
+            ? point.input_tokens + point.output_tokens + point.cache_creation_tokens + point.cache_read_tokens
+            : 0
+          const percent = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
+          return `${context.dataset.label}: ${formatTokens(value)} (${percent}%)`
         },
         footer: (tooltipItems: any) => {
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            const cost = `Actual: $${formatCost(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+            const cost = `${t('editorial.analytics.actual')}: $${formatCost(data.actual_cost)} | ${t('editorial.analytics.standard')}: $${formatCost(data.cost)}`
             if (!props.showRate) return cost
             const { rpm, tpm } = usageTrendRates(data, props.rateContext)
             return [cost, `RPM: ${formatUsageRate(rpm)} | TPM: ${formatUsageRate(tpm)}`]

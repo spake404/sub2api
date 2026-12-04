@@ -43,18 +43,15 @@
       {{ t('modelPlaza.loadFailed') }}
     </div>
     <template v-else>
-      <!-- 筛选区:平台 → 分组 → 倍率 -->
+      <!-- 筛选区:平台 → 大分组卡片 → 模型搜索 -->
       <PlazaFilterBar
         :platforms="platforms"
         :groups="groupOptions"
-        :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"
-        :rate="selectedRate"
         :search="searchQuery"
         @update:platform="selectedPlatform = $event"
         @update:group-id="selectedGroupId = $event"
-        @update:rate="selectedRate = $event"
         @update:search="searchQuery = $event"
       />
 
@@ -106,7 +103,6 @@ const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleSt
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
-const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref('')
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
@@ -135,15 +131,12 @@ const groupOptions = computed(() =>
   }))
 )
 
-/** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
-const rates = computed(() =>
-  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
-)
-
-/** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
-watch(rates, (list) => {
-  if (selectedRate.value !== 'all' && !list.includes(selectedRate.value)) {
-    selectedRate.value = 'all'
+/** 切换平台时若当前选中的分组不属于该平台，自动重置为全部。 */
+watch(selectedPlatform, (nextPlatform) => {
+  if (nextPlatform === 'all' || selectedGroupId.value === 'all') return
+  const current = groupOptions.value.find((g) => g.id === selectedGroupId.value)
+  if (!current || current.platform !== nextPlatform) {
+    selectedGroupId.value = 'all'
   }
 })
 
@@ -154,9 +147,6 @@ const filteredGroups = computed(() => {
   }
   if (selectedGroupId.value !== 'all') {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
-  }
-  if (selectedRate.value !== 'all') {
-    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
   }
   // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()

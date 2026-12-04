@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -97,6 +98,16 @@ func TestChannelMonitorAdminFeatureGuard(t *testing.T) {
 			svc:        newChannelMonitorRouteSettings(true),
 			wantStatus: http.StatusOK,
 		},
+		{
+			name:       "v4 disabled blocks",
+			svc:        newChannelMonitorModeSettings(false, service.ChannelMonitorModeV4),
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "v4 enabled allows",
+			svc:        newChannelMonitorModeSettings(true, service.ChannelMonitorModeV4),
+			wantStatus: http.StatusOK,
+		},
 	}
 
 	for _, tt := range tests {
@@ -152,6 +163,17 @@ func TestChannelMonitorModeV2Guard(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
+			name:       "mode v4 allows",
+			svc:        newChannelMonitorModeSettings(true, service.ChannelMonitorModeV4),
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "mode v4 with feature off blocks",
+			svc:        newChannelMonitorModeSettings(false, service.ChannelMonitorModeV4),
+			wantStatus: http.StatusForbidden,
+			wantCode:   "CHANNEL_MONITOR_DISABLED",
+		},
+		{
 			// V3 reuses the passive facts but not the V2 views.
 			name:       "mode v3 blocks with mode mismatch",
 			svc:        newChannelMonitorModeSettings(true, service.ChannelMonitorModeV3),
@@ -179,6 +201,35 @@ func TestChannelMonitorModeV2Guard(t *testing.T) {
 	}
 }
 
+func TestChannelMonitorV2UserAndAdminRoutesInV4(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		name    string
+		enabled bool
+		status  int
+		body    string
+	}{
+		{name: "enabled reaches handler", enabled: true, status: http.StatusBadRequest, body: "invalid group_id"},
+		{name: "disabled blocks", enabled: false, status: http.StatusForbidden, body: "CHANNEL_MONITOR_DISABLED"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings := newChannelMonitorModeSettings(test.enabled, service.ChannelMonitorModeV4)
+			handlers := &handler.Handlers{ChannelMonitorV2: handler.NewChannelMonitorV2Handler(nil, nil)}
+			router := gin.New()
+			pass := func(ctx *gin.Context) { ctx.Next() }
+			RegisterUserRoutes(router.Group("/api/v1"), handlers, pass, pass, settings, nil)
+			registerChannelMonitorV2Routes(router.Group("/api/v1/admin"), handlers, settings)
+
+			for _, path := range []string{"/api/v1/channel-monitor-v2/snapshot", "/api/v1/admin/channel-monitor-v2/snapshot"} {
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?group_id=invalid", nil))
+				require.Equal(t, test.status, rec.Code, path)
+				require.Contains(t, rec.Body.String(), test.body, path)
+			}
+		})
+	}
+}
+
 func TestChannelMonitorModeV3Guard(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -188,6 +239,7 @@ func TestChannelMonitorModeV3Guard(t *testing.T) {
 	}{
 		{name: "feature off blocks", svc: newChannelMonitorModeSettings(false, service.ChannelMonitorModeV3), wantStatus: http.StatusForbidden, wantCode: "CHANNEL_MONITOR_DISABLED"},
 		{name: "mode v2 blocks", svc: newChannelMonitorModeSettings(true, service.ChannelMonitorModeV2), wantStatus: http.StatusForbidden, wantCode: "CHANNEL_MONITOR_MODE_MISMATCH"},
+		{name: "mode v4 blocks", svc: newChannelMonitorModeSettings(true, service.ChannelMonitorModeV4), wantStatus: http.StatusForbidden, wantCode: "CHANNEL_MONITOR_MODE_MISMATCH"},
 		{name: "mode v3 allows", svc: newChannelMonitorModeSettings(true, service.ChannelMonitorModeV3), wantStatus: http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,4 +255,16 @@ func TestChannelMonitorModeV3Guard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChannelMonitorV1UserStatusRejectsV4(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	settings := newChannelMonitorModeSettings(true, service.ChannelMonitorModeV4)
+	monitor := handler.NewChannelMonitorUserHandler(nil, settings)
+	router := gin.New()
+	router.GET("/channel-monitors/:id/status", monitor.GetStatus)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/channel-monitors/1/status", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
 }

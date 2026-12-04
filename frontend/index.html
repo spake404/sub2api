@@ -5,6 +5,12 @@
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sub2API - AI API Gateway</title>
+    <style nonce="__CSP_NONCE_VALUE__">html, body { background: #f6f5f2; } html.dark, html.dark body { background: #18191d; }</style>
+    <script nonce="__CSP_NONCE_VALUE__">
+      let theme
+      try { theme = localStorage.getItem('theme') } catch {}
+      document.documentElement.classList.toggle('dark', theme === 'dark' || (!theme && matchMedia('(prefers-color-scheme: dark)').matches))
+    </script>
   </head>
   <body>
     <div id="app"></div>

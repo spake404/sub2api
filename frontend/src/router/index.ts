@@ -279,6 +279,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/support-tickets',
+    alias: '/support',
     name: 'SupportTickets',
     component: () => import('@/views/user/SupportTicketsView.vue'),
     meta: {
@@ -761,9 +762,9 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/security-records', name: 'SecurityRecords',
+    path: '/security-records', alias: '/security', name: 'SecurityRecords',
     component: () => import('@/features/security-penalties/SecurityRecordsView.vue'),
-    meta: { requiresAuth: true, title: 'Security records', titleKey: 'securityRecords.title' }
+    meta: { requiresAuth: true, title: 'Security & Access', titleKey: 'editorial.security.navTitle' }
   },
   {
     path: '/admin/ip-audit',

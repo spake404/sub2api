@@ -412,15 +412,12 @@ const (
 	defaultChannelMonitorMode      = ChannelMonitorModeV1
 )
 
-// normalizeChannelMonitorMode accepts only v1/v2/v3; empty/invalid → v1 (safe default).
+// normalizeChannelMonitorMode accepts v1 through v4 and defaults to v1.
 func normalizeChannelMonitorMode(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case ChannelMonitorModeV1, "":
-		return ChannelMonitorModeV1
-	case ChannelMonitorModeV2:
-		return ChannelMonitorModeV2
-	case ChannelMonitorModeV3:
-		return ChannelMonitorModeV3
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	switch mode {
+	case ChannelMonitorModeV1, ChannelMonitorModeV2, ChannelMonitorModeV3, ChannelMonitorModeV4:
+		return mode
 	default:
 		return defaultChannelMonitorMode
 	}
@@ -454,7 +451,7 @@ func clampChannelMonitorInterval(v int) int {
 // consumed by the runner, V2 aggregator, and user-facing handlers.
 type ChannelMonitorRuntime struct {
 	Enabled                bool
-	Mode                   string // ChannelMonitorModeV1, ChannelMonitorModeV2 or ChannelMonitorModeV3
+	Mode                   string
 	DefaultIntervalSeconds int
 	// HideThroughput: when true, user-facing V2 APIs omit RPM/TPM scale signals.
 	HideThroughput bool
@@ -473,14 +470,14 @@ func (r ChannelMonitorRuntime) ActiveProbesAllowed() bool {
 }
 
 // PassiveAggregationAllowed reports whether the passive aggregation of real
-// traffic may run: V2 shows it directly and V3 builds its status page on it.
+// traffic may run for the V2 and V4 views or the V3 status page.
 func (r ChannelMonitorRuntime) PassiveAggregationAllowed() bool {
-	return r.Enabled && (r.Mode == ChannelMonitorModeV2 || r.Mode == ChannelMonitorModeV3)
+	return r.V2Active() || r.V3Active()
 }
 
-// V2Active reports whether the V2 views (and its candy probes) are the site's monitor.
+// V2Active reports whether the V2 APIs and candy probes are active for V2 or V4.
 func (r ChannelMonitorRuntime) V2Active() bool {
-	return r.Enabled && r.Mode == ChannelMonitorModeV2
+	return r.Enabled && (r.Mode == ChannelMonitorModeV2 || r.Mode == ChannelMonitorModeV4)
 }
 
 // V3Active reports whether the V3 component status page is the site's monitor.
@@ -530,7 +527,7 @@ func (s *SettingService) GetChannelMonitorRuntime(ctx context.Context) ChannelMo
 func (s *SettingService) SetChannelMonitorMode(ctx context.Context, mode string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(mode))
 	switch normalized {
-	case ChannelMonitorModeV1, ChannelMonitorModeV2, ChannelMonitorModeV3:
+	case ChannelMonitorModeV1, ChannelMonitorModeV2, ChannelMonitorModeV3, ChannelMonitorModeV4:
 	default:
 		return "", ErrChannelMonitorInvalidMode
 	}

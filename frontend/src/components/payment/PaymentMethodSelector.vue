@@ -5,7 +5,7 @@
     </label>
     <div
       data-testid="payment-method-grid"
-      class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+      class="grid grid-cols-1 gap-2.5"
     >
       <button
         v-for="method in sortedMethods"
@@ -14,7 +14,7 @@
         :title="methodLabel(method)"
         :disabled="!method.available"
         :class="[
-          'relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
+          'relative flex min-h-[54px] w-full items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-left transition-all',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
@@ -23,19 +23,26 @@
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <span class="flex w-full min-w-0 items-center justify-center gap-2">
-          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
-          <span class="flex min-w-0 flex-col items-start leading-none">
-            <span data-testid="payment-method-label" class="block w-full truncate text-base font-semibold">
+        <span class="flex min-w-0 flex-1 items-center gap-3">
+          <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-6 w-6 shrink-0 object-contain" />
+          <span class="flex min-w-0 flex-col items-start leading-tight">
+            <span data-testid="payment-method-label" class="whitespace-normal break-words text-sm font-semibold">
               {{ methodLabel(method) }}
             </span>
             <span
               v-if="(method.fee_rate_max ?? method.fee_rate) > 0"
-              class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
+              class="mt-0.5 text-[11px] tracking-wide text-gray-500 dark:text-dark-400"
             >
               {{ t('payment.fee') }} {{ methodFeeLabel(method) }}%
             </span>
           </span>
+        </span>
+        <span
+          v-if="selected === method.type && method.available"
+          class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+          aria-hidden="true"
+        >
+          <Icon name="check" size="xs" :stroke-width="2.5" />
         </span>
       </button>
     </div>
@@ -45,6 +52,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 import { METHOD_ORDER, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from './providerConfig'
 import alipayIcon from '@/assets/icons/alipay.svg'
 import wxpayIcon from '@/assets/icons/wxpay.svg'

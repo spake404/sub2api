@@ -44,7 +44,7 @@
             </div>
           </div>
           <div class="flex items-center gap-2">
-          <button type="button" class="btn btn-secondary btn-sm" data-testid="monitor-layout-toggle" @click="analytics = !analytics">{{ t(analytics ? 'channelMonitorV2.cards.showCards' : 'channelMonitorV2.cards.showAnalytics') }}</button>
+          <button v-if="!props.directAnalytics" type="button" class="btn btn-secondary btn-sm" data-testid="monitor-layout-toggle" @click="analytics = !analytics">{{ t(analytics ? 'channelMonitorV2.cards.showCards' : 'channelMonitorV2.cards.showAnalytics') }}</button>
           <button
             class="btn btn-secondary btn-icon flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
             type="button"
@@ -537,7 +537,14 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const { t, te, locale } = useI18n()
 const { providerLabel } = useChannelMonitorFormat()
-const analytics = ref(false)
+const props = withDefaults(defineProps<{
+  directAnalytics?: boolean
+  hideUserRanking?: boolean
+}>(), {
+  directAnalytics: false,
+  hideUserRanking: false,
+})
+const analytics = ref(props.directAnalytics)
 const clockNow = ref(Date.now())
 const nextRefreshAt = ref(0)
 const countdown = computed(() => Math.max(0, Math.ceil((nextRefreshAt.value - clockNow.value) / 1000)))
@@ -546,7 +553,7 @@ const isAdmin = computed(() => authStore.isAdmin)
 /** Admins always see RPM/TPM; users honor the hide-throughput system setting. */
 const showThroughput = computed(() => isAdmin.value || !isChannelMonitorThroughputHidden())
 /** Admins always see ranking; users honor the hide-user-ranking system setting. */
-const showUserRanking = computed(() => isAdmin.value || !isChannelMonitorUserRankingHidden())
+const showUserRanking = computed(() => !props.hideUserRanking && (isAdmin.value || !isChannelMonitorUserRankingHidden()))
 
 const ranges = computed(() => [
   { value: '90m' as MonitorRange, label: t('channelMonitorV2.ranges.90m') },

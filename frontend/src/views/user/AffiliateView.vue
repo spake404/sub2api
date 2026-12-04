@@ -1,6 +1,31 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="space-y-7 pb-8">
+      <!-- Editorial Hero -->
+      <header class="flex flex-wrap items-end justify-between gap-4 px-1 pt-1">
+        <div class="min-w-0">
+          <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ed-text-muted)]">
+            {{ t('editorial.affiliate.eyebrow') }}
+          </p>
+          <h1 class="editorial-serif mt-2 text-3xl font-semibold tracking-tight text-[var(--ed-text)] sm:text-[42px] sm:leading-[1.12]">
+            {{ t('editorial.affiliate.heroTitle') }}
+          </h1>
+          <p class="mt-2.5 text-sm text-[var(--ed-text-secondary)]">
+            {{ t('editorial.affiliate.heroSubtitle') }}
+          </p>
+        </div>
+        <div class="hidden items-center gap-3 text-[var(--ed-text)] sm:flex" aria-hidden="true">
+          <svg class="h-14 w-16 opacity-85" viewBox="0 0 88 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="8" y="20" width="52" height="38" rx="6" />
+            <path d="M10 24l24 18 24-18" />
+            <path d="M52 10h24a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H64l-8 6v-6h-4a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4z" fill="var(--ed-surface)" />
+            <circle cx="58" cy="21" r="1.2" fill="currentColor" />
+            <circle cx="64" cy="21" r="1.2" fill="currentColor" />
+            <circle cx="70" cy="21" r="1.2" fill="currentColor" />
+          </svg>
+        </div>
+      </header>
+
       <div v-if="loading" class="flex justify-center py-12">
         <div
           class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
@@ -8,132 +33,193 @@
       </div>
 
       <template v-else-if="detail">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="card p-5">
-            <p class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-dark-400">
-              <Icon name="dollar" size="sm" class="text-primary-500" />
-              {{ t('affiliate.stats.rebateRate') }}
-            </p>
-            <p class="mt-2 text-2xl font-semibold text-primary-600 dark:text-primary-400">
-              {{ formattedRebateRate }}<span class="ml-0.5 text-base font-medium">%</span>
-            </p>
-            <p class="mt-1 text-xs text-gray-400 dark:text-dark-500">
-              {{ t('affiliate.stats.rebateRateHint') }}
-            </p>
+        <!-- Airmail Postcard Main Card -->
+        <section class="affiliate-postcard overflow-hidden rounded-2xl">
+          <div class="affiliate-airmail-bar h-2 w-full" aria-hidden="true"></div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-[var(--ed-border)]">
+            <!-- Left Half: Invitation Letter & Steps -->
+            <div class="flex flex-col justify-between p-6 sm:p-8 lg:p-9">
+              <div>
+                <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ed-text-muted)]">
+                  {{ t('editorial.affiliate.letterEyebrow') }}
+                </p>
+                <h2 class="editorial-serif mt-2.5 text-2xl font-semibold tracking-tight text-[var(--ed-text)] sm:text-[30px]">
+                  {{ t('affiliate.title') }}
+                </h2>
+                <p class="mt-2 text-sm text-[var(--ed-text-secondary)]">
+                  {{ t('affiliate.description') }}
+                </p>
+              </div>
+
+              <div class="mt-8">
+                <p class="text-xs font-semibold tracking-wide text-[var(--ed-text)]">
+                  {{ t('affiliate.tips.title') }}
+                </p>
+                <ol class="mt-3 divide-y divide-dashed divide-[var(--ed-border-strong)] text-sm text-[var(--ed-text-secondary)]">
+                  <li class="flex items-start gap-3 py-3">
+                    <span class="affiliate-step-badge">1</span>
+                    <span>{{ t('affiliate.tips.line1') }}</span>
+                  </li>
+                  <li class="flex items-start gap-3 py-3">
+                    <span class="affiliate-step-badge">2</span>
+                    <span>{{ t('affiliate.tips.line2', { rate: `${formattedRebateRate}%` }) }}</span>
+                  </li>
+                  <li class="flex items-start gap-3 py-3">
+                    <span class="affiliate-step-badge">3</span>
+                    <span>{{ t('affiliate.tips.line3') }}</span>
+                  </li>
+                  <li v-if="detail.aff_frozen_quota > 0" class="flex items-start gap-3 py-3">
+                    <span class="affiliate-step-badge">4</span>
+                    <span>{{ t('affiliate.tips.line4') }}</span>
+                  </li>
+                </ol>
+              </div>
+            </div>
+
+            <!-- Right Half: Rebate Postage Stamp + Code & Link -->
+            <div class="flex flex-col justify-between gap-8 border-t border-[var(--ed-border)] p-6 sm:p-8 lg:border-t-0 lg:p-9">
+              <div class="flex flex-col items-end text-right">
+                <div class="affiliate-stamp">
+                  <div class="affiliate-stamp-inner">
+                    <p class="text-[10px] font-medium tracking-wider opacity-85">
+                      {{ t('affiliate.stats.rebateRate') }}
+                    </p>
+                    <p class="editorial-serif editorial-tabular my-2 text-3xl font-bold leading-none">
+                      {{ formattedRebateRate }}<span class="ml-0.5 text-base font-semibold">%</span>
+                    </p>
+                    <p class="truncate text-[10px] tracking-wide opacity-75">
+                      {{ siteBrand }}
+                    </p>
+                  </div>
+                </div>
+                <p class="mt-2.5 max-w-[240px] text-[11px] leading-relaxed text-[var(--ed-text-muted)]">
+                  {{ t('affiliate.stats.rebateRateHint') }}
+                </p>
+              </div>
+
+              <div class="space-y-5">
+                <div class="space-y-1.5">
+                  <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.yourCode') }}</p>
+                  <div class="flex flex-col items-stretch gap-2 border-b border-[var(--ed-border-strong)] pb-2.5 sm:flex-row sm:items-center">
+                    <code class="min-w-0 break-all font-mono text-sm font-semibold tracking-wider text-[var(--ed-text)] sm:flex-1 sm:truncate">{{ detail.aff_code }}</code>
+                    <button
+                      type="button"
+                      class="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--ed-border-strong)] bg-[var(--ed-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ed-text)] transition-colors hover:bg-[var(--ed-surface-subtle)] sm:w-auto sm:shrink-0"
+                      @click="copyCode"
+                    >
+                      <Icon name="copy" size="xs" />
+                      <span>{{ t('affiliate.copyCode') }}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="space-y-1.5">
+                  <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.inviteLink') }}</p>
+                  <div class="flex flex-col items-stretch gap-2 border-b border-[var(--ed-border-strong)] pb-2.5 sm:flex-row sm:items-center">
+                    <code class="min-w-0 break-all font-mono text-sm text-[var(--ed-text-secondary)] sm:flex-1 sm:truncate">{{ inviteLink }}</code>
+                    <button
+                      type="button"
+                      class="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#18181b] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#27272a] dark:bg-white dark:text-[#18181b] dark:hover:bg-gray-200 sm:w-auto sm:shrink-0"
+                      @click="copyInviteLink"
+                    >
+                      <Icon name="copy" size="xs" />
+                      <span>{{ t('affiliate.copyLink') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.invitedUsers') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
+        </section>
+
+        <!-- 4-Column Horizontal Stats & Transfer Strip -->
+        <section class="affiliate-stats-strip grid grid-cols-1 divide-y divide-dashed divide-[var(--ed-border-strong)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+          <div class="px-2 py-5 sm:px-5">
+            <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.stats.invitedUsers') }}</p>
+            <p class="editorial-serif editorial-tabular mt-3 text-3xl font-medium text-[var(--ed-text)]">
               {{ formatCount(detail.aff_count) }}
             </p>
           </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.availableQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-emerald-600 dark:text-emerald-400">
+          <div class="px-2 py-5 sm:px-5">
+            <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.stats.availableQuota') }}</p>
+            <p class="editorial-serif editorial-tabular mt-3 text-3xl font-medium text-[var(--ed-text)]">
               {{ formatCurrency(detail.aff_quota) }}
             </p>
-          </div>
-          <div class="card p-5">
-            <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.stats.totalQuota') }}</p>
-            <p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">
-              {{ formatCurrency(detail.aff_history_quota) }}
-            </p>
-            <p v-if="detail.aff_frozen_quota > 0" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+            <p v-if="detail.aff_frozen_quota > 0" class="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
               {{ t('affiliate.stats.frozenQuota') }}: {{ formatCurrency(detail.aff_frozen_quota) }}
             </p>
           </div>
-        </div>
-
-        <div class="card p-6">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.title') }}</h3>
-          <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.description') }}</p>
-
-          <div class="mt-5 grid gap-4 md:grid-cols-2">
-            <div class="space-y-2">
-              <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('affiliate.yourCode') }}</p>
-              <div class="flex flex-col items-stretch gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900 sm:flex-row sm:items-center">
-                <code class="min-w-0 break-all text-sm font-semibold text-gray-900 dark:text-white sm:flex-1 sm:truncate">{{ detail.aff_code }}</code>
-                <button class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyCode">
-                  <Icon name="copy" size="sm" />
-                  <span>{{ t('affiliate.copyCode') }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="space-y-2">
-              <p class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('affiliate.inviteLink') }}</p>
-              <div class="flex flex-col items-stretch gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900 sm:flex-row sm:items-center">
-                <code class="min-w-0 break-all text-sm text-gray-700 dark:text-gray-300 sm:flex-1 sm:truncate">{{ inviteLink }}</code>
-                <button class="btn btn-secondary btn-sm w-full sm:w-auto sm:shrink-0" @click="copyInviteLink">
-                  <Icon name="copy" size="sm" />
-                  <span>{{ t('affiliate.copyLink') }}</span>
-                </button>
-              </div>
-            </div>
+          <div class="px-2 py-5 sm:px-5">
+            <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.stats.totalQuota') }}</p>
+            <p class="editorial-serif editorial-tabular mt-3 text-3xl font-medium text-[var(--ed-text)]">
+              {{ formatCurrency(detail.aff_history_quota) }}
+            </p>
           </div>
-
-          <div class="mt-5 rounded-xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-900/40 dark:bg-primary-900/20">
-            <p class="text-sm font-medium text-primary-800 dark:text-primary-200">{{ t('affiliate.tips.title') }}</p>
-            <ul class="mt-2 space-y-1 text-sm text-primary-700 dark:text-primary-300">
-              <li>1. {{ t('affiliate.tips.line1') }}</li>
-              <li>2. {{ t('affiliate.tips.line2', { rate: `${formattedRebateRate}%` }) }}</li>
-              <li>3. {{ t('affiliate.tips.line3') }}</li>
-              <li v-if="detail.aff_frozen_quota > 0">4. {{ t('affiliate.tips.line4') }}</li>
-            </ul>
-          </div>
-        </div>
-
-        <div class="card p-6">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col justify-between px-2 py-5 sm:px-5">
             <div>
-              <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.transfer.title') }}</h3>
-              <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('affiliate.transfer.description') }}</p>
+              <h3 class="text-xs font-semibold text-[var(--ed-text)]">{{ t('affiliate.transfer.title') }}</h3>
+              <p class="mt-1 text-[11px] leading-relaxed text-[var(--ed-text-muted)]">
+                {{ t('affiliate.transfer.description') }}
+              </p>
             </div>
             <button
-              class="btn btn-primary"
+              type="button"
+              class="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors"
+              :class="
+                detail.aff_quota > 0 && !transferring
+                  ? 'bg-[#18181b] text-white hover:bg-[#27272a] dark:bg-white dark:text-[#18181b] dark:hover:bg-gray-200'
+                  : 'cursor-not-allowed bg-gray-400/70 text-white dark:bg-dark-700 dark:text-dark-400'
+              "
               :disabled="transferring || detail.aff_quota <= 0"
               @click="transferQuota"
             >
               <Icon v-if="transferring" name="refresh" size="sm" class="animate-spin" />
-              <Icon v-else name="dollar" size="sm" />
               <span>{{ transferring ? t('affiliate.transfer.transferring') : t('affiliate.transfer.button') }}</span>
             </button>
+            <p v-if="detail.aff_quota <= 0" class="mt-2 text-[11px] text-[var(--ed-text-muted)]">
+              {{ t('affiliate.transfer.empty') }}
+            </p>
           </div>
-          <p v-if="detail.aff_quota <= 0" class="mt-3 text-sm text-amber-600 dark:text-amber-400">
-            {{ t('affiliate.transfer.empty') }}
-          </p>
-        </div>
+        </section>
 
-        <div class="card p-6">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('affiliate.invitees.title') }}</h3>
-          <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-dark-400">
+        <!-- Invited Users Card -->
+        <section class="card rounded-2xl p-6">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="text-[15px] font-semibold tracking-tight text-[var(--ed-text)]">
+              {{ t('affiliate.invitees.title') }}
+            </h3>
+            <span v-if="detail.invitees.length > 0" class="editorial-pill rounded-full px-2.5 py-0.5 text-xs">
+              {{ detail.invitees.length }}
+            </span>
+          </div>
+          <div v-if="detail.invitees.length === 0" class="mt-4 rounded-xl border border-dashed border-[var(--ed-border-strong)] p-8 text-center text-sm text-[var(--ed-text-muted)]">
             {{ t('affiliate.invitees.empty') }}
           </div>
           <div v-else class="mt-4 overflow-x-auto">
             <table class="w-full min-w-[560px] text-left text-sm">
               <thead>
-                <tr class="border-b border-gray-200 text-gray-500 dark:border-dark-700 dark:text-dark-400">
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
-                  <th class="px-3 py-2 font-medium text-right">{{ t('affiliate.invitees.columns.rebate') }}</th>
-                  <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
+                <tr class="border-b border-[var(--ed-border)] text-xs text-[var(--ed-text-muted)]">
+                  <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
+                  <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
+                  <th class="px-3 py-2.5 text-right font-medium">{{ t('affiliate.invitees.columns.rebate') }}</th>
+                  <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
                   v-for="item in detail.invitees"
                   :key="item.user_id"
-                  class="border-b border-gray-100 last:border-b-0 dark:border-dark-800"
+                  class="border-b border-[var(--ed-border)] last:border-b-0"
                 >
-                  <td class="px-3 py-3 text-gray-900 dark:text-white">{{ item.email || '-' }}</td>
-                  <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ item.username || '-' }}</td>
-                  <td class="px-3 py-3 text-right font-medium text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
-                  <td class="px-3 py-3 text-gray-700 dark:text-gray-300">{{ formatDateTime(item.created_at) || '-' }}</td>
+                  <td class="px-3 py-3.5 text-[var(--ed-text)]">{{ item.email || '-' }}</td>
+                  <td class="px-3 py-3.5 text-[var(--ed-text-secondary)]">{{ item.username || '-' }}</td>
+                  <td class="editorial-tabular px-3 py-3.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
+                  <td class="editorial-tabular px-3 py-3.5 text-[var(--ed-text-secondary)]">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       </template>
     </div>
   </AppLayout>
@@ -160,6 +246,7 @@ const { copyToClipboard } = useClipboard()
 const loading = ref(true)
 const transferring = ref(false)
 const detail = ref<UserAffiliateDetail | null>(null)
+const siteBrand = computed(() => appStore.siteName || 'Sub2API')
 
 const inviteLink = computed(() => {
   if (!detail.value) return ''
@@ -225,3 +312,63 @@ onMounted(() => {
   void loadAffiliateDetail()
 })
 </script>
+
+<style scoped>
+.affiliate-postcard {
+  background: var(--ed-surface);
+  border: 1.5px solid #1f2937;
+  box-shadow: var(--ed-card-shadow);
+}
+:global(.dark) .affiliate-postcard {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.affiliate-airmail-bar {
+  background: repeating-linear-gradient(
+    -55deg,
+    #c96442 0 12px,
+    transparent 12px 22px,
+    #5f7d6e 22px 34px,
+    transparent 34px 44px
+  );
+  border-bottom: 1px solid var(--ed-border);
+}
+.affiliate-step-badge {
+  display: inline-flex;
+  height: 1.25rem;
+  width: 1.25rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid var(--ed-border-strong);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--ed-text-secondary);
+  margin-top: 0.1rem;
+}
+.affiliate-stamp {
+  padding: 5px;
+  background: #fdf9f4;
+  border: 2px dashed #c96442;
+  border-radius: 6px;
+  transform: rotate(2deg);
+  box-shadow: 0 4px 12px rgba(201, 100, 66, 0.12);
+  color: #b4532a;
+}
+:global(.dark) .affiliate-stamp {
+  background: rgba(201, 100, 66, 0.12);
+  border-color: rgba(224, 128, 92, 0.7);
+  color: #f4a27e;
+}
+.affiliate-stamp-inner {
+  min-width: 112px;
+  padding: 10px 14px;
+  border: 1px solid rgba(201, 100, 66, 0.45);
+  border-radius: 3px;
+  text-align: center;
+}
+.affiliate-stats-strip {
+  border-top: 1px solid var(--ed-border-strong);
+  border-bottom: 1px solid var(--ed-border-strong);
+}
+</style>

@@ -1165,7 +1165,7 @@ func registerAffiliateRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 
 func registerChannelMonitorV2Routes(admin *gin.RouterGroup, h *handler.Handlers, settingService *service.SettingService) {
 	// Config GET/PUT: feature enabled only (operators can prepare V2 before flipping mode).
-	// Read/matrix endpoints: require mode=v2 so V1 deployments do not serve passive data.
+	// Read/matrix endpoints require mode v2 or v4.
 	featureGuard := channelMonitorAdminFeatureGuard(settingService)
 	modeV2Guard := channelMonitorModeV2Guard(settingService)
 
@@ -1192,7 +1192,7 @@ func registerChannelMonitorV2Routes(admin *gin.RouterGroup, h *handler.Handlers,
 
 // registerChannelMonitorV3Routes keeps editing and previewing available in any
 // mode so a site can be prepared before switching. The preview has data
-// whenever the passive aggregation runs (v2 or v3).
+// whenever the passive aggregation runs (v2, v3 or v4).
 func registerChannelMonitorV3Routes(admin *gin.RouterGroup, h *handler.Handlers, settingService *service.SettingService) {
 	admin.PUT("/channel-monitor-mode", h.ChannelMonitorV3.SetMode)
 
@@ -1225,7 +1225,7 @@ func channelMonitorAdminFeatureGuard(settingService *service.SettingService) gin
 	}
 }
 
-// channelMonitorModeV2Guard requires feature enabled and channel_monitor_mode=v2.
+// channelMonitorModeV2Guard requires the feature enabled and mode v2 or v4.
 func channelMonitorModeV2Guard(settingService *service.SettingService) gin.HandlerFunc {
 	return channelMonitorModeGuard(settingService, service.ChannelMonitorRuntime.V2Active)
 }

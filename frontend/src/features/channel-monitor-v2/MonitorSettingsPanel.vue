@@ -352,7 +352,7 @@ import MonitorCandySettings from './MonitorCandySettings.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { getChannelMonitorMode, isChannelMonitorV2Mode } from '@/utils/featureFlags'
+import { getChannelMonitorMode, isChannelMonitorV2Mode, isChannelMonitorV4Mode } from '@/utils/featureFlags'
 import {
   getConfig,
   updateConfig,
@@ -389,14 +389,15 @@ const errorCategories = MONITOR_ERROR_CATEGORIES
 const countedErrorCategoryCount = computed(
   () => errorCategories.length - (draft.value?.ignored_error_categories?.length || 0)
 )
-/** System settings mode must be v2 for aggregation to run; config remains editable for prep. */
-const systemModeV2 = computed(() => isChannelMonitorV2Mode())
+/** System settings mode must be v2 or v4 for passive aggregation to run; config remains editable for prep. */
+const systemModeV2 = computed(() => isChannelMonitorV2Mode() || isChannelMonitorV4Mode())
 const systemModeLabel = computed(() => {
   if (!appStore.cachedPublicSettings?.channel_monitor_enabled) {
     return t('channelMonitorV2.settings.modeClosed')
   }
   const mode = getChannelMonitorMode()
   if (mode === 'v3') return t('channelMonitorV3.modes.v3')
+  if (mode === 'v4') return t('channelMonitorV3.modes.v4')
   return mode === 'v1'
     ? t('channelMonitorV2.settings.modeV1')
     : t('channelMonitorV2.settings.modeV2')

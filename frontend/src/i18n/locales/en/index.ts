@@ -47,8 +47,10 @@ import latencyObservability from './latencyObservability'
 import autoConfig from './autoConfig'
 
 import errorInsights from './errorInsights'
+import editorial from './editorial'
 
 export default {
+  editorial,
   errorInsights,
   imageUsage,
   coupon,

@@ -4,17 +4,26 @@ import { mount } from '@vue/test-utils'
 
 const isV1 = vi.fn(() => false)
 const isV3 = vi.fn(() => false)
+const isV4 = vi.fn(() => false)
 
 vi.mock('@/utils/featureFlags', () => ({
   isChannelMonitorV1Mode: () => isV1(),
   isChannelMonitorV3Mode: () => isV3(),
+  isChannelMonitorV4Mode: () => isV4(),
 }))
 
 vi.mock('../ChannelStatusV1View.vue', () => ({
   default: defineComponent({ name: 'ChannelStatusV1View', setup: () => () => h('div', { 'data-testid': 'v1' }) }),
 }))
 vi.mock('../ChannelStatusV2View.vue', () => ({
-  default: defineComponent({ name: 'ChannelStatusV2View', setup: () => () => h('div', { 'data-testid': 'v2' }) }),
+  default: defineComponent({
+    name: 'ChannelStatusV2View',
+    props: { directAnalytics: Boolean, hideUserRanking: Boolean },
+    setup: (props) => () => h('div', {
+      'data-testid': props.directAnalytics ? 'v4' : 'v2',
+      'data-hide-ranking': String(Boolean(props.hideUserRanking)),
+    }),
+  }),
 }))
 vi.mock('../ChannelStatusV3View.vue', () => ({
   default: defineComponent({ name: 'ChannelStatusV3View', setup: () => () => h('div', { 'data-testid': 'v3' }) }),
@@ -23,14 +32,16 @@ vi.mock('../ChannelStatusV3View.vue', () => ({
 import ChannelStatusView from '../ChannelStatusView.vue'
 
 const rendered = (wrapper: ReturnType<typeof mount>) =>
-  ['v1', 'v2', 'v3'].filter((mode) => wrapper.find(`[data-testid="${mode}"]`).exists())
+  ['v1', 'v2', 'v3', 'v4'].filter((mode) => wrapper.find(`[data-testid="${mode}"]`).exists())
 
 describe('ChannelStatusView mode switch', () => {
   beforeEach(() => {
     isV1.mockReset()
     isV3.mockReset()
+    isV4.mockReset()
     isV1.mockReturnValue(false)
     isV3.mockReturnValue(false)
+    isV4.mockReturnValue(false)
   })
 
   it('renders V2 when not in v1 or v3 mode', () => {
@@ -45,5 +56,12 @@ describe('ChannelStatusView mode switch', () => {
   it('renders V3 when in v3 mode', () => {
     isV3.mockReturnValue(true)
     expect(rendered(mount(ChannelStatusView))).toEqual(['v3'])
+  })
+
+  it('renders V4 direct detailed monitor with user ranking hidden when in v4 mode', () => {
+    isV4.mockReturnValue(true)
+    const wrapper = mount(ChannelStatusView)
+    expect(rendered(wrapper)).toEqual(['v4'])
+    expect(wrapper.get('[data-testid="v4"]').attributes('data-hide-ranking')).toBe('true')
   })
 })

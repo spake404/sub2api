@@ -393,7 +393,7 @@ export default {
 
   // Usage
   usage: {
-    title: '使用记录',
+    title: '消费与用量',
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',
     tokenDetails: 'Token 明细',

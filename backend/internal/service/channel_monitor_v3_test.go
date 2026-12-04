@@ -626,7 +626,7 @@ func TestChannelMonitorV3Modes(t *testing.T) {
 	require.Equal(t, ChannelMonitorModeV3, mode)
 	require.Equal(t, ChannelMonitorModeV3, repo.values[SettingKeyChannelMonitorMode])
 	require.Equal(t, 1, notified, "the aggregator wakes up on the flip")
-	_, err = svc.SetChannelMonitorMode(context.Background(), "v4")
+	_, err = svc.SetChannelMonitorMode(context.Background(), "v9")
 	require.ErrorIs(t, err, ErrChannelMonitorInvalidMode)
 	require.Equal(t, ChannelMonitorModeV3, normalizeChannelMonitorMode("v3"))
 
@@ -639,6 +639,33 @@ func TestChannelMonitorV3Modes(t *testing.T) {
 	require.True(t, v3.V3Active())
 	require.False(t, v3.ActiveProbesAllowed())
 	require.False(t, ChannelMonitorRuntime{Enabled: false, Mode: ChannelMonitorModeV3}.PassiveAggregationAllowed())
+}
+
+func TestSetChannelMonitorModeV4(t *testing.T) {
+	for _, input := range []string{"v4", " V4 "} {
+		t.Run(input, func(t *testing.T) {
+			repo := &settingRepoForMonitorMode{values: map[string]string{}}
+			svc := &SettingService{settingRepo: repo}
+
+			require.Equal(t, ChannelMonitorModeV4, normalizeChannelMonitorMode(input))
+			mode, err := svc.SetChannelMonitorMode(context.Background(), input)
+			require.NoError(t, err)
+			require.Equal(t, ChannelMonitorModeV4, mode)
+			require.Equal(t, ChannelMonitorModeV4, repo.values[SettingKeyChannelMonitorMode])
+		})
+	}
+}
+
+func TestChannelMonitorV4Runtime(t *testing.T) {
+	runtime := ChannelMonitorRuntime{Enabled: true, Mode: ChannelMonitorModeV4}
+	require.True(t, runtime.V2Active())
+	require.True(t, runtime.PassiveAggregationAllowed())
+	require.False(t, runtime.ActiveProbesAllowed())
+	require.False(t, runtime.V3Active())
+
+	runtime.Enabled = false
+	require.False(t, runtime.V2Active())
+	require.False(t, runtime.PassiveAggregationAllowed())
 }
 
 type settingRepoForMonitorMode struct {

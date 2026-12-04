@@ -422,7 +422,7 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	if kind != "checkin" && kind != "invite" {
 		return "", errors.New("奖励类型不正确")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return "", err
 	}
@@ -435,178 +435,80 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		return "当前群未启用机器人。", nil
 	}
 	c = current
-	amount := c.CheckinReward
-	var requirement RechargeRequirement
-	var streakDays int
-	var streakReward GrowthReward
-	var checkin CheckinConfig
-	if kind == "invite" {
-		if !c.InviteEnabled || !c.inviteHasReward() || c.InviteDailyLimit <= 0 {
-			return "邀请奖励未开启。", nil
-		}
-		amount = c.InviteReward
-		requirement = c.inviteRechargeRequirement()
+	if kind == "invite" && (!c.InviteEnabled || !c.inviteHasReward() || c.InviteDailyLimit <= 0) {
+		return "邀请奖励未开启。", nil
 	}
 	// Serialize reward eligibility and balance writes, including across replicas.
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,272))`, c.AppID); err != nil {
 		return "", err
 	}
+	if kind == "checkin" {
+		return s.rewardQQCheckin(ctx, tx, c, j)
+	}
 	// Use one settlement instant for both the daily key and ledger timestamp;
 	// NOW() would retain the transaction's pre-lock date across midnight.
 	rewardAt := time.Now()
 	rewardDay := day(rewardAt)
-	if kind == "checkin" {
-		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared($1)`, checkinConfigLock); err != nil {
-			return "", err
-		}
-		cfg, loadErr := loadCheckinConfig(ctx, tx, c.CheckinReward)
-		if loadErr != nil {
-			return "", loadErr
-		}
-		if !cfg.Enabled {
-			return "签到活动未开启。", nil
-		}
-		requirement = cfg.RechargeRequirement
-		streakReward = cfg.streakReward()
-		streakDays = cfg.streakDays()
-		checkin = cfg
-		amount, err = randomCheckinAmount(cfg)
-		if err != nil {
-			return "", err
-		}
-	}
-	var userID int64
-	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&userID)
+	var sourceUser int64
+	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&sourceUser)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "请先发送“绑定 邮箱或绑定码”绑定网站账号。", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	// Admin-assisted rebinding must not reset a QQ identity's reward eligibility.
 	var rewarded bool
-	if kind == "checkin" {
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_rewards WHERE app_id=$1 AND member_id=$2 AND kind='checkin' AND (created_at AT TIME ZONE 'Asia/Shanghai')::date=$3::date)`, c.AppID, j.MemberID, rewardDay).Scan(&rewarded)
-	} else {
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_rewards WHERE app_id=$1 AND source_member_id=$2 AND kind='invite')`, c.AppID, j.MemberID).Scan(&rewarded)
-	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_rewards WHERE app_id=$1 AND source_member_id=$2 AND kind='invite')`, c.AppID, j.MemberID).Scan(&rewarded)
 	if err != nil {
 		return "", err
 	}
 	if rewarded {
-		if kind == "checkin" {
-			return "今日已签到。", nil
-		}
 		return "该邀请奖励已发放。", nil
 	}
-	if kind == "checkin" && requirement.enabled() {
+	var userID int64
+	var recipientMember string
+	err = tx.QueryRowContext(ctx, `SELECT m.inviter_id,b.user_id FROM qq_bot_members m JOIN qq_bot_bindings b ON b.app_id=m.app_id AND b.member_id=m.inviter_id JOIN users u ON u.id=b.user_id
+   WHERE m.app_id=$1 AND m.group_id=$2 AND m.member_id=$3 AND m.joined_at IS NOT NULL AND m.left_at IS NULL AND m.invited_at<=m.joined_at AND m.invited_at>m.joined_at-INTERVAL '7 days' AND u.status='active' AND u.deleted_at IS NULL FOR SHARE OF m`, c.AppID, j.GroupID, j.MemberID).Scan(&recipientMember, &userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "暂无符合条件的邀请记录。", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if userID == sourceUser {
+		return "本人邀请不计奖励。", nil
+	}
+	if requirement := c.inviteRechargeRequirement(); requirement.enabled() {
 		eligibility, eligibilityErr := requirement.eligibility(ctx, tx, userID, true)
 		if eligibilityErr != nil {
 			return "", eligibilityErr
 		}
 		if !requirement.satisfied(eligibility) {
-			return requirement.failure("签到", eligibility), nil
+			return requirement.failure("邀请奖励", eligibility), nil
 		}
 	}
-	key := fmt.Sprintf("checkin:%d:%s", userID, rewardDay)
-	sourceUser := int64(0)
-	sourceMember := ""
-	recipientMember := j.MemberID
-	if kind == "invite" {
-		sourceUser = userID
-		sourceMember = j.MemberID
-		err = tx.QueryRowContext(ctx, `SELECT m.inviter_id,b.user_id FROM qq_bot_members m JOIN qq_bot_bindings b ON b.app_id=m.app_id AND b.member_id=m.inviter_id JOIN users u ON u.id=b.user_id
-   WHERE m.app_id=$1 AND m.group_id=$2 AND m.member_id=$3 AND m.joined_at IS NOT NULL AND m.left_at IS NULL AND m.invited_at<=m.joined_at AND m.invited_at>m.joined_at-INTERVAL '7 days' AND u.status='active' AND u.deleted_at IS NULL FOR SHARE OF m`, c.AppID, j.GroupID, j.MemberID).Scan(&recipientMember, &userID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return "暂无符合条件的邀请记录。", nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if userID == sourceUser {
-			return "本人邀请不计奖励。", nil
-		}
-		if requirement.enabled() {
-			eligibility, eligibilityErr := requirement.eligibility(ctx, tx, userID, true)
-			if eligibilityErr != nil {
-				return "", eligibilityErr
-			}
-			if !requirement.satisfied(eligibility) {
-				return requirement.failure("邀请奖励", eligibility), nil
-			}
-		}
-		key = fmt.Sprintf("invite:%d", sourceUser)
-		var count int
-		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM qq_bot_rewards WHERE kind='invite' AND user_id=$1 AND (created_at AT TIME ZONE 'Asia/Shanghai')::date=$2::date`, userID, rewardDay).Scan(&count); err != nil {
-			return "", err
-		}
-		if count >= c.InviteDailyLimit {
-			return "邀请人今日奖励次数已达上限。", nil
-		}
-	}
-	if err = checkRewardBudget(ctx, tx, c, amount, rewardAt); err != nil {
-		if errors.Is(err, ErrRewardBudget) {
-			return err.Error(), nil
-		}
+	key := fmt.Sprintf("invite:%d", sourceUser)
+	var count int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM qq_bot_rewards WHERE kind='invite' AND user_id=$1 AND (created_at AT TIME ZONE 'Asia/Shanghai')::date=$2::date`, userID, rewardDay).Scan(&count); err != nil {
 		return "", err
 	}
-	var rewardID int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO qq_bot_rewards(reward_key,app_id,group_id,member_id,user_id,kind,source_user_id,source_member_id,amount,created_at) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,0),$8,$9,$10) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, c.AppID, j.GroupID, recipientMember, userID, kind, sourceUser, sourceMember, amount, rewardAt).Scan(&rewardID)
+	if count >= c.InviteDailyLimit {
+		return "邀请人今日奖励次数已达上限。", nil
+	}
+	recipient := Job{GroupID: j.GroupID, MemberID: recipientMember}
+	err = creditQQReward(ctx, tx, c, recipient, userID, key, kind, sourceUser, j.MemberID, c.InviteReward, rewardAt)
+	if errors.Is(err, ErrRewardBudget) {
+		return err.Error(), nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		if kind == "checkin" {
-			return "今日已签到。", nil
-		}
 		return "该邀请奖励已发放。", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	// Ledger, user balance, and visible balance history commit together. No recharge rebate.
-	result, err := tx.ExecContext(ctx, `UPDATE users SET balance=balance+$1,updated_at=NOW() WHERE id=$2 AND status='active' AND deleted_at IS NULL`, amount, userID)
-	if err != nil {
-		return "", err
-	}
-	n, _ := result.RowsAffected()
-	if n != 1 {
-		return "", errors.New("账户不可用")
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO redeem_codes(code,type,value,status,used_by,used_at,notes) VALUES($1,'admin_balance',$2,'used',$3,NOW(),$4)`, "QQ"+randomID(), amount, userID, fmt.Sprintf("QQ %s reward #%d", kind, rewardID))
-	if err != nil {
-		return "", err
-	}
-	// Base awards share the same entitlement transaction as balance and attendance.
-	couponID, couponQuantity := checkin.CouponTemplateID, checkin.CouponQuantity
-	if kind == "invite" {
-		couponID, couponQuantity = c.InviteCouponTemplateID, c.InviteCouponQuantity
-	}
-	if couponQuantity > 0 {
-		_, err = grantActivityReward(ctx, tx, c, Job{GroupID: j.GroupID, MemberID: recipientMember}, userID, key+":coupon", kind, "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: couponID, Quantity: couponQuantity}, rewardAt)
+	if c.InviteCouponQuantity > 0 {
+		_, err = grantActivityReward(ctx, tx, c, recipient, userID, key+":coupon", kind, "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: c.InviteCouponTemplateID, Quantity: c.InviteCouponQuantity}, rewardAt)
 		if err != nil {
-			return "", err
-		}
-	}
-	var streak int
-	var bonus bool
-	var milestoneText string
-	var checkinTotal int
-	if kind == "checkin" {
-		streak, bonus, err = grantStreak(ctx, tx, c, j, userID, rewardAt, streakReward, streakDays)
-		if errors.Is(err, ErrRewardBudget) {
-			return err.Error(), nil
-		}
-		if err != nil {
-			return "", err
-		}
-		milestoneText, _, _, err = settleCheckinMilestones(ctx, tx, c, j, userID, checkin, rewardAt)
-		if err != nil {
-			return "", err
-		}
-		if checkinTotal, _, err = checkinProgress(ctx, tx, userID, rewardAt); err != nil {
-			return "", err
-		}
-		growthOnly := checkin
-		growthOnly.Milestones = nil
-		if _, _, _, err = settleGrowthForUser(ctx, tx, c, j, userID, growthOnly, rewardAt); err != nil {
 			return "", err
 		}
 	}
@@ -614,21 +516,7 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		return "", err
 	}
 	s.invalidate(ctx, userID)
-	if kind == "invite" {
-		return "🎁 邀请奖励已发放：" + c.inviteRewardDescription(), nil
-	}
-	text := fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n累计签到 %d 天\n连签 %d 天", amount, checkinTotal, streak)
-	if couponQuantity > 0 {
-		text += fmt.Sprintf("\n充值优惠券 × %d，发送「我的优惠券」查看", couponQuantity)
-	}
-	text += milestoneText
-	if bonus {
-		text += "\n\n连签奖励：" + streakReward.description() + "\n" + streakReward.deliveryNote()
-	}
-	if streakReward.enabled() {
-		text += fmt.Sprintf("\n距下次奖励 %d 天", streakDays-streak%streakDays)
-	}
-	return text, nil
+	return "🎁 邀请奖励已发放：" + c.inviteRewardDescription(), nil
 }
 
 func (s *Service) Runtime(ctx context.Context, c Config) (Runtime, error) {

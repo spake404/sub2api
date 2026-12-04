@@ -1,17 +1,40 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
+    <div class="mx-auto max-w-[1420px] space-y-6">
+      <!-- Editorial Hero Header + Balance & Mode Switcher -->
+      <header class="grid grid-cols-1 items-end gap-6 px-0.5 pb-8 pt-1 sm:pb-12 lg:grid-cols-12">
+        <div class="min-w-0 lg:col-span-7">
+          <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-[36px] sm:leading-[1.15]">
+            {{ t('editorial.payment.heroTitle') }}
+          </h1>
+          <p class="mt-2 text-sm text-[var(--ed-text-secondary)]">
+            {{ t('editorial.payment.heroSubtitle') }}
+          </p>
+        </div>
+
+        <div class="flex w-full flex-col gap-2.5 lg:col-span-5">
+          <div class="payment-balance-card rounded-2xl border px-4 py-3 sm:ml-auto sm:w-64">
+            <p class="text-[11px] font-medium text-[var(--ed-text-secondary)]">{{ t('payment.currentBalance') }}</p>
+            <p class="editorial-tabular mt-1 text-xl font-bold tracking-tight text-[var(--ed-text)]">
+              ${{ user?.balance?.toFixed(2) || '0.00' }}
+            </p>
+            <p class="mt-0.5 text-[11px] text-[var(--ed-text-muted)]">{{ t('editorial.payment.balanceHint') }}</p>
+          </div>
+
+          <!-- Tab Switcher (hide during payment and subscription confirm) -->
+          <div v-if="!loading && tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="editorial-pill flex rounded-xl p-1">
+            <button v-for="tab in tabs" :key="tab.key"
+              class="flex-1 rounded-lg px-4 py-1.5 text-xs font-medium transition-all"
+              :class="activeTab === tab.key ? 'bg-white text-[var(--ed-text)] shadow-sm dark:bg-dark-700 dark:text-white' : 'text-[var(--ed-text-secondary)] hover:text-[var(--ed-text)]'"
+              @click="activeTab = tab.key">{{ tab.label }}</button>
+          </div>
+        </div>
+      </header>
+
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
-        <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
-            :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
-        </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
@@ -39,86 +62,109 @@
           </div>
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
             <LotteryRechargeNotice source="recharge" />
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
-            <template v-else>
-            <div class="card p-6">
-              <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
-              <div
-                v-if="renderedBonusNotice"
-                class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
-                data-testid="recharge-bonus-notice"
-                v-html="renderedBonusNotice"
-              ></div>
-              <AmountInput
-                v-model="amount"
-                :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
-                :min="globalMinAmount"
-                :max="globalMaxAmount"
-                :bonus-tiers="rechargeBonusTiers"
-                :bonus-mode="rechargeBonusMode"
-                :multiplier="balanceRechargeMultiplier"
-                :currency="selectedCurrency"
-              />
-              <p v-if="amountError" class="mt-2 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
-            </div>
-            <div v-if="enabledMethods.length >= 1" class="card p-6">
-              <PaymentMethodSelector
-                :methods="methodOptions"
-                :selected="selectedMethod"
-                @select="selectedMethod = $event"
-              />
-              <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
-            </div>
-            <RechargeCouponPicker :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
-            <div v-if="validAmount > 0 && (!selectedCouponId || couponQuote)" class="card p-6">
-              <div class="space-y-2 text-sm">
-                <div class="flex justify-between">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
-                  <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
+            <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <!-- Left Column: Amount Tiers + Credit Preview -->
+              <div class="card flex flex-col justify-between space-y-5 rounded-2xl p-6 lg:col-span-7">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p class="font-medium text-amber-700 dark:text-amber-300">
+                    {{ t('editorial.payment.creditPreviewDesc') }}
+                  </p>
+                  <span class="text-[var(--ed-text-muted)]">
+                    {{ t('payment.rechargeAccount') }}: <strong class="font-medium text-[var(--ed-text)]">{{ user?.username || '' }}</strong>
+                  </span>
                 </div>
-                <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
-                  <span class="text-gray-500 dark:text-gray-400">{{ selectedCouponId ? t('coupon.discount') : t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
+                <div
+                  v-if="renderedBonusNotice"
+                  class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:my-1 [&_strong]:font-semibold [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
+                  data-testid="recharge-bonus-notice"
+                  v-html="renderedBonusNotice"
+                ></div>
+                <AmountInput
+                  v-model="amount"
+                  :amounts="[10, 50, 100, 200, 500, 1000]"
+                  :min="globalMinAmount"
+                  :max="globalMaxAmount"
+                  :bonus-tiers="rechargeBonusTiers"
+                  :bonus-mode="rechargeBonusMode"
+                  :multiplier="balanceRechargeMultiplier"
+                  :currency="selectedCurrency"
+                />
+                <p v-if="amountError" class="text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
+
+                <RechargeCreditEstimator
+                  :credited-amount="validAmount > 0 ? creditedAmount : 0"
+                  :bonus-amount="showBonusRow ? bonusQuote.bonus : 0"
+                  :excited="payButtonHovered"
+                />
+              </div>
+
+              <!-- Right Column: Payment Methods + Summary + Confirm -->
+              <div class="card flex flex-col gap-5 rounded-2xl p-6 lg:col-span-5">
+                <div v-if="enabledMethods.length >= 1">
+                  <PaymentMethodSelector
+                    :methods="methodOptions"
+                    :selected="selectedMethod"
+                    @select="selectedMethod = $event"
+                  />
+                  <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
                 </div>
-                <div v-if="hasFee" class="flex justify-between">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRateLabel }}%)</span>
-                  <span class="text-gray-900 dark:text-white">{{ formatQuoteRange(rechargeQuote, 'fee') }}</span>
+
+                <RechargeCouponPicker :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+
+                <div class="mt-auto space-y-4">
+                  <div v-if="!selectedCouponId || couponQuote" class="space-y-2.5 border-t border-[var(--ed-border)] pt-4 text-sm">
+                    <div class="flex justify-between">
+                      <span class="text-[var(--ed-text-secondary)]">{{ t('payment.paymentAmount') }}</span>
+                      <span class="editorial-tabular" :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-[var(--ed-text)]'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
+                    </div>
+                    <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
+                      <span class="text-[var(--ed-text-secondary)]">{{ selectedCouponId ? t('coupon.discount') : t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                      <span class="editorial-tabular font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                    </div>
+                    <div v-if="hasFee" class="flex justify-between">
+                      <span class="text-[var(--ed-text-secondary)]">{{ t('payment.fee') }} ({{ feeRateLabel }}%)</span>
+                      <span class="editorial-tabular text-[var(--ed-text)]">{{ formatQuoteRange(rechargeQuote, 'fee') }}</span>
+                    </div>
+                    <div v-if="showActualPay" class="flex justify-between border-t border-[var(--ed-border)] pt-2.5">
+                      <span class="font-medium text-[var(--ed-text)]">{{ t(feeRangeVaries ? 'payment.estimatedPay' : 'payment.actualPay') }}</span>
+                      <span class="editorial-tabular text-lg font-bold text-[var(--ed-ink)]">{{ formatQuoteRange(rechargeQuote, 'total') }}</span>
+                    </div>
+                    <div v-if="showBonusRow" class="flex justify-between" :class="{ 'border-t border-[var(--ed-border)] pt-2.5': !showActualPay }" data-testid="recharge-bonus-row">
+                      <span class="text-[var(--ed-text-secondary)]">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
+                      <span class="editorial-tabular font-medium text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                    </div>
+                    <div v-if="showCreditedBalance || validAmount === 0" class="flex justify-between" :class="{ 'border-t border-[var(--ed-border)] pt-2.5': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
+                      <span class="text-[var(--ed-text-secondary)]">{{ t('payment.creditedBalance') }}</span>
+                      <span class="editorial-tabular font-semibold text-[var(--ed-text)]">${{ (validAmount > 0 ? creditedAmount : 0).toFixed(2) }}</span>
+                    </div>
+                    <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-[var(--ed-border)] pt-2 text-xs text-[var(--ed-text-muted)]">
+                      {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
+                    </p>
+                  </div>
+
+                  <p v-if="feeRangeVaries" class="text-xs text-[var(--ed-text-muted)]" data-testid="fee-range-hint">{{ t('payment.feeRangeHint') }}</p>
+
+                  <button
+                    :class="['btn w-full rounded-xl py-3 text-sm font-semibold', paymentButtonClass]"
+                    :disabled="!canSubmit || submitting"
+                    @mouseenter="payButtonHovered = true"
+                    @mouseleave="payButtonHovered = false"
+                    @click="handleSubmitRecharge"
+                  >
+                    <span v-if="submitting" class="flex items-center justify-center gap-2">
+                      <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                      {{ t('common.processing') }}
+                    </span>
+                    <span v-else>{{ t('payment.createOrder') }} {{ formatQuoteRange(rechargeQuote, 'total') }}</span>
+                  </button>
                 </div>
-                <div v-if="showActualPay" class="flex justify-between border-t border-gray-200 pt-2 dark:border-dark-600">
-                  <span class="font-medium text-gray-700 dark:text-gray-300">{{ t(feeRangeVaries ? 'payment.estimatedPay' : 'payment.actualPay') }}</span>
-                  <span class="text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatQuoteRange(rechargeQuote, 'total') }}</span>
-                </div>
-                <div v-if="showBonusRow" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay }" data-testid="recharge-bonus-row">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
-                </div>
-                <div v-if="showCreditedBalance" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
-                  <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
-                  <span :class="bonusQuote.percent > 0 ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-900 dark:text-white'">${{ creditedAmount.toFixed(2) }}</span>
-                </div>
-                <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-gray-200 pt-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
-                  {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
-                </p>
               </div>
             </div>
-            <p v-if="feeRangeVaries" class="text-xs text-gray-500 dark:text-gray-400" data-testid="fee-range-hint">{{ t('payment.feeRangeHint') }}</p>
-            <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmit || submitting" @click="handleSubmitRecharge">
-              <span v-if="submitting" class="flex items-center justify-center gap-2">
-                <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
-                {{ t('common.processing') }}
-              </span>
-              <span v-else>{{ t('payment.createOrder') }} {{ formatQuoteRange(rechargeQuote, 'total') }}</span>
-            </button>
-            </template>
           </template>
           <!-- Subscribe Tab -->
           <template v-else-if="activeTab === 'subscription'">
@@ -262,7 +308,14 @@
                 <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
               </div>
               <div v-else :class="planGridClass">
-                <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
+                <SubscriptionPlanCard
+                  v-for="(plan, idx) in checkout.plans"
+                  :key="plan.id"
+                  :plan="plan"
+                  :active-subscriptions="activeSubscriptions"
+                  :featured="checkout.plans.length >= 3 ? idx === 1 : idx === 0 && checkout.plans.length === 2"
+                  @select="selectPlan"
+                />
               </div>
               <!-- Active subscriptions (compact, below plan list) -->
               <div v-if="activeSubscriptions.length > 0">
@@ -352,6 +405,7 @@ import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vu
 import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
 import type { CouponQuote } from '@/api/coupons'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import RechargeCreditEstimator from '@/components/payment/RechargeCreditEstimator.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import StripeSubtypeSelector from '@/components/payment/StripeSubtypeSelector.vue'
 import { paymentFeeRange, quotePaymentFee, paymentRangeFitsLimits } from '@/components/payment/fees'
@@ -405,6 +459,7 @@ function subscriptionPeakRateLabel(sub: { group?: PeakRateFields | null }): stri
 
 const loading = ref(true)
 const submitting = ref(false)
+const payButtonHovered = ref(false)
 const errorMessage = ref('')
 const errorHintMessage = ref('')
 const activeTab = ref<'recharge' | 'subscription'>('recharge')
@@ -1352,3 +1407,14 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.payment-balance-card {
+  background: #edf6f1;
+  border-color: rgba(50, 100, 85, 0.14);
+}
+:global(.dark) .payment-balance-card {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.2);
+}
+</style>

@@ -1,10 +1,111 @@
 <template>
   <AppLayout>
-    <TablePageLayout class="keys-page-layout">
-      <template #filters>
-        <div class="flex flex-col gap-3">
-          <UserKeyRiskNotices />
-          <div class="flex flex-wrap items-center gap-3">
+    <div class="keys-page-layout w-full space-y-5">
+      <header class="px-0.5 pt-1">
+        <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-[40px] sm:leading-[1.15]">
+          {{ t('editorial.keys.heroTitle') }}
+        </h1>
+        <p class="mt-2 text-sm text-[var(--ed-text-secondary)]">
+          {{ t('editorial.keys.heroSubtitle') }}
+        </p>
+      </header>
+
+      <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="keys-kpi-card keys-kpi-neutral rounded-2xl border p-5">
+          <p class="text-xs font-medium text-[var(--ed-text-secondary)]">{{ t('editorial.keys.total') }}</p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">{{ pagination.total }}</p>
+          <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.totalHint') }}</p>
+        </div>
+        <div class="keys-kpi-card keys-kpi-active rounded-2xl border p-5">
+          <p class="text-xs font-medium text-[var(--ed-text-secondary)]">{{ t('editorial.keys.active') }}</p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">{{ activeKeysCount }}</p>
+          <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.pageScope') }}</p>
+        </div>
+        <div class="keys-kpi-card keys-kpi-today rounded-2xl border p-5">
+          <p class="text-xs font-medium text-[var(--ed-text-secondary)]">{{ t('editorial.keys.todayCost') }}</p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">${{ pageTodayCost.toFixed(4) }}</p>
+          <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.pageScope') }}</p>
+        </div>
+        <div class="keys-kpi-card keys-kpi-period rounded-2xl border p-5">
+          <p class="text-xs font-medium text-[var(--ed-text-secondary)]">
+            {{ usagePreset === '30days' ? t('editorial.keys.periodCost') : t('keys.selectedPeriod') }}
+          </p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">${{ pagePeriodCost.toFixed(4) }}</p>
+          <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.pageScope') }}</p>
+        </div>
+      </section>
+
+      <section class="card space-y-4 p-5">
+        <div class="flex items-start gap-3">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ed-surface-muted)] text-[var(--ed-text-secondary)]">
+            <Icon name="download" size="sm" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.keys.importTitle') }}</h2>
+            <p class="mt-0.5 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.importSubtitle') }}</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          <button
+            v-if="!publicSettings?.hide_ccs_import_button"
+            type="button"
+            class="keys-import-item group flex items-center justify-between gap-4 rounded-xl border p-4 text-left transition-all"
+            @click="quickImportClient('ccs')"
+          >
+            <div class="flex min-w-0 items-center gap-3.5">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-300">
+                <Icon name="sparkles" size="md" aria-hidden="true" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.keys.importCcsTitle') }}</p>
+                <p class="mt-0.5 truncate text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.importCcsDesc') }}</p>
+              </div>
+            </div>
+            <span class="shrink-0 text-xs font-medium text-[var(--ed-ink)] transition-transform group-hover:translate-x-0.5">
+              {{ t('editorial.keys.importAction') }} →
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="keys-import-item group flex items-center justify-between gap-4 rounded-xl border p-4 text-left transition-all"
+            :class="{ 'md:col-span-2': publicSettings?.hide_ccs_import_button }"
+            @click="quickImportClient('magpie')"
+          >
+            <div class="flex min-w-0 items-center gap-3.5">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--ed-surface-muted)] text-[var(--ed-text)]">
+                <Icon name="terminal" size="md" aria-hidden="true" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.keys.importMagpieTitle') }}</p>
+                <p class="mt-0.5 truncate text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.importMagpieDesc') }}</p>
+              </div>
+            </div>
+            <span class="shrink-0 text-xs font-medium text-[var(--ed-ink)] transition-transform group-hover:translate-x-0.5">
+              {{ t('editorial.keys.importAction') }} →
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <UserKeyRiskNotices />
+
+      <section class="card space-y-4 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.keys.manageTitle') }}</h2>
+            <p class="mt-1 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.manageSubtitle') }}</p>
+          </div>
+          <div class="hidden flex-wrap items-center gap-2 lg:flex">
+            <span class="editorial-pill rounded-full px-2.5 py-1 text-[11px]">{{ t('editorial.keys.badgePrimary') }}</span>
+            <span class="editorial-pill rounded-full px-2.5 py-1 text-[11px]">{{ t('editorial.keys.badgeCost') }}</span>
+            <span class="editorial-pill rounded-full px-2.5 py-1 text-[11px]">{{ t('editorial.keys.badgeDetails') }}</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ed-border)] pt-4">
+          <div class="flex flex-wrap items-center gap-2.5">
             <SearchInput
               v-model="filterSearch"
               :placeholder="t('keys.searchPlaceholder')"
@@ -13,18 +114,18 @@
             />
             <Select
               :model-value="filterGroupId"
-              class="w-40"
+              class="w-36 sm:w-40"
               :options="groupFilterOptions"
               @update:model-value="onGroupFilterChange"
             />
             <Select
               :model-value="filterStatus"
-              class="w-40"
+              class="w-36 sm:w-40"
               :options="statusFilterOptions"
               @update:model-value="onStatusFilterChange"
             />
             <div class="relative flex flex-wrap items-center gap-2" data-test="key-usage-date-range">
-              <span class="text-sm text-gray-600 dark:text-gray-300">{{ t('keys.usageDateRange') }}</span>
+              <span class="text-xs text-[var(--ed-text-muted)]">{{ t('keys.usageDateRange') }}</span>
               <DateRangePicker
                 class="key-usage-range-picker"
                 :start-date="usageStartDate"
@@ -39,80 +140,84 @@
               />
             </div>
           </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button
+              @click="refreshPage"
+              :disabled="loading || groupPricingLoading"
+              class="btn btn-secondary rounded-lg px-3 py-2"
+              :title="t('common.refresh')"
+            >
+              <Icon name="refresh" size="sm" :class="loading || groupPricingLoading ? 'animate-spin' : ''" />
+            </button>
+            <div class="relative" ref="columnDropdownRef">
+              <button
+                @click="showColumnDropdown = !showColumnDropdown"
+                class="btn btn-secondary rounded-lg px-3 py-2 text-xs font-medium"
+                :title="t('keys.columnSettings')"
+              >
+                <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
+                </svg>
+                <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
+              </button>
+              <div
+                v-if="showColumnDropdown"
+                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+              >
+                <button
+                  v-for="col in toggleableColumns"
+                  :key="col.key"
+                  @click="toggleColumn(col.key)"
+                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                >
+                  <span>{{ col.label }}</span>
+                  <Icon
+                    v-if="isColumnVisible(col.key)"
+                    name="check"
+                    size="sm"
+                    class="text-primary-500"
+                    :stroke-width="2"
+                  />
+                </button>
+              </div>
+            </div>
+            <button @click="showCreateModal = true" class="btn btn-primary rounded-lg px-4 py-2 text-xs font-medium" data-tour="keys-create-btn">
+              <Icon name="plus" size="sm" class="mr-1.5" />
+              {{ t('keys.createKey') }}
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0 || selectedIds.length"
+          class="flex flex-wrap items-center justify-between gap-3"
+        >
           <EndpointPopover
             v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
             :api-base-url="publicSettings?.api_base_url || ''"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
-          <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
-            <span class="text-gray-600 dark:text-gray-300">
+          <div v-if="selectedIds.length" class="ml-auto flex flex-wrap items-center gap-2.5 text-xs">
+            <span class="text-[var(--ed-text-secondary)]">
               {{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}
             </span>
             <button
-              class="btn btn-primary btn-sm"
+              class="btn btn-primary btn-sm rounded-lg"
               :disabled="loading"
               data-test="bulk-edit-keys"
               @click="showBulkEditModal = true"
             >
               {{ t('keys.bulkEdit.title') }}
             </button>
-            <button class="btn btn-secondary btn-sm" @click="selectedIds = []">
+            <button class="btn btn-secondary btn-sm rounded-lg" @click="selectedIds = []">
               {{ t('keys.bulkEdit.clearSelection') }}
             </button>
           </div>
         </div>
-      </template>
+      </section>
 
-      <template #actions>
-        <div class="flex justify-end gap-3">
-          <button
-            @click="refreshPage"
-            :disabled="loading || groupPricingLoading"
-            class="btn btn-secondary"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="md" :class="loading || groupPricingLoading ? 'animate-spin' : ''" />
-          </button>
-          <div class="relative" ref="columnDropdownRef">
-            <button
-              @click="showColumnDropdown = !showColumnDropdown"
-              class="btn btn-secondary px-2 md:px-3"
-              :title="t('keys.columnSettings')"
-            >
-              <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
-              </svg>
-              <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
-            </button>
-            <div
-              v-if="showColumnDropdown"
-              class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-            >
-              <button
-                v-for="col in toggleableColumns"
-                :key="col.key"
-                @click="toggleColumn(col.key)"
-                class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-              >
-                <span>{{ col.label }}</span>
-                <Icon
-                  v-if="isColumnVisible(col.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-500"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
-          </div>
-          <button @click="showCreateModal = true" class="btn btn-primary" data-tour="keys-create-btn">
-            <Icon name="plus" size="md" class="mr-2" />
-            {{ t('keys.createKey') }}
-          </button>
-        </div>
-      </template>
-
-      <template #table>
+      <section class="card editorial-table-card overflow-hidden">
         <DataTable
           :columns="columns"
           :data="apiKeys"
@@ -548,9 +653,8 @@
             />
           </template>
         </DataTable>
-      </template>
+        </section>
 
-      <template #pagination>
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -559,8 +663,7 @@
           @update:page="handlePageChange"
           @update:pageSize="handlePageSizeChange"
         />
-      </template>
-    </TablePageLayout>
+    </div>
 
     <!-- Create/Edit Modal -->
     <BaseDialog
@@ -1376,7 +1479,6 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import ApiKeyModelPolicyDialog from '@/components/admin/user/ApiKeyModelPolicyDialog.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -1533,6 +1635,29 @@ const columns = computed<Column[]>(() =>
 )
 
 const apiKeys = ref<ApiKey[]>([])
+const activeKeysCount = computed(() => apiKeys.value.filter((key) => key.status === 'active').length)
+const pageTodayCost = computed(() =>
+  apiKeys.value.reduce((sum, key) => sum + (usageStats.value[key.id]?.today_actual_cost ?? 0), 0)
+)
+const pagePeriodCost = computed(() =>
+  apiKeys.value.reduce((sum, key) => sum + (usageStats.value[key.id]?.total_actual_cost ?? 0), 0)
+)
+
+const quickImportClient = (target: 'ccs' | 'magpie') => {
+  const candidate =
+    selectedApiKeys.value[0] ||
+    apiKeys.value.find((key) => key.status === 'active') ||
+    apiKeys.value[0]
+  if (!candidate) {
+    appStore.showInfo(t('editorial.keys.importNeedKey'))
+    return
+  }
+  if (target === 'ccs') {
+    importToCcswitch(candidate)
+  } else {
+    importToMagpie(candidate)
+  }
+}
 const selectedIds = ref<number[]>([])
 const showBulkEditModal = ref(false)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
@@ -1702,9 +1827,9 @@ const selectedCodexQuickConfigPlatform = computed(() => {
 })
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
-const publicSettings = ref<PublicSettings | null>(null)
+const publicSettings = ref<PublicSettings | null>(appStore.cachedPublicSettings ?? null)
 const multiGroupEnabled = computed(() => publicSettings.value?.api_key_multi_group_enabled !== false)
-const publicSettingsLoading = ref(true)
+const publicSettingsLoading = ref(!appStore.cachedPublicSettings)
 const dropdownRef = ref<HTMLElement | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<{ top?: number; bottom?: number; left: number } | null>(null)
@@ -2527,6 +2652,76 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.keys-kpi-card {
+  border-color: var(--ed-border);
+  box-shadow: var(--ed-card-shadow);
+}
+.keys-kpi-neutral {
+  background: var(--ed-surface);
+}
+.keys-kpi-active {
+  background: #edf6f1;
+  border-color: rgba(50, 100, 85, 0.14);
+}
+.keys-kpi-today {
+  background: #f0f4f8;
+  border-color: rgba(71, 91, 116, 0.14);
+}
+.keys-kpi-period {
+  background: #fdf9ec;
+  border-color: rgba(186, 146, 78, 0.18);
+}
+:global(.dark) .keys-kpi-active {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.2);
+}
+:global(.dark) .keys-kpi-today {
+  background: rgba(100, 124, 153, 0.12);
+  border-color: rgba(100, 124, 153, 0.24);
+}
+:global(.dark) .keys-kpi-period {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.2);
+}
+.keys-import-item {
+  background: var(--ed-surface);
+  border-color: var(--ed-border);
+}
+.keys-import-item:hover {
+  background: var(--ed-surface-subtle);
+  border-color: var(--ed-border-strong);
+}
+.editorial-table-card :deep(.table-wrapper) {
+  overflow-x: auto;
+}
+
+.editorial-table-card :deep(table) {
+  width: 100%;
+}
+
+.editorial-table-card :deep(thead) {
+  background: var(--ed-surface-subtle);
+}
+
+.editorial-table-card :deep(th) {
+  padding: 0.875rem 1.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ed-text-muted);
+  border-bottom: 1px solid var(--ed-border);
+}
+
+.editorial-table-card :deep(td) {
+  padding: 0.95rem 1.25rem;
+  font-size: 0.875rem;
+  color: var(--ed-text);
+  border-bottom: 1px solid var(--ed-border);
+}
+
+.editorial-table-card :deep(tbody tr:last-child td) {
+  border-bottom: none;
+}
+
 @media (max-width: 639px) {
   .key-usage-range-picker {
     position: static;

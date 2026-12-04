@@ -31,6 +31,8 @@ func RegisterUserRoutes(
 		bot.GET("/binding", h.QQBot.Binding)
 		bot.POST("/binding-code", panelRateLimiter.Heavy(), h.QQBot.CreateBindingCode)
 		bot.POST("/binding-confirm", h.QQBot.ConfirmBinding)
+		bot.GET("/checkin", h.QQBot.CheckinStatus)
+		bot.POST("/checkin", panelRateLimiter.Heavy(), h.QQBot.PerformCheckin)
 	}
 	if h.Lottery != nil {
 		lottery := authenticated.Group("/lottery")
@@ -205,7 +207,7 @@ func RegisterUserRoutes(
 			showcase.GET("/items/:id", h.PelicanShowcase.GetItem)
 		}
 
-		// V2 passive views require feature on + mode=v2.
+		// V2 passive views require the feature enabled and mode v2 or v4.
 		monitorV2 := authenticated.Group("/channel-monitor-v2")
 		monitorV2.Use(panelRateLimiter.Heavy())
 		monitorV2.Use(channelMonitorModeV2Guard(settingService))

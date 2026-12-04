@@ -247,9 +247,9 @@ import { getChannelMonitorMode, isChannelMonitorV1Mode, type ChannelMonitorMode 
 const { t } = useI18n()
 const appStore = useAppStore()
 const isV1Mode = computed(() => isChannelMonitorV1Mode())
-const modes: ChannelMonitorMode[] = ['v1', 'v2', 'v3']
+const modes: ChannelMonitorMode[] = ['v1', 'v2', 'v3', 'v4']
 const siteMode = computed(() => (appStore.cachedPublicSettings?.channel_monitor_enabled === false ? 'off' : getChannelMonitorMode()))
-const tabForMode = (mode: ChannelMonitorMode) => (mode === 'v1' ? 'legacy' : mode)
+const tabForMode = (mode: ChannelMonitorMode): 'v3' | 'v2' | 'legacy' => (mode === 'v1' ? 'legacy' : mode === 'v3' ? 'v3' : 'v2')
 const adminMonitorTab = ref<'v3' | 'v2' | 'legacy'>(tabForMode(getChannelMonitorMode()))
 const pendingMode = ref<ChannelMonitorMode | null>(null)
 const switchingMode = ref(false)
