@@ -79,7 +79,7 @@ const open = ref(false)
 const defaultQrUnavailable = ref(false)
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 const localQrSrc = computed(() => sanitizeQrImageSrc(prefs.qqGroupQrCode))
-const qrSrc = computed(() => localQrSrc.value || (defaultQrUnavailable.value ? '' : '/qq-group-trial.jpg'))
+const qrSrc = computed(() => localQrSrc.value || (defaultQrUnavailable.value ? '' : '/qq-group-trial.png'))
 
 function openTrial() {
   defaultQrUnavailable.value = false

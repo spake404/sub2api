@@ -619,7 +619,7 @@ func TestFrontendServerQQGroupTrialImage(t *testing.T) {
 	server := &FrontendServer{overrideDir: t.TempDir()}
 	router := gin.New()
 	router.Use(server.Middleware())
-	const imagePath = "/qq-group-trial.jpg"
+	const imagePath = "/qq-group-trial.png"
 	request := func() *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, imagePath, nil))
@@ -627,11 +627,11 @@ func TestFrontendServerQQGroupTrialImage(t *testing.T) {
 	}
 
 	require.Equal(t, http.StatusNotFound, request().Code)
-	image := []byte{0xff, 0xd8, 0xff, 0xd9}
+	image := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
 	require.NoError(t, os.WriteFile(filepath.Join(server.overrideDir, imagePath[1:]), image, 0o644))
 	response := request()
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "image/jpeg", response.Header().Get("Content-Type"))
+	require.Equal(t, "image/png", response.Header().Get("Content-Type"))
 	require.Equal(t, "no-cache", response.Header().Get("Cache-Control"))
 	require.Equal(t, image, response.Body.Bytes())
 }

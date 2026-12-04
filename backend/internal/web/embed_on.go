@@ -100,7 +100,7 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 		}
 
 		// This image is configured per deployment in data/public.
-		if cleanPath == "qq-group-trial.jpg" {
+		if cleanPath == "qq-group-trial.png" {
 			c.Header("Cache-Control", "no-cache")
 			if !s.tryServeOverride(c, cleanPath) {
 				c.AbortWithStatus(http.StatusNotFound)
