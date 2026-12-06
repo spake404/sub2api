@@ -46,7 +46,10 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        <div
+          class="grid grid-cols-1 gap-3.5"
+          :class="publicSettings?.hide_ccs_import_button ? 'md:grid-cols-2' : 'md:grid-cols-3'"
+        >
           <button
             v-if="!publicSettings?.hide_ccs_import_button"
             type="button"
@@ -70,7 +73,6 @@
           <button
             type="button"
             class="keys-import-item group flex items-center justify-between gap-4 rounded-xl border p-4 text-left transition-all"
-            :class="{ 'md:col-span-2': publicSettings?.hide_ccs_import_button }"
             @click="quickImportClient('magpie')"
           >
             <div class="flex min-w-0 items-center gap-3.5">
@@ -84,6 +86,26 @@
             </div>
             <span class="shrink-0 text-xs font-medium text-[var(--ed-ink)] transition-transform group-hover:translate-x-0.5">
               {{ t('editorial.keys.importAction') }} →
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="keys-import-item group flex items-center justify-between gap-4 rounded-xl border p-4 text-left transition-all"
+            data-testid="keys-try-webchat-card"
+            @click="openWebChat()"
+          >
+            <div class="flex min-w-0 items-center gap-3.5">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-900/25 dark:text-emerald-300">
+                <Icon name="chat" size="md" aria-hidden="true" />
+              </span>
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.keys.tryWebChatTitle') }}</p>
+                <p class="mt-0.5 truncate text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.tryWebChatDesc') }}</p>
+              </div>
+            </div>
+            <span class="shrink-0 text-xs font-medium text-[var(--ed-ink)] transition-transform group-hover:translate-x-0.5">
+              {{ t('editorial.keys.tryWebChatAction') }} →
             </span>
           </button>
         </div>
@@ -610,6 +632,15 @@
               >
                 <Icon name="externalLink" size="sm" />
                 <span class="text-xs">{{ t('keys.importToMagpie') }}</span>
+              </button>
+              <button
+                type="button"
+                @click="openWebChat(row)"
+                data-testid="webchat-try-button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400"
+              >
+                <Icon name="chat" size="sm" />
+                <span class="text-xs">{{ t('keys.tryInWebChat') }}</span>
               </button>
               <!-- Toggle Status Button -->
               <button
@@ -1475,6 +1506,8 @@ import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { useOnboardingStore } from '@/stores/onboarding'
 	import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
+import { sanitizeUrl } from '@/utils/url'
 
 const { t } = useI18n()
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
@@ -1539,6 +1572,7 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+const { prefs: workbenchPrefs } = useWorkbenchPreferences()
 
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
@@ -1657,6 +1691,24 @@ const quickImportClient = (target: 'ccs' | 'magpie') => {
   } else {
     importToMagpie(candidate)
   }
+}
+
+const openWebChat = (row?: ApiKey) => {
+  const base = sanitizeUrl(workbenchPrefs.webChatUrl, { allowRelative: true }) || '/chat/'
+  const rawGroupId = row?.group_id ?? row?.group?.id ?? row?.group_ids?.[0] ?? null
+  const groupId = rawGroupId !== null ? Number(rawGroupId) : 0
+  let target = base
+  if (Number.isInteger(groupId) && groupId > 0) {
+    try {
+      const parsed = new URL(base, window.location.origin)
+      parsed.searchParams.set('group_id', String(groupId))
+      target = base.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString()
+    } catch {
+      const sep = base.includes('?') ? '&' : '?'
+      target = `${base}${sep}group_id=${encodeURIComponent(String(groupId))}`
+    }
+  }
+  window.open(target, '_blank', 'noopener,noreferrer')
 }
 const selectedIds = ref<number[]>([])
 const showBulkEditModal = ref(false)

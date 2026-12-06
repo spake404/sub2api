@@ -136,7 +136,7 @@ function formatQuota(usage: number, limit: number | null) {
 }
 
 function openPromo(value: string, unavailable: 'chatUnavailable' | 'videoUnavailable') {
-  const url = sanitizeUrl(value)
+  const url = sanitizeUrl(value, { allowRelative: true })
   if (url) window.open(url, '_blank', 'noopener,noreferrer')
   else appStore.showInfo(t(`editorial.promo.${unavailable}`))
 }

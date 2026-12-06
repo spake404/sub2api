@@ -130,6 +130,7 @@ export default {
     copied: '已复制！',
     importToCcSwitch: '导入到 CCS',
     importToMagpie: '导入到 Magpie',
+    tryInWebChat: '网页对话中试用',
     magpieImport: {
       preview: '在 Magpie 桌面端预览供应商配置，确认后才会保存',
       openHelp: '如果 Magpie 没有打开，请确认桌面端已安装，并允许浏览器打开它。',

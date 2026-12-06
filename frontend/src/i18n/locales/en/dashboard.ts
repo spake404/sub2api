@@ -130,6 +130,7 @@ export default {
     copied: 'Copied!',
     importToCcSwitch: 'Import to CCS',
     importToMagpie: 'Import to Magpie',
+    tryInWebChat: 'Try in Web Chat',
     magpieImport: {
       preview: 'Preview the provider in Magpie before saving',
       openHelp: 'If Magpie did not open, make sure the desktop app is installed and allow your browser to open it.',
