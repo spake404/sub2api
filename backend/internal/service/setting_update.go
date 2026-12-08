@@ -31,6 +31,19 @@ func (o OmittedSettingKeys) dropFrom(updates map[string]string) {
 	}
 }
 
+// UpdateModelOverviewConfig saves the display configuration through the dedicated settings endpoint.
+func (s *SettingService) UpdateModelOverviewConfig(ctx context.Context, cfg ModelOverviewConfig) (ModelOverviewConfig, error) {
+	cfg = NormalizeModelOverviewConfig(cfg)
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return ModelOverviewConfig{}, fmt.Errorf("marshal model overview config: %w", err)
+	}
+	if err := s.settingRepo.Set(ctx, SettingKeyModelOverviewConfig, string(data)); err != nil {
+		return ModelOverviewConfig{}, fmt.Errorf("save model overview config: %w", err)
+	}
+	return cfg, nil
+}
+
 // UpdateSettings 更新系统设置
 func (s *SettingService) UpdateSettings(ctx context.Context, settings *SystemSettings) error {
 	return s.UpdateSettingsOmitting(ctx, settings, nil)

@@ -2,11 +2,15 @@ import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
+import PlazaFilterBar from '../PlazaFilterBar.vue'
 import type { ModelPlazaResponse } from '@/api/modelPlaza'
 import zh from '@/i18n/locales/zh/dashboard'
 import en from '@/i18n/locales/en/dashboard'
+import zhOverview from '@/i18n/locales/zh/modelOverview'
+import enOverview from '@/i18n/locales/en/modelOverview'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false }) }))
 
@@ -18,16 +22,23 @@ const response: ModelPlazaResponse = {
     long_context_pricing_enabled: false, models: [] }]
 }
 
-function render(data = response, locale = 'zh') {
-  return mount(ModelPlazaContent, { props: { response: data, loading: false }, global: {
-    plugins: [createI18n({ legacy: false, locale, messages: { zh, en } })],
+async function render(data: ModelPlazaResponse | null = response, locale = 'zh', url = '/model-plaza') {
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/model-plaza', component: ModelPlazaContent },
+    { path: '/model-overview', component: { template: '<div />' } }
+  ] })
+  await router.push(url)
+  const messages = { zh: { ...zh, modelOverview: zhOverview }, en: { ...en, modelOverview: enOverview } }
+  const wrapper = mount(ModelPlazaContent, { props: { response: data, loading: data === null }, global: {
+    plugins: [router, createI18n({ legacy: false, locale, messages })],
     stubs: { PlazaGroupSection: true, PlazaFilterBar: true, Icon: true }
   } })
+  return { wrapper, router }
 }
 
 describe('ModelPlazaContent currency selection', () => {
   it.each(['zh', 'en'])('applies site settings to all groups and exposes the basis in %s', async locale => {
-    const wrapper = render(response, locale)
+    const { wrapper } = await render(response, locale)
     expect(wrapper.text()).toContain('1 USD = 7.00 CNY')
     expect(wrapper.findComponent(PlazaGroupSection).props('priceDisplay')).toEqual({ usdToCny: 7, settings: response.currency })
     const settings = { ...defaultPlazaCurrencySettings(), customer_currency: 'CNY' as const, wallet_currency: 'CNY' as const }
@@ -36,11 +47,25 @@ describe('ModelPlazaContent currency selection', () => {
     expect(wrapper.text()).toContain('CNY')
     wrapper.unmount()
   })
-  it('keeps an old backend in explicitly labelled native units', () => {
-    const wrapper = render({ ...response, usd_to_cny_rate: undefined, currency: undefined })
+  it('keeps an old backend in explicitly labelled native units', async () => {
+    const { wrapper } = await render({ ...response, usd_to_cny_rate: undefined, currency: undefined })
     expect(wrapper.find('[data-currency]').exists()).toBe(false)
     expect(wrapper.text()).toContain('客户价显示站内额度')
     expect(wrapper.findComponent(PlazaGroupSection).props('priceDisplay')).toBeUndefined()
+    wrapper.unmount()
+  })
+  it('applies the linked group and platform after loading and follows query changes', async () => {
+    const { wrapper, router } = await render(null, 'zh', '/model-plaza?group_id=1')
+    const otherGroup = { ...response.groups[0], id: 2, name: 'Other', platform: 'openai' }
+    await wrapper.setProps({ response: { ...response, groups: [...response.groups, otherGroup] }, loading: false })
+    const filters = wrapper.findComponent(PlazaFilterBar)
+    expect(filters.props()).toMatchObject({ groupId: 1, platform: 'deepseek' })
+
+    await router.push('/model-plaza?group_id=2')
+    expect(filters.props()).toMatchObject({ groupId: 2, platform: 'openai' })
+
+    await router.push('/model-plaza')
+    expect(filters.props()).toMatchObject({ groupId: 'all', platform: 'all' })
     wrapper.unmount()
   })
 })

@@ -1073,15 +1073,18 @@ watch(endpointDistributionSource, () => {
   background: #f0f4f8;
   border-color: rgba(71, 91, 116, 0.14);
 }
-:global(.dark) .editorial-usage-stats :deep(.card:nth-child(2)) {
+</style>
+
+<style>
+html.dark .editorial-usage-stats .card:nth-child(2) {
   background: rgba(245, 158, 11, 0.09);
   border-color: rgba(245, 158, 11, 0.2);
 }
-:global(.dark) .editorial-usage-stats :deep(.card:nth-child(3)) {
+html.dark .editorial-usage-stats .card:nth-child(3) {
   background: rgba(16, 185, 129, 0.09);
   border-color: rgba(16, 185, 129, 0.2);
 }
-:global(.dark) .editorial-usage-stats :deep(.card:nth-child(4)) {
+html.dark .editorial-usage-stats .card:nth-child(4) {
   background: rgba(100, 124, 153, 0.12);
   border-color: rgba(100, 124, 153, 0.24);
 }

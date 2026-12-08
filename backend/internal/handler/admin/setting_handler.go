@@ -435,6 +435,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		ModelPlazaCurrency:        settings.ModelPlazaCurrency,
 		RechargeEstimatorGroupIDs: settings.RechargeEstimatorGroupIDs,
 		RechargeEstimatorModels:   settings.RechargeEstimatorModels,
+		ModelOverview:             settings.ModelOverview,
 
 		SupportTicketEnabled: settings.SupportTicketEnabled,
 		SupportTicket:        settings.SupportTicket,

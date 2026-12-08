@@ -2723,18 +2723,6 @@ onUnmounted(() => {
   background: #fdf9ec;
   border-color: rgba(186, 146, 78, 0.18);
 }
-:global(.dark) .keys-kpi-active {
-  background: rgba(16, 185, 129, 0.09);
-  border-color: rgba(16, 185, 129, 0.2);
-}
-:global(.dark) .keys-kpi-today {
-  background: rgba(100, 124, 153, 0.12);
-  border-color: rgba(100, 124, 153, 0.24);
-}
-:global(.dark) .keys-kpi-period {
-  background: rgba(245, 158, 11, 0.09);
-  border-color: rgba(245, 158, 11, 0.2);
-}
 .keys-import-item {
   background: var(--ed-surface);
   border-color: var(--ed-border);
@@ -2856,5 +2844,20 @@ onUnmounted(() => {
 :deep([data-field='current_concurrency'] > div) {
   flex-shrink: 0;
   margin-left: auto;
+}
+</style>
+
+<style>
+html.dark .keys-kpi-active {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.2);
+}
+html.dark .keys-kpi-today {
+  background: rgba(100, 124, 153, 0.12);
+  border-color: rgba(100, 124, 153, 0.24);
+}
+html.dark .keys-kpi-period {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.2);
 }
 </style>

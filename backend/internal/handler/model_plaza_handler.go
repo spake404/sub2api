@@ -109,6 +109,7 @@ type modelPlazaResponse struct {
 	Currency                  service.ModelPlazaCurrencySettings `json:"currency"`
 	RechargeEstimatorGroupIDs *[]int64                           `json:"recharge_estimator_group_ids,omitempty"`
 	RechargeEstimatorModels   map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
+	ModelOverview             *service.ModelOverviewConfig       `json:"model_overview,omitempty"`
 	Groups                    []modelPlazaGroup                  `json:"groups"`
 }
 
@@ -184,8 +185,29 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		Currency:                  visiblePlazaCurrency(rt.Currency, out),
 		RechargeEstimatorGroupIDs: estimatorGroups,
 		RechargeEstimatorModels:   visibleEstimatorModels(out, estimatorGroups, rt.RechargeEstimatorModels),
+		ModelOverview:             visibleModelOverview(out, rt.ModelOverview),
 		Groups:                    out,
 	})
+}
+
+func visibleModelOverview(groups []modelPlazaGroup, cfg *service.ModelOverviewConfig) *service.ModelOverviewConfig {
+	if cfg == nil {
+		return nil
+	}
+	visible := make(map[int64]struct{}, len(groups))
+	for _, group := range groups {
+		visible[group.ID] = struct{}{}
+	}
+	result := service.ModelOverviewConfig{RateDescription: cfg.RateDescription}
+	for _, card := range cfg.Cards {
+		if _, ok := visible[card.GroupID]; ok {
+			result.Cards = append(result.Cards, card)
+		}
+	}
+	if result.RateDescription == "" && len(result.Cards) == 0 {
+		return nil
+	}
+	return &result
 }
 
 func visibleEstimatorModels(groups []modelPlazaGroup, allowedGroups *[]int64, configured map[int64][]string) map[int64][]string {

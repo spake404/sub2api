@@ -91,6 +91,20 @@ export interface PlazaCurrencySettings {
   official_model_currencies: Record<string, 'CNY' | 'USD'>
 }
 
+export interface ModelOverviewCardConfig {
+  group_id: number
+  title?: string
+  description?: string
+  tag?: string
+  sort_order: number
+  hidden?: boolean
+}
+
+export interface ModelOverviewConfig {
+  rate_description?: string
+  cards?: ModelOverviewCardConfig[]
+}
+
 export interface ModelPlazaResponse {
   /** Display reference only: CNY per real USD, independent of wallet credits. */
   usd_to_cny_rate?: number
@@ -99,6 +113,7 @@ export interface ModelPlazaResponse {
   /** 管理员配置的全局价格说明（Markdown）。 */
   description: string
   groups: ModelPlazaGroup[]
+  model_overview?: ModelOverviewConfig
   recharge_estimator_group_ids?: number[]
   recharge_estimator_models?: Record<number, string[]>
 }

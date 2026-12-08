@@ -1,4 +1,4 @@
-import type { PlazaCurrencySettings } from '@/api/modelPlaza';
+import type { ModelOverviewConfig, PlazaCurrencySettings } from '@/api/modelPlaza';
 /**
  * Admin Settings API endpoints
  * Handles system settings management for administrators
@@ -1224,6 +1224,16 @@ export async function updateSettings(
   return data;
 }
 
+export async function updateModelOverviewConfig(
+  config: ModelOverviewConfig,
+): Promise<ModelOverviewConfig> {
+  const { data } = await apiClient.put<ModelOverviewConfig>(
+    "/admin/settings/model-overview",
+    config,
+  );
+  return data;
+}
+
 /** Test SMTP connection request. Resend is validated by the test-email send action. */
 export interface TestSmtpRequest {
   smtp_host: string;
@@ -1765,6 +1775,7 @@ export const settingsAPI = {
   getSettings,
   getRechargeEstimatorModels,
   updateSettings,
+  updateModelOverviewConfig,
   testSmtpConnection,
   sendTestEmail,
   getEmailTemplates,

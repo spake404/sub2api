@@ -860,6 +860,7 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 
 	for _, path := range []string{
 		"/model-plaza",
+		"/model-overview",
 		"/custom/page-1",
 		"/monitor",
 		"/setup",

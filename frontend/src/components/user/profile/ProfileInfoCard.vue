@@ -402,15 +402,18 @@ const sourceHints = computed(() => {
   background: #faf6ec;
   border-color: rgba(180, 130, 50, 0.16);
 }
-:global(.dark) .profile-kpi-mint {
+</style>
+
+<style>
+html.dark .profile-kpi-mint {
   background: rgba(16, 185, 129, 0.09);
   border-color: rgba(16, 185, 129, 0.2);
 }
-:global(.dark) .profile-kpi-slate {
+html.dark .profile-kpi-slate {
   background: rgba(100, 124, 153, 0.14);
   border-color: rgba(100, 124, 153, 0.24);
 }
-:global(.dark) .profile-kpi-cream {
+html.dark .profile-kpi-cream {
   background: rgba(245, 158, 11, 0.09);
   border-color: rgba(245, 158, 11, 0.2);
 }

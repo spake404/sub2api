@@ -187,6 +187,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/model-overview',
+    name: 'ModelOverview',
+    component: () => import('@/views/ModelOverviewView.vue'),
+    meta: {
+      requiresAuth: false,
+      title: 'Model Overview',
+      titleKey: 'modelOverview.title'
+    }
+  },
+
   // ==================== User Routes ====================
   {
     path: '/',
@@ -1028,7 +1039,7 @@ router.beforeEach(async (to, _from, next) => {
       return
     }
     // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
-    if (to.path === '/model-plaza') {
+    if (to.name === 'ModelPlaza' || to.name === 'ModelOverview') {
       if (!appStore.publicSettingsLoaded) {
         try {
           await appStore.fetchPublicSettings()

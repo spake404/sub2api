@@ -382,9 +382,6 @@ onBeforeUnmount(() => {
 .estimator-option-active {
   background: rgba(71, 91, 116, 0.12);
 }
-:global(.dark) .estimator-option-active {
-  background: rgba(100, 124, 153, 0.22);
-}
 .estimator-tooltip::after {
   content: '';
   position: absolute;
@@ -407,7 +404,13 @@ onBeforeUnmount(() => {
   background: linear-gradient(135deg, rgba(110, 124, 153, 0.12), rgba(148, 134, 168, 0.1));
   border-color: var(--ed-border);
 }
-:global(.dark) .credit-pill {
+</style>
+
+<style>
+html.dark .estimator-option-active {
+  background: rgba(100, 124, 153, 0.22);
+}
+html.dark .credit-pill {
   background: linear-gradient(135deg, rgba(110, 124, 153, 0.2), rgba(148, 134, 168, 0.16));
 }
 </style>

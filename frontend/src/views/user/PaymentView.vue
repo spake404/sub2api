@@ -1420,7 +1420,10 @@ onMounted(async () => {
   background: #edf6f1;
   border-color: rgba(50, 100, 85, 0.14);
 }
-:global(.dark) .payment-balance-card {
+</style>
+
+<style>
+html.dark .payment-balance-card {
   background: rgba(16, 185, 129, 0.09);
   border-color: rgba(16, 185, 129, 0.2);
 }

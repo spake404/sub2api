@@ -2980,6 +2980,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		ModelPlazaCurrency:        updatedSettings.ModelPlazaCurrency,
 		RechargeEstimatorGroupIDs: updatedSettings.RechargeEstimatorGroupIDs,
 		RechargeEstimatorModels:   updatedSettings.RechargeEstimatorModels,
+		ModelOverview:             updatedSettings.ModelOverview,
 		PluginManagementEnabled:   updatedSettings.PluginManagementEnabled,
 
 		SupportTicketEnabled: updatedSettings.SupportTicketEnabled,

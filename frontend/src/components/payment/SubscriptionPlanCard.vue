@@ -199,10 +199,6 @@ const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
   border-color: rgba(114, 144, 174, 0.55);
   box-shadow: 0 8px 28px rgba(54, 80, 104, 0.09);
 }
-:global(.dark) .plan-card-featured {
-  background: linear-gradient(180deg, rgba(100, 124, 153, 0.24) 0%, rgba(32, 34, 40, 0.96) 46%, #202228 100%);
-  border-color: rgba(132, 160, 188, 0.45);
-}
 .plan-cta-btn {
   background: #147189;
 }
@@ -230,7 +226,14 @@ const validitySuffix = computed(() => planValiditySuffix(props.plan, t))
   background: #365068;
   color: #ffffff;
 }
-:global(.dark) .plan-check-regular {
+</style>
+
+<style>
+html.dark .plan-card-featured {
+  background: linear-gradient(180deg, rgba(100, 124, 153, 0.24) 0%, rgba(32, 34, 40, 0.96) 46%, #202228 100%);
+  border-color: rgba(132, 160, 188, 0.45);
+}
+html.dark .plan-check-regular {
   background: rgba(56, 189, 248, 0.16);
   color: #7dd3fc;
 }

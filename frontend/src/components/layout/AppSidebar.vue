@@ -845,7 +845,7 @@ const userNavSections = computed(() => {
         { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
         { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
         { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
-        { path: '/model-plaza?embedded=1', label: t('nav.modelPricing'), icon: PriceTagIcon, featureFlag: flagModelPlaza },
+        { path: '/model-overview?embedded=1', label: t('nav.modelOverview'), icon: PriceTagIcon, featureFlag: flagModelPlaza },
         { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
       ]),
     },

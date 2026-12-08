@@ -368,6 +368,7 @@ type SystemSettings struct {
 	ModelPlazaCurrency        service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
 	RechargeEstimatorGroupIDs []int64                            `json:"recharge_estimator_group_ids,omitempty"`
 	RechargeEstimatorModels   map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
+	ModelOverview             *service.ModelOverviewConfig       `json:"model_overview,omitempty"`
 	PluginManagementEnabled   bool                               `json:"plugin_management_enabled"`
 
 	// Support tickets ("网站工单") switch + form config

@@ -923,6 +923,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	result.ModelPlazaCurrency = parseModelPlazaCurrency(settings[SettingKeyModelPlazaCurrency])
 	result.RechargeEstimatorGroupIDs = parseRechargeEstimatorGroupIDs(settings[SettingKeyRechargeEstimatorGroupIDs])
 	result.RechargeEstimatorModels = parseRechargeEstimatorModels(settings[SettingKeyRechargeEstimatorModels])
+	result.ModelOverview = parseOptionalModelOverviewConfig(settings[SettingKeyModelOverviewConfig])
 	result.PluginManagementEnabled = settings[SettingKeyPluginManagementEnabled] == "true"
 
 	// Support tickets (default: disabled; strict true). A corrupt config is shown as the

@@ -1,5 +1,11 @@
 <template>
   <div class="space-y-5">
+    <RouterLink
+      :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
+      class="btn btn-secondary inline-flex text-sm"
+    >
+      ← {{ t('modelOverview.backToOverview') }}
+    </RouterLink>
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
     <div v-if="!embedded">
       <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
@@ -71,6 +77,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -90,6 +97,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const route = useRoute()
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
@@ -130,6 +138,14 @@ const groupOptions = computed(() =>
     rate: effectiveRate(g)
   }))
 )
+
+watch([() => route.query.group_id, groupOptions], ([groupId]) => {
+  const group = typeof groupId === 'string'
+    ? groupOptions.value.find(({ id }) => String(id) === groupId)
+    : undefined
+  selectedPlatform.value = group?.platform ?? 'all'
+  selectedGroupId.value = group?.id ?? 'all'
+}, { immediate: true })
 
 /** 切换平台时若当前选中的分组不属于该平台，自动重置为全部。 */
 watch(selectedPlatform, (nextPlatform) => {

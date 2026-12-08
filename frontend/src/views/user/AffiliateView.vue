@@ -319,9 +319,6 @@ onMounted(() => {
   border: 1.5px solid #1f2937;
   box-shadow: var(--ed-card-shadow);
 }
-:global(.dark) .affiliate-postcard {
-  border-color: rgba(255, 255, 255, 0.22);
-}
 .affiliate-airmail-bar {
   background: repeating-linear-gradient(
     -55deg,
@@ -355,11 +352,6 @@ onMounted(() => {
   box-shadow: 0 4px 12px rgba(201, 100, 66, 0.12);
   color: #b4532a;
 }
-:global(.dark) .affiliate-stamp {
-  background: rgba(201, 100, 66, 0.12);
-  border-color: rgba(224, 128, 92, 0.7);
-  color: #f4a27e;
-}
 .affiliate-stamp-inner {
   min-width: 112px;
   padding: 10px 14px;
@@ -370,5 +362,16 @@ onMounted(() => {
 .affiliate-stats-strip {
   border-top: 1px solid var(--ed-border-strong);
   border-bottom: 1px solid var(--ed-border-strong);
+}
+</style>
+
+<style>
+html.dark .affiliate-postcard {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+html.dark .affiliate-stamp {
+  background: rgba(201, 100, 66, 0.12);
+  border-color: rgba(224, 128, 92, 0.7);
+  color: #f4a27e;
 }
 </style>

@@ -446,11 +446,6 @@ onUnmounted(() => {
   color: #326455;
   border: 1px solid rgba(50, 100, 85, 0.14);
 }
-:global(.dark) .journal-checked-pill {
-  background: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
-  border-color: rgba(110, 231, 183, 0.2);
-}
 .journal-checked-pop {
   animation: checked-pill-in 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -502,5 +497,13 @@ onUnmounted(() => {
 }
 @media (prefers-reduced-motion: reduce) {
   .journal-slide-next, .journal-slide-prev { animation: none; }
+}
+</style>
+
+<style>
+html.dark .journal-checked-pill {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.2);
 }
 </style>

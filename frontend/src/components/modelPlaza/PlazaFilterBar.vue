@@ -150,11 +150,6 @@ function formatPlatformName(platform: string): string {
   border: 1px solid #18181b;
   box-shadow: 0 2px 6px rgba(17, 24, 39, 0.16);
 }
-:global(.dark) .plaza-platform-pill-active {
-  background: #f3f4f6;
-  color: #111827;
-  border-color: #f3f4f6;
-}
 .plaza-group-card-idle {
   background: var(--ed-surface);
   border-color: var(--ed-border);
@@ -169,7 +164,15 @@ function formatPlatformName(platform: string): string {
   color: #18181b;
   box-shadow: 0 2px 10px rgba(17, 24, 39, 0.08);
 }
-:global(.dark) .plaza-group-card-active {
+</style>
+
+<style>
+html.dark .plaza-platform-pill-active {
+  background: #f3f4f6;
+  color: #111827;
+  border-color: #f3f4f6;
+}
+html.dark .plaza-group-card-active {
   border-color: #f3f4f6;
   color: #f3f4f6;
 }

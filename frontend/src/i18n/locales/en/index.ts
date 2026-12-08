@@ -48,9 +48,11 @@ import autoConfig from './autoConfig'
 
 import errorInsights from './errorInsights'
 import editorial from './editorial'
+import modelOverview from './modelOverview'
 
 export default {
   editorial,
+  modelOverview,
   errorInsights,
   imageUsage,
   coupon,
