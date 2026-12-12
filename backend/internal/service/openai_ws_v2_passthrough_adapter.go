@@ -717,6 +717,9 @@ func (c *openAIWSClientFrameConn) WriteFrame(ctx context.Context, msgType coderw
 		if c.rewriteModelsETag != nil {
 			payload = c.rewriteModelsETag(payload)
 		}
+		if rewritten, changed := sanitizeOpenAICapacityShedErrorCodeForClient(payload); changed {
+			payload = rewritten
+		}
 	}
 	if c.controlCtx != nil {
 		ctx = requestcapture.WithSession(ctx, requestcapture.FromContext(c.controlCtx))
@@ -857,6 +860,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	activePolicyModel.Store(&initialPolicyModel)
 	if capturedSessionModel != "" && capturedSessionModel != strings.TrimSpace(gjson.GetBytes(firstClientMessage, "model").String()) {
 		firstClientMessage = s.ReplaceModelInBody(firstClientMessage, capturedSessionModel)
+	}
+	if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(firstClientMessage, firstNonEmpty(capturedSessionModel, initialRequestModel), hooks); policyErr != nil {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
+	} else {
+		firstClientMessage = next
 	}
 	firstMessageResponsesLite := isOpenAIResponsesLiteWebSocketPayload(firstClientMessage)
 	if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, firstClientMessage, account, firstMessageResponsesLite); normalizeErr != nil {
@@ -1008,6 +1016,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		finishCapture(statusCode, handshakeHeaders, err)
 		cancelDial()
 		if err == nil {
+			recordOpenAIWSUpstreamMessageLimit(account.ID, handshakeHeaders)
 			break
 		}
 		var handshakeErr *openAIWSHandshakeError
@@ -1399,6 +1408,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 						err = openAIWSUnsentTurn(err, clientPayload, requestModelForThisFrame, turnNo)
 					}
 					return payload, nil, err
+				}
+			}
+			if isResponseCreate {
+				if next, policyErr := enforceOpenAIWSGPT63PersistentCeiling(payload, model, hooks); policyErr != nil {
+					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, policyErr.Error(), policyErr)
+				} else {
+					payload = next
 				}
 			}
 			var turnLatencyCtx context.Context
