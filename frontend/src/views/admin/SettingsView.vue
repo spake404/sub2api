@@ -10122,7 +10122,9 @@ const saving = ref(false);
 const balanceMergeUserIDsText = ref("");
 let savedBalanceMergeEnabled = false;
 function parseBalanceMergeUserIDs(text: string): number[] | null {
+  if (!text.trim()) return [];
   const parts = text.split(/[\s,，]+/).filter(Boolean);
+  if (!parts.length) return null;
   const ids = new Set<number>();
   for (const part of parts) {
     if (!/^\d+$/.test(part)) return null;
@@ -12439,10 +12441,6 @@ async function saveSettings() {
     const balanceMergeUserIDs = parseBalanceMergeUserIDs(balanceMergeUserIDsText.value);
     if (balanceMergeUserIDs === null) {
       appStore.showError(t("admin.settings.balanceMergeSettlement.invalidUserIds"));
-      return;
-    }
-    if (form.balance_merge_settlement_enabled && balanceMergeUserIDs.length === 0) {
-      appStore.showError(t("admin.settings.balanceMergeSettlement.emptyUserIds"));
       return;
     }
     const imageBaseUrl = form.excel_bps_image_base_url.trim();
