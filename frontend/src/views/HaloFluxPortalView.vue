@@ -522,7 +522,7 @@
             <span>网关集群 / 节点池健康度</span>
             <span style="color: var(--teal); font-size: 11.5px">ONLINE</span>
           </h3>
-          <div ref="codeElRef" class="code"></div>
+          <div ref="codeElRef" class="hf-p3-code"></div>
         </div>
         <div class="p">
           <h3><span>流量 / 延迟热力图（30分钟）</span></h3>

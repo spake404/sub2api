@@ -21,11 +21,18 @@
   position: fixed;
   inset: 0;
   z-index: 10;
+  color-scheme: dark;
   background: var(--bg);
   color: var(--text);
   font-family: var(--mono);
+  line-height: 1.4;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+.hf-portal-root ::selection {
+  background: rgba(152, 224, 207, 0.28);
+  color: #ffffff;
 }
 
 .hf-portal-root *,
@@ -449,7 +456,9 @@
 .hf-portal-root .v1-sakura-pill {
   font-family: var(--sans-ui);
   font-size: clamp(13px, 0.78vw, 14.5px);
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  line-height: 1.35;
   color: #ffd6e8;
   background: rgba(240, 166, 198, 0.16);
   border: 1px solid rgba(240, 166, 198, 0.46);
@@ -934,21 +943,25 @@
 .hf-portal-root .btns span.on.active { background: var(--teal); color: #000; border-color: var(--teal); font-weight: 700; }
 .hf-portal-root .btns span.on.burst { background: var(--pink); color: #000; border-color: var(--pink); font-weight: 700; }
 
-.hf-portal-root .code {
+.hf-portal-root .hf-p3-code {
   flex: 1;
   min-height: 0;
+  background: transparent !important;
+  border-radius: 0 !important;
+  color: var(--text);
+  font-family: var(--mono);
   font-size: clamp(11.5px, 0.70vw, 13.2px);
   line-height: 1.28;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 1px 0;
+  padding: 1px 0 !important;
 }
-.hf-portal-root .code div { flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hf-portal-root .code .ln { color: var(--faint); margin-right: 10px; }
-.hf-portal-root .code .fn { color: var(--white); font-weight: 800; }
-.hf-portal-root .code .op { color: #a4acb9; }
+.hf-portal-root .hf-p3-code div { flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hf-portal-root .hf-p3-code .ln { color: var(--faint); margin-right: 10px; }
+.hf-portal-root .hf-p3-code .fn { color: var(--white); font-weight: 800; }
+.hf-portal-root .hf-p3-code .op { color: #a4acb9; }
 
 .hf-portal-root .routes {
   flex: 1;
