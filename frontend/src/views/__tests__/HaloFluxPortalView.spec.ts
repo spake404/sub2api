@@ -1,6 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSiteColorMode } from '@/composables/useSiteTheme'
 import HaloFluxPortalView from '../HaloFluxPortalView.vue'
+
+const plazaSettings = vi.hoisted(() => ({
+  model_plaza_enabled: true,
+  model_plaza_require_auth: false,
+  model_overview_allow_anonymous: true,
+  backend_mode_enabled: false,
+}))
 
 const { routeState, pushMock, loginMock, getPublicSettingsMock } = vi.hoisted(() => ({
   routeState: { path: '/home', query: {} as Record<string, string> },
@@ -31,6 +39,7 @@ vi.mock('@/stores', () => ({
   }),
   useAppStore: () => ({
     cachedPublicSettings: {
+      ...plazaSettings,
       site_name: 'spake404的小站',
       site_subtitle: '蹬蹬蹬蹬蹬蹬蹬蹬蹬蹬',
       api_base_url: 'https://spake404api.me',
@@ -57,6 +66,10 @@ vi.mock('@/api/auth', () => ({
 
 describe('HaloFluxPortalView (/home & /login)', () => {
   beforeEach(() => {
+    plazaSettings.model_plaza_enabled = true
+    plazaSettings.model_plaza_require_auth = false
+    plazaSettings.model_overview_allow_anonymous = true
+    plazaSettings.backend_mode_enabled = false
     routeState.path = '/home'
     routeState.query = {}
     pushMock.mockReset()
@@ -71,6 +84,39 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       github_oauth_enabled: true,
       google_oauth_enabled: true,
     })
+  })
+
+  it.each(['/home', '/login'])('links to the public overview independently of price access on %s', async (path) => {
+    routeState.path = path
+    for (const [enabled, allowOverview, requireAuth, backendMode, count] of [
+      [true, true, false, false, 1],
+      [true, true, true, false, 1],
+      [true, false, false, false, 0],
+      [true, false, true, false, 0],
+      [false, true, false, false, 0],
+      [true, true, false, true, 0],
+    ] as const) {
+      plazaSettings.model_plaza_enabled = enabled
+      plazaSettings.model_overview_allow_anonymous = allowOverview
+      plazaSettings.model_plaza_require_auth = requireAuth
+      plazaSettings.backend_mode_enabled = backendMode
+      const wrapper = mount(HaloFluxPortalView, {
+        global: {
+          stubs: {
+            RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+            LoginAgreementPrompt: true,
+            TotpLoginModal: true,
+            TurnstileWidget: true,
+          },
+        },
+      })
+      await flushPromises()
+      const links = wrapper.findAll('.hf-header a[href="/model-overview"]')
+      expect(links).toHaveLength(count)
+      if (count) expect(links[0].text()).toBe('模型总览')
+      expect(wrapper.find('.hf-header a[href="/model-plaza"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
   })
 
   it('renders approved customer copy, DEEPSEEK chip, and hides debug buttons on /home', async () => {
@@ -121,7 +167,8 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     wrapper.unmount()
   })
 
-  it('switches cleanly between light and dark themes and syncs site color preference', async () => {
+  it.each(['/home', '/login'])('keeps home and login tabs only in the card on %s', async (path) => {
+    routeState.path = path
     const wrapper = mount(HaloFluxPortalView, {
       global: {
         stubs: {
@@ -132,21 +179,62 @@ describe('HaloFluxPortalView (/home & /login)', () => {
         },
       },
     })
-    await flushPromises()
+    try {
+      await flushPromises()
+      const tabs = wrapper.findAll('.hf-cabin .v1-tab')
+      expect(tabs).toHaveLength(2)
+      expect(tabs[0].text()).toContain('/HOME')
+      expect(tabs[1].text()).toContain('/LOGIN')
+      expect(wrapper.get('.hf-header').text()).not.toMatch(/\/(HOME|LOGIN)/)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
-    const themeBtns = wrapper.findAll('.hf-theme-seg button')
-    expect(themeBtns).toHaveLength(2)
+  it('syncs sidebar toggles and saves both portal theme choices', async () => {
+    const siteMode = useSiteColorMode()
+    const previousMode = siteMode.override.value
+    const wrapper = mount(HaloFluxPortalView, {
+      global: {
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          LoginAgreementPrompt: true,
+          TotpLoginModal: true,
+          TurnstileWidget: true,
+        },
+      },
+    })
+    try {
+      siteMode.setPreference('light')
+      await flushPromises()
+      const buttons = wrapper.findAll('.hf-header .hf-theme-seg button')
+      expect(buttons).toHaveLength(2)
+      const [light, dark] = buttons
+      expect.soft(light.text()).toContain('nav.lightMode')
+      expect.soft(dark.text()).toContain('nav.darkMode')
 
-    await themeBtns[0].trigger('click')
-    await flushPromises()
-    expect(wrapper.get('.hf-portal-root').attributes('data-hf-theme')).toBe('light')
-    expect(document.documentElement.classList.contains('dark')).toBe(false)
+      const expectTheme = (mode: 'light' | 'dark') => {
+        expect(wrapper.get('.hf-portal-root').attributes('data-hf-theme')).toBe(mode)
+        expect(document.documentElement.classList.contains('dark')).toBe(mode === 'dark')
+        expect(siteMode.preference.value).toBe(mode)
+        expect(localStorage.getItem('theme')).toBe(mode)
+        expect.soft(light.attributes('aria-pressed')).toBe(String(mode === 'light'))
+        expect.soft(dark.attributes('aria-pressed')).toBe(String(mode === 'dark'))
+      }
 
-    await themeBtns[1].trigger('click')
-    await flushPromises()
-    expect(wrapper.get('.hf-portal-root').attributes('data-hf-theme')).toBe('dark')
-    expect(document.documentElement.classList.contains('dark')).toBe(true)
-
-    wrapper.unmount()
+      expectTheme('light')
+      useSiteColorMode().toggle()
+      await flushPromises()
+      expectTheme('dark')
+      await light.trigger('click')
+      await flushPromises()
+      expectTheme('light')
+      await dark.trigger('click')
+      await flushPromises()
+      expectTheme('dark')
+    } finally {
+      wrapper.unmount()
+      siteMode.setPreference(previousMode)
+    }
   })
 })

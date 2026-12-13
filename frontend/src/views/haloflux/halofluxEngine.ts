@@ -67,7 +67,6 @@ export interface HaloFluxDomRefs {
   stageCanvas: HTMLCanvasElement
   focusVeil: HTMLElement
   cabinDock: HTMLElement
-  paneStack: HTMLElement
   hackerCanvas: HTMLCanvasElement
   paneHome: HTMLElement
   paneLogin: HTMLElement
@@ -1865,10 +1864,13 @@ export function createHaloFluxController(
   }
 
   let v1CabinRightPx = 0
+  let stageScale = 1
+  let calloutWidth = 0
+  let calloutHeight = 0
   function positionV1Cabin(): void {
-    if (W > 920) {
-      const dockW = dom.cabinDock.offsetWidth || 488
-      const dyW = Math.min(R * 0.82, 185)
+    if (W > 1020) {
+      const dockW = dom.cabinDock.getBoundingClientRect().width
+      const dyW = Math.min(R * 0.82, 185 * dockW / 564)
       const dxW = Math.sqrt(Math.max(0, R * R - dyW * dyW))
       const restingRimX = cx + dxW
       const sphereCenterX = restingRimX * 0.5
@@ -1877,9 +1879,9 @@ export function createHaloFluxController(
         dockW * 0.5 + 18,
         Math.max(dockW * 0.5 + 18, restingRimX - dockW * 0.5 - 22)
       )
-      const px = Math.round(safeX) + 'px'
-      dom.cabinDock.style.left = px
-      dom.focusVeil.style.left = px
+      const left = `${100 * Math.round(safeX) / W}%`
+      dom.cabinDock.style.left = left
+      dom.focusVeil.style.left = left
       v1CabinRightPx = safeX + dockW * 0.5
     } else {
       dom.cabinDock.style.left = '50%'
@@ -1890,11 +1892,11 @@ export function createHaloFluxController(
 
   function drawCallout(): void {
     const a = -thS * 0.32
-    const wx = cx + Math.cos(a) * (RO + 30)
-    const wy = cy + Math.sin(a) * (RO + 30)
+    const wx = cx + Math.cos(a) * (RO + 30 * stageScale)
+    const wy = cy + Math.sin(a) * (RO + 30 * stageScale)
     const anchor = toScreen(wx, wy)
-    const box = toScreen(wx + 115, wy - 38)
-    const minLeft = W > 920 ? v1CabinRightPx + 20 : 12
+    const box = toScreen(wx + 115 * stageScale, wy - 38 * stageScale)
+    const minLeft = W > 1020 ? v1CabinRightPx + 20 : 12
     const anchorVis =
       anchor.x >= minLeft - 40 && anchor.x <= W + 60 && anchor.y >= -40 && anchor.y <= H + 40
     if (!anchorVis) {
@@ -1902,15 +1904,15 @@ export function createHaloFluxController(
       return
     }
     dom.chkEl.style.opacity = '1'
-    const bx = clamp(box.x, minLeft, Math.max(minLeft, W - 265))
-    const by = clamp(box.y, 16, H - 86)
+    const bx = clamp(box.x, minLeft, Math.max(minLeft, W - calloutWidth - 16))
+    const by = clamp(box.y, 16, H - calloutHeight - 16)
     dom.chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`
     S.setTransform(DPR, 0, 0, DPR, 0, 0)
     S.strokeStyle = isLightStage() ? 'rgba(15,23,38,.48)' : 'rgba(230,233,238,.58)'
     S.lineWidth = isLightStage() ? 0.95 : 0.85
     S.beginPath()
     S.moveTo(anchor.x, anchor.y)
-    S.lineTo(bx, by + 13)
+    S.lineTo(bx, by + 13 * stageScale)
     S.stroke()
     S.fillStyle = isLightStage() ? LIGHT_SPEC.tealHex : '#fff'
     const dotHalf = isLightStage() ? 2 : 1.5
@@ -3079,7 +3081,6 @@ export function createHaloFluxController(
   }
 
   function runHackerTransition(nextRoute: 'home' | 'login', pulseOnly: boolean): void {
-    const stack = dom.paneStack
     const fxC = dom.hackerCanvas
     const paneHome = dom.paneHome
     const paneLogin = dom.paneLogin
@@ -3110,9 +3111,9 @@ export function createHaloFluxController(
       el.dataset.origTxt = el.textContent || ''
     })
 
-    const stackRect = stack.getBoundingClientRect()
-    const cw = Math.max(300, stackRect.width + 20)
-    const ch = Math.max(260, stackRect.height + 12)
+    const canvasRect = fxC.getBoundingClientRect()
+    const cw = Math.max(1, canvasRect.width)
+    const ch = Math.max(1, canvasRect.height)
     fxC.width = Math.round(cw * DPR)
     fxC.height = Math.round(ch * DPR)
     const ctx = fxC.getContext('2d')
@@ -3127,8 +3128,8 @@ export function createHaloFluxController(
         const r = el.getBoundingClientRect()
         return {
           el,
-          x: Math.max(4, r.left - stackRect.left + 10),
-          y: Math.max(2, r.top - stackRect.top + 6),
+          x: Math.max(4, r.left - canvasRect.left),
+          y: Math.max(2, r.top - canvasRect.top),
           w: Math.max(60, r.width),
           h: Math.max(22, r.height),
           delay: (idx % 3) * 0.014,
@@ -3363,15 +3364,17 @@ export function createHaloFluxController(
   let lastFrame = performance.now()
 
   function resizeStage(): void {
-    const r = stage.getBoundingClientRect()
+    const r = dom.stageWrap.getBoundingClientRect()
     W = r.width
     H = r.height
     stage.width = Math.round(W * DPR)
     stage.height = Math.round(H * DPR)
-    cx = W * (W > 920 ? 0.082 : 0.07)
+    stageScale = Number(getComputedStyle(dom.cabinDock).zoom) || 1
+    const designWidth = W > 1020 ? Math.min(W, 2560 * stageScale) : W
+    cx = designWidth * (W > 1020 ? 0.082 : 0.07)
     cy = H * 0.5
-    R = Math.max(H * 0.78, W * 0.305)
-    RO = R + Math.max(92, Math.min(242, H * 0.3, W * 0.132)) * C.ringWidth
+    R = Math.max(H * 0.78, designWidth * 0.305)
+    RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.3, W * 0.132)) * C.ringWidth
     RMAX = Math.hypot(W - cx, H / 2) + 60
     thV = Math.asin(Math.min(1, (H / 2 + 60) / R))
     thS = Math.asin(Math.min(1, (H / 2 + 40) / RO))
@@ -3423,7 +3426,7 @@ export function createHaloFluxController(
 
   function resizeAll(): void {
     if (destroyed) return
-    const r = stage.getBoundingClientRect()
+    const r = dom.stageWrap.getBoundingClientRect()
     if (r.width < 20 || r.height < 20) return
     DPR = Math.min(window.devicePixelRatio || 1, 1.5)
     resizeStage()
@@ -3444,11 +3447,16 @@ export function createHaloFluxController(
 
   let resizeObs: ResizeObserver | null = null
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObs = new ResizeObserver(() => {
+    resizeObs = new ResizeObserver((entries) => {
+      const callout = dom.chkEl.getBoundingClientRect()
+      calloutWidth = callout.width
+      calloutHeight = callout.height
+      if (!entries.some(entry => entry.target === dom.stageWrap)) return
       if (rzTimer !== null) window.clearTimeout(rzTimer)
       rzTimer = window.setTimeout(resizeAll, 100)
     })
     resizeObs.observe(dom.stageWrap)
+    resizeObs.observe(dom.chkEl)
   }
 
   // Initial state & boot

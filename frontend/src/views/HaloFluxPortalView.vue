@@ -55,8 +55,8 @@
         </div>
 
         <div class="hdr-cmds">
-          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="hbtn">
-            模型广场
+          <router-link v-if="showModelOverviewEntry" to="/model-overview" class="hbtn hf-overview-entry">
+            模型总览
           </router-link>
           <a
             v-if="docUrl"
@@ -67,45 +67,28 @@
           >
             使用文档
           </a>
-          <button
-            type="button"
-            class="hbtn"
-            :class="{ on: activePane === 'home' }"
-            @click="goHome"
-          >
-            /HOME
-          </button>
-          <button
-            v-if="!isAuthenticated"
-            type="button"
-            class="hbtn"
-            :class="{ on: activePane === 'login' }"
-            @click="goLogin"
-          >
-            /LOGIN
-          </button>
-          <router-link v-else :to="dashboardPath" class="hbtn teal-act">
+          <router-link v-if="isAuthenticated" :to="dashboardPath" class="hbtn teal-act">
             控制台 →
           </router-link>
           <div class="hf-theme-seg" role="group" aria-label="主题模式">
             <button
               type="button"
-              :class="{ on: portalTheme === 'light' }"
-              title="切换为护眼亮色模式"
-              @click="switchPortalTheme('light')"
+              :class="{ on: !isDark }"
+              :aria-pressed="!isDark"
+              @click="setPreference('light')"
             >
-              ☀ 亮色
+              <span aria-hidden="true">☀</span> {{ t('nav.lightMode') }}
             </button>
             <button
               type="button"
-              :class="{ on: portalTheme === 'dark' }"
-              title="切换为暗色模式"
-              @click="switchPortalTheme('dark')"
+              :class="{ on: isDark }"
+              :aria-pressed="isDark"
+              @click="setPreference('dark')"
             >
-              ☾ 暗色
+              <span aria-hidden="true">☾</span> {{ t('nav.darkMode') }}
             </button>
           </div>
-          <button type="button" class="hbtn" @click.stop="colorPopOpen = !colorPopOpen">
+          <button v-if="!isPhone" type="button" class="hbtn hf-color-trigger" @click.stop="colorPopOpen = !colorPopOpen">
             ◎ 光环配色
           </button>
         </div>
@@ -117,7 +100,7 @@
         <div ref="focusVeilRef" class="hf-focus-veil" aria-hidden="true"></div>
 
         <!-- 5-Model Halo Color Customizer Popover -->
-        <div class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
+        <div v-show="!isPhone && colorPopOpen" class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
           <div class="cp-head">
             <label style="cursor: pointer; display: flex; align-items: center; gap: 6px">
               <input v-model="modelColorEnabled" type="checkbox" @change="onToggleModelColor" />
@@ -192,7 +175,7 @@
             </button>
           </div>
 
-          <div ref="paneStackRef" class="v1-pane-stack">
+          <div class="v1-pane-stack">
             <canvas ref="hackerCanvasRef" class="v1-hacker-canvas"></canvas>
 
             <!-- ======================== /HOME PANE ======================== -->
@@ -593,6 +576,7 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useMediaQuery } from '@vueuse/core'
 import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
@@ -635,12 +619,9 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const appStore = useAppStore()
-const { isDark, setPreference: setSiteColorPreference } = useSiteColorMode()
+const { isDark, setPreference } = useSiteColorMode()
 const portalTheme = computed<HaloThemeMode>(() => (isDark.value ? 'dark' : 'light'))
-
-function switchPortalTheme(mode: HaloThemeMode): void {
-  setSiteColorPreference(mode)
-}
+const isPhone = useMediaQuery('(max-width: 740px), (pointer: coarse) and (max-height: 540px)')
 
 // ==================== DOM Refs for HaloFlux Canvas & Telemetry ====================
 const rootRef = ref<HTMLElement | null>(null)
@@ -648,7 +629,6 @@ const stageWrapRef = ref<HTMLElement | null>(null)
 const stageCanvasRef = ref<HTMLCanvasElement | null>(null)
 const focusVeilRef = ref<HTMLElement | null>(null)
 const cabinDockRef = ref<HTMLElement | null>(null)
-const paneStackRef = ref<HTMLElement | null>(null)
 const hackerCanvasRef = ref<HTMLCanvasElement | null>(null)
 const paneHomeRef = ref<HTMLElement | null>(null)
 const paneLoginRef = ref<HTMLElement | null>(null)
@@ -740,10 +720,10 @@ const homeContent = computed(
 const hasHomeContent = computed(() => Boolean(homeContent.value.trim()))
 const isHomeContentUrl = computed(() => /^https?:\/\//i.test(homeContent.value.trim()))
 
-const showModelPlazaEntry = computed(() => {
-  const s = appStore.cachedPublicSettings as Record<string, unknown> | null | undefined
-  if (!s || s.model_plaza_enabled !== true) return false
-  if (s.backend_mode_enabled === true && (!authStore.isAuthenticated || !authStore.isAdmin)) {
+const showModelOverviewEntry = computed(() => {
+  const settings = appStore.cachedPublicSettings
+  if (!settings?.model_plaza_enabled || !settings.model_overview_allow_anonymous) return false
+  if (settings.backend_mode_enabled && (!authStore.isAuthenticated || !authStore.isAdmin)) {
     return false
   }
   return true
@@ -751,6 +731,9 @@ const showModelPlazaEntry = computed(() => {
 
 // ==================== Color Popover Controls ====================
 const colorPopOpen = ref(false)
+watch(isPhone, (phone) => {
+  if (phone) colorPopOpen.value = false
+})
 const modelColorEnabled = ref(true)
 
 function hoverFamily(fam: HaloModelFamily): void {
@@ -1260,7 +1243,6 @@ onMounted(async () => {
     stageCanvasRef.value &&
     focusVeilRef.value &&
     cabinDockRef.value &&
-    paneStackRef.value &&
     hackerCanvasRef.value &&
     paneHomeRef.value &&
     paneLoginRef.value &&
@@ -1292,7 +1274,6 @@ onMounted(async () => {
         stageCanvas: stageCanvasRef.value,
         focusVeil: focusVeilRef.value,
         cabinDock: cabinDockRef.value,
-        paneStack: paneStackRef.value,
         hackerCanvas: hackerCanvasRef.value,
         paneHome: paneHomeRef.value,
         paneLogin: paneLoginRef.value,

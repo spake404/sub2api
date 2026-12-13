@@ -123,6 +123,9 @@ tests
 CLAUDE.md
 .claude
 scripts
+!/frontend/scripts/
+/frontend/scripts/*
+!/frontend/scripts/verify-haloflux-layout.mjs
 !backend/scripts/
 !backend/scripts/resolve-version.sh
 .code-review-state
