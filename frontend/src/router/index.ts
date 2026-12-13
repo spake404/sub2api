@@ -1118,7 +1118,10 @@ router.beforeEach(async (to, _from, next) => {
         )
         return
       }
-      if (plazaSettings?.model_plaza_require_auth === true && !authStore.isAuthenticated) {
+      const requiresCatalogLogin = to.name === 'ModelOverview'
+        ? plazaSettings?.model_overview_allow_anonymous !== true
+        : plazaSettings?.model_plaza_require_auth === true
+      if (requiresCatalogLogin && !authStore.isAuthenticated) {
         next({ path: '/login', query: { redirect: to.fullPath } })
         return
       }

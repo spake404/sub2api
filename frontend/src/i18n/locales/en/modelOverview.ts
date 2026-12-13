@@ -1,5 +1,6 @@
 export default {
   title: 'Model Overview',
+  summaryOnly: 'Browse groups, descriptions, and billing multipliers. Sign in to see model prices or create an API key.',
   subtitle: 'Browse available groups, descriptions, and billing multipliers. Select “Use now” to prefill a new API key, or visit Model Plaza for model unit prices.',
   defaultRateDescription: 'Multiplier guide: Your balance is denominated in USD. Usage cost equals the official USD list price multiplied by the group multiplier. The CNY top-up conversion and reference exchange rate can bring the actual cost well below the official price.',
   settings: 'Settings',

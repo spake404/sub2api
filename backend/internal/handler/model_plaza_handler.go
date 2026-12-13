@@ -116,6 +116,14 @@ type modelPlazaResponse struct {
 // Get 返回模型广场数据。
 // GET /api/v1/model-plaza
 func (h *ModelPlazaHandler) Get(c *gin.Context) {
+	h.getCatalog(c, false)
+}
+
+func (h *ModelPlazaHandler) GetOverview(c *gin.Context) {
+	h.getCatalog(c, true)
+}
+
+func (h *ModelPlazaHandler) getCatalog(c *gin.Context, overview bool) {
 	if h.settingService == nil {
 		response.NotFound(c, "Model plaza is not enabled")
 		return
@@ -127,7 +135,11 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	}
 
 	subject, authed := middleware.GetAuthSubjectFromContext(c)
-	if rt.RequireAuth && !authed {
+	requireAuth := rt.RequireAuth
+	if overview {
+		requireAuth = !rt.OverviewAllowAnonymous
+	}
+	if requireAuth && !authed {
 		response.Unauthorized(c, "Authentication required")
 		return
 	}
@@ -157,10 +169,12 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		agentRates, err = h.apiKeyService.GetAgentSellingMultipliers(c.Request.Context(), subject.UserID)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
+		if !overview {
+			agentRates, err = h.apiKeyService.GetAgentSellingMultipliers(c.Request.Context(), subject.UserID)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
 		}
 		deniedModels, err = h.apiKeyService.GetUserGroupDeniedModels(c.Request.Context(), subject.UserID)
 		if err != nil {
@@ -174,6 +188,16 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 
 	// 追加语言缓存维度，保留 CORS 的 Vary: Origin 和用户模型限制。
 	c.Writer.Header().Add("Vary", "Accept-Language")
+	if overview {
+		role, _ := middleware.GetUserRoleFromContext(c)
+		result := buildModelOverview(rt, visible, userRates, deniedModels, c.GetHeader("Accept-Language"), authed && role == service.RoleAdmin)
+		result.CanViewPrices = authed || !rt.RequireAuth
+		response.Success(c, result)
+		return
+	}
+	if !authed && !rt.OverviewAllowAnonymous {
+		rt.ModelOverview = nil
+	}
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"), deniedModels)
 	for i := range out {
 		if factor, ok := agentRates[out[i].ID]; ok {
@@ -208,13 +232,78 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	})
 }
 
-func visibleModelOverview(groups []modelPlazaGroup, cfg *service.ModelOverviewConfig) *service.ModelOverviewConfig {
-	if cfg == nil {
-		return nil
+type modelOverviewGroup struct {
+	ID                 int64    `json:"id"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description"`
+	Platform           string   `json:"platform"`
+	SubscriptionType   string   `json:"subscription_type"`
+	RateMultiplier     float64  `json:"rate_multiplier"`
+	UserRateMultiplier *float64 `json:"user_rate_multiplier,omitempty"`
+	ModelCount         int      `json:"model_count"`
+}
+
+type modelOverviewResponse struct {
+	Groups                     []modelOverviewGroup         `json:"groups"`
+	ModelOverview              *service.ModelOverviewConfig `json:"model_overview,omitempty"`
+	USDToCNYRate               float64                      `json:"usd_to_cny_rate"`
+	CanViewPrices              bool                         `json:"can_view_prices"`
+	OfficialCurrency           string                       `json:"official_currency"`
+	OfficialPlatformCurrencies map[string]string            `json:"official_platform_currencies"`
+}
+
+func buildModelOverview(rt service.ModelPlazaRuntime, groups []service.PlazaGroup, userRates map[int64]float64, denied map[int64][]string, language string, admin bool) modelOverviewResponse {
+	result := modelOverviewResponse{
+		Groups:                     make([]modelOverviewGroup, 0, len(groups)),
+		USDToCNYRate:               rt.USDToCNYRate,
+		OfficialCurrency:           rt.Currency.OfficialCurrency,
+		OfficialPlatformCurrencies: make(map[string]string),
+	}
+	hidden := make(map[int64]bool)
+	if rt.ModelOverview != nil && !admin {
+		for _, card := range rt.ModelOverview.Cards {
+			hidden[card.GroupID] = card.Hidden
+		}
 	}
 	visible := make(map[int64]struct{}, len(groups))
 	for _, group := range groups {
+		if hidden[group.ID] {
+			continue
+		}
 		visible[group.ID] = struct{}{}
+		name, description := group.I18n.Localize(language, group.Name, group.Description)
+		item := modelOverviewGroup{
+			ID: group.ID, Name: name, Description: description, Platform: group.Platform,
+			SubscriptionType: group.SubscriptionType, RateMultiplier: group.RateMultiplier,
+		}
+		if rate, ok := userRates[group.ID]; ok {
+			item.UserRateMultiplier = &rate
+		}
+		for _, model := range group.Models {
+			if !service.UserGroupDeniesModel(denied[group.ID], model.Name) {
+				item.ModelCount++
+			}
+		}
+		if currency, ok := rt.Currency.OfficialPlatformCurrencies[group.Platform]; ok {
+			result.OfficialPlatformCurrencies[group.Platform] = currency
+		}
+		result.Groups = append(result.Groups, item)
+	}
+	result.ModelOverview = filterOverviewConfig(visible, rt.ModelOverview)
+	return result
+}
+
+func visibleModelOverview(groups []modelPlazaGroup, cfg *service.ModelOverviewConfig) *service.ModelOverviewConfig {
+	visible := make(map[int64]struct{}, len(groups))
+	for _, group := range groups {
+		visible[group.ID] = struct{}{}
+	}
+	return filterOverviewConfig(visible, cfg)
+}
+
+func filterOverviewConfig(visible map[int64]struct{}, cfg *service.ModelOverviewConfig) *service.ModelOverviewConfig {
+	if cfg == nil {
+		return nil
 	}
 	result := service.ModelOverviewConfig{RateDescription: cfg.RateDescription}
 	for _, card := range cfg.Cards {

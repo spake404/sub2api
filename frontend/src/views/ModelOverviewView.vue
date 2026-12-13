@@ -5,7 +5,7 @@
       <header class="flex flex-col gap-5 border-b border-[var(--ed-border-strong)] pb-6 sm:flex-row sm:justify-between">
         <div class="max-w-3xl">
           <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelOverview.title') }}</h1>
-          <p class="mt-3 text-sm leading-6 text-[var(--ed-text-secondary)]">{{ t('modelOverview.subtitle') }}</p>
+          <p class="mt-3 text-sm leading-6 text-[var(--ed-text-secondary)]">{{ t(data?.can_view_prices ? 'modelOverview.subtitle' : 'modelOverview.summaryOnly') }}</p>
           <p class="mt-2 whitespace-pre-line break-words text-sm leading-6 text-[var(--ed-text-secondary)]">
             {{ data?.model_overview?.rate_description || t('modelOverview.defaultRateDescription') }}
           </p>
@@ -14,7 +14,7 @@
           <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary text-sm" :disabled="!data" @click="showSettings = true">
             {{ t('modelOverview.settings') }}
           </button>
-          <RouterLink :to="{ path: '/model-plaza', query: embeddedQuery }" class="btn btn-primary text-sm">
+          <RouterLink v-if="data?.can_view_prices" :to="{ path: '/model-plaza', query: embeddedQuery }" class="btn btn-primary text-sm">
             {{ t('modelOverview.openPlaza') }} →
           </RouterLink>
         </div>
@@ -77,7 +77,7 @@
                   <p class="mt-2 whitespace-pre-line break-words text-sm leading-6 text-[var(--ed-text-secondary)]">{{ card.description }}</p>
                 </div>
                 <p class="editorial-tabular mt-3 break-words text-xs text-[var(--ed-text-secondary)]">
-                  {{ t('modelOverview.modelCount', { count: card.group.models.length }) }} · {{ card.tag }}
+                  {{ t('modelOverview.modelCount', { count: card.group.model_count }) }} · {{ card.tag }}
                 </p>
               </div>
               <div v-if="card.mascot" class="relative flex h-28 w-24 shrink-0 items-end justify-center select-none">
@@ -97,7 +97,7 @@
             </div>
 
             <div class="mt-auto flex flex-wrap gap-2 pt-5">
-              <RouterLink :to="{ path: '/model-plaza', query: { ...embeddedQuery, group_id: String(card.group.id) } }" class="btn btn-secondary flex-1 whitespace-nowrap text-sm">
+              <RouterLink v-if="data.can_view_prices" :to="{ path: '/model-plaza', query: { ...embeddedQuery, group_id: String(card.group.id) } }" class="btn btn-secondary flex-1 whitespace-nowrap text-sm">
                 {{ t('modelOverview.viewPrices') }}
               </RouterLink>
               <button type="button" class="btn btn-primary flex-1 whitespace-nowrap text-sm" @click="useGroup(card.group)">
@@ -130,7 +130,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelOverviewCreateKeyModal from '@/components/modelOverview/ModelOverviewCreateKeyModal.vue'
 import ModelOverviewSettingsModal from '@/components/modelOverview/ModelOverviewSettingsModal.vue'
-import { getModelPlaza, type ModelOverviewConfig, type ModelPlazaGroup, type ModelPlazaResponse } from '@/api/modelPlaza'
+import { getModelOverview, type ModelOverviewConfig, type ModelOverviewGroup, type ModelOverviewResponse } from '@/api/modelPlaza'
 import { paymentAPI } from '@/api/payment'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -187,42 +187,42 @@ const authStore = useAuthStore()
 const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
 const embeddedQuery = computed(() => isEmbedded.value ? { embedded: '1' } : {})
 
-const data = ref<ModelPlazaResponse | null>(null)
+const data = ref<ModelOverviewResponse | null>(null)
 const baseRecharge = ref<{ currency: string; creditsPerPaymentUnit: number }>({ currency: 'CNY', creditsPerPaymentUnit: 1 })
 const loading = ref(true)
 const showSettings = ref(false)
-const targetGroup = ref<ModelPlazaGroup | null>(null)
+const targetGroup = ref<ModelOverviewGroup | null>(null)
 const selectedPlatform = ref('')
 const search = ref('')
 const sort = ref<'default' | 'asc' | 'desc'>('default')
 const percentFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
 
-function priceShare(group: ModelPlazaGroup, rate: number, plaza: ModelPlazaResponse): string | undefined {
-  const { usd_to_cny_rate: fx, currency } = plaza
+function priceShare(group: ModelOverviewGroup, rate: number, overview: ModelOverviewResponse): string | undefined {
+  const { usd_to_cny_rate: fx } = overview
   if (group.subscription_type === 'subscription' || !(rate > 0 && fx && fx > 0)) return
 
   const { currency: payCurrency, creditsPerPaymentUnit } = baseRecharge.value
   if (!(creditsPerPaymentUnit > 0)) return
   const cnyPerPaymentUnit = payCurrency === 'USD' ? fx : 1
-  const officialCurrency = currency?.official_platform_currencies?.[group.platform] ?? currency?.official_currency ?? 'USD'
+  const officialCurrency = overview.official_platform_currencies[group.platform] ?? overview.official_currency
   const cnyCostPerOfficialUnit = (rate / creditsPerPaymentUnit) * cnyPerPaymentUnit
   const share = officialCurrency === 'CNY' ? cnyCostPerOfficialUnit : cnyCostPerOfficialUnit / fx
   return percentFormat.format(share)
 }
 
 const visibleCards = computed(() => {
-  const plaza = data.value
-  if (!plaza) return []
-  const configs = new Map(plaza.model_overview?.cards?.map((card) => [card.group_id, card]))
-  return plaza.groups.filter((group) => authStore.isAdmin || !configs.get(group.id)?.hidden).map((group) => {
+  const overview = data.value
+  if (!overview) return []
+  const configs = new Map(overview.model_overview?.cards?.map((card) => [card.group_id, card]))
+  return overview.groups.filter((group) => authStore.isAdmin || !configs.get(group.id)?.hidden).map((group) => {
     const config = configs.get(group.id)
     const rate = group.user_rate_multiplier ?? group.rate_multiplier
     return {
       group, config, rate,
       title: config?.title || group.name,
-      description: config?.description || group.description || t('modelOverview.defaultDescription', { count: group.models.length }),
+      description: config?.description || group.description || t('modelOverview.defaultDescription', { count: group.model_count }),
       tag: config?.tag || t(group.subscription_type === 'subscription' ? 'modelOverview.subscription' : 'modelOverview.payAsYouGo'),
-      priceShare: priceShare(group, rate, plaza),
+      priceShare: priceShare(group, rate, overview),
       mascot: resolveMascot(group.platform)
     }
   })
@@ -255,7 +255,7 @@ const filteredCards = computed(() => {
   })
 })
 
-function useGroup(group: ModelPlazaGroup) {
+function useGroup(group: ModelOverviewGroup) {
   if (!authStore.isAuthenticated) {
     void router.push({ path: '/login', query: { redirect: route.fullPath } })
     return
@@ -271,8 +271,8 @@ function applySettings(config: ModelOverviewConfig) {
 onMounted(async () => {
   void appStore.fetchPublicSettings()
   try {
-    const [plaza, checkoutRes] = await Promise.all([
-      getModelPlaza(),
+    const [overview, checkoutRes] = await Promise.all([
+      getModelOverview(),
       authStore.isAuthenticated ? paymentAPI.getCheckoutInfo().catch(() => null) : Promise.resolve(null)
     ])
     const checkout = checkoutRes?.data
@@ -285,7 +285,7 @@ onMounted(async () => {
         creditsPerPaymentUnit: Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1
       }
     }
-    data.value = plaza
+    data.value = overview
   } catch {
     data.value = null
   } finally {

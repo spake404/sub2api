@@ -1,6 +1,7 @@
 <template>
   <div class="space-y-5">
     <RouterLink
+      v-if="showOverview"
       :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
       class="btn btn-secondary inline-flex text-sm"
     >
@@ -91,13 +92,14 @@ import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  showOverview?: boolean
   response: ModelPlazaResponse | null
   loading: boolean
   error?: boolean
   /** 后台内嵌形态(AppLayout 内):隐藏页头。 */
   embedded?: boolean
-}>()
+}>(), { showOverview: true })
 
 const { t } = useI18n()
 const route = useRoute()

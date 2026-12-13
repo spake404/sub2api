@@ -122,9 +122,10 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		SubscriptionEnabled:      settings.SubscriptionEnabled,
 		APIKeyMultiGroupEnabled:  settings.APIKeyMultiGroupEnabled,
 
-		ModelPlazaEnabled:       settings.ModelPlazaEnabled,
-		ModelPlazaRequireAuth:   settings.ModelPlazaRequireAuth,
-		PluginManagementEnabled: settings.PluginManagementEnabled,
+		ModelPlazaEnabled:           settings.ModelPlazaEnabled,
+		ModelPlazaRequireAuth:       settings.ModelPlazaRequireAuth,
+		ModelOverviewAllowAnonymous: settings.ModelOverviewAllowAnonymous,
+		PluginManagementEnabled:     settings.PluginManagementEnabled,
 
 		SupportTicketEnabled: settings.SupportTicketEnabled,
 		LotteryEnabled:       settings.LotteryEnabled,

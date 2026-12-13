@@ -20,11 +20,12 @@ func RegisterModelPlazaRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
-	plaza := v1.Group("/model-plaza")
+	plaza := v1.Group("")
 	plaza.Use(panelRateLimiter.PublicIP())
 	plaza.Use(gin.HandlerFunc(optionalJWT))
 	plaza.Use(middleware.BackendModeUserGuard(settingService))
 	{
-		plaza.GET("", h.ModelPlaza.Get)
+		plaza.GET("/model-plaza", h.ModelPlaza.Get)
+		plaza.GET("/model-overview", h.ModelPlaza.GetOverview)
 	}
 }

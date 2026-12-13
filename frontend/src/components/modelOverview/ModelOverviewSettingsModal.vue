@@ -61,11 +61,11 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { ModelOverviewConfig, ModelPlazaGroup } from '@/api/modelPlaza'
+import type { ModelOverviewConfig, ModelOverviewGroup } from '@/api/modelPlaza'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useAppStore } from '@/stores/app'
 
-const props = defineProps<{ groups: ModelPlazaGroup[]; config?: ModelOverviewConfig }>()
+const props = defineProps<{ groups: ModelOverviewGroup[]; config?: ModelOverviewConfig }>()
 const emit = defineEmits<{ close: []; saved: [config: ModelOverviewConfig] }>()
 const { t } = useI18n()
 const appStore = useAppStore()

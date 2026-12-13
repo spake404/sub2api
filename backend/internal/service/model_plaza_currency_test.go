@@ -29,6 +29,22 @@ func TestModelPlazaCurrencyRuntime(t *testing.T) {
 	require.False(t, svc.GetModelPlazaRuntime(context.Background()).Enabled)
 }
 
+func TestModelOverviewGuestAccess(t *testing.T) {
+	repo := &showcaseRuntimeSettingRepo{values: map[string]string{SettingKeyModelPlazaEnabled: "true"}}
+	svc := &SettingService{settingRepo: repo}
+	allowed := func() bool { return svc.GetModelPlazaRuntime(context.Background()).OverviewAllowAnonymous }
+	require.True(t, allowed())
+	repo.values[SettingKeyModelPlazaRequireAuth] = "true"
+	require.False(t, allowed())
+	repo.values[SettingKeyModelOverviewAllowAnonymous] = "true"
+	require.True(t, allowed())
+	repo.values[SettingKeyModelPlazaRequireAuth] = "false"
+	repo.values[SettingKeyModelOverviewAllowAnonymous] = "false"
+	require.False(t, allowed())
+	repo.readErr = errors.New("unavailable")
+	require.False(t, allowed())
+}
+
 func TestModelPlazaCurrencyValidation(t *testing.T) {
 	for _, v := range []ModelPlazaCurrencySettings{
 		{WalletCurrency: "EUR"}, {WalletCurrency: "USD", WalletUnitValue: 0}, {CustomerCurrency: "invalid"}, {WalletUnitValue: -1},

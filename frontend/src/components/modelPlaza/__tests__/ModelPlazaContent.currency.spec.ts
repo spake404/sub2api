@@ -37,6 +37,14 @@ async function render(data: ModelPlazaResponse | null = response, locale = 'zh',
 }
 
 describe('ModelPlazaContent currency selection', () => {
+  it('hides the overview link when guests cannot open it', async () => {
+    const { wrapper } = await render()
+    expect(wrapper.find('a[href="/model-overview"]').exists()).toBe(true)
+    await wrapper.setProps({ showOverview: false })
+    expect(wrapper.find('a[href="/model-overview"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each(['zh', 'en'])('applies site settings to all groups and exposes the basis in %s', async locale => {
     const { wrapper } = await render(response, locale)
     expect(wrapper.text()).toContain('1 USD = 7.00 CNY')

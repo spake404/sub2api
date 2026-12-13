@@ -677,6 +677,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")
 	}
+	if before.ModelOverviewAllowAnonymous != after.ModelOverviewAllowAnonymous {
+		changed = append(changed, "model_overview_allow_anonymous")
+	}
 	if !reflect.DeepEqual(before.RechargeEstimatorModels, after.RechargeEstimatorModels) {
 		changed = append(changed, "recharge_estimator_models")
 	}

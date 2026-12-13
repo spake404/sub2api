@@ -558,6 +558,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// Model plaza feature switches + description
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
+	updates[SettingKeyModelOverviewAllowAnonymous] = strconv.FormatBool(settings.ModelOverviewAllowAnonymous)
 	updates[SettingKeyModelPlazaDescription] = settings.ModelPlazaDescription
 	if settings.ModelPlazaUSDToCNYRate == 0 {
 		settings.ModelPlazaUSDToCNYRate = defaultModelPlazaUSDToCNYRate

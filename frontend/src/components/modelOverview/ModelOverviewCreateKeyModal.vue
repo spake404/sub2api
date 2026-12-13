@@ -92,7 +92,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { keysAPI, userGroupsAPI } from '@/api'
-import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import type { ModelOverviewGroup } from '@/api/modelPlaza'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -104,7 +104,7 @@ import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, typ
 import { platformBadgeLightClass } from '@/utils/platformColors'
 
 type GroupOptionProps = InstanceType<typeof GroupOptionItem>['$props']
-const props = defineProps<{ group: ModelPlazaGroup }>()
+const props = defineProps<{ group: ModelOverviewGroup }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const { copied, copyToClipboard } = useClipboard()

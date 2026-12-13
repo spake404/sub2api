@@ -814,6 +814,7 @@ export interface SystemSettings {
   // Model Plaza feature switches + description
   model_plaza_enabled: boolean;
   model_plaza_require_auth: boolean;
+  model_overview_allow_anonymous: boolean;
   model_plaza_description: string;
   model_plaza_usd_to_cny_rate?: number;
   model_plaza_currency?: PlazaCurrencySettings;
@@ -1190,6 +1191,7 @@ export interface UpdateSettingsRequest {
   // Model Plaza feature switches + description
   model_plaza_enabled?: boolean;
   model_plaza_require_auth?: boolean;
+  model_overview_allow_anonymous?: boolean;
   model_plaza_description?: string;
   model_plaza_usd_to_cny_rate?: number;
   model_plaza_currency?: PlazaCurrencySettings;

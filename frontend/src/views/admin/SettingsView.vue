@@ -7935,6 +7935,18 @@
             <div v-if="form.model_plaza_enabled" class="flex items-center justify-between">
               <div>
                 <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.modelPlaza.allowAnonymousOverview') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.modelPlaza.allowAnonymousOverviewHint') }}
+                </p>
+              </div>
+              <Toggle v-model="form.model_overview_allow_anonymous" />
+            </div>
+
+            <div v-if="form.model_plaza_enabled" class="flex items-center justify-between">
+              <div>
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                   {{ t('admin.settings.features.modelPlaza.requireAuth') }}
                 </label>
                 <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
@@ -10973,6 +10985,7 @@ const form = reactive<SettingsForm>({
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
+  model_overview_allow_anonymous: false,
   model_plaza_description: '',
   model_plaza_usd_to_cny_rate: 7,
   model_plaza_currency: defaultPlazaCurrencySettings(),
@@ -12874,6 +12887,7 @@ async function saveSettings() {
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
+      model_overview_allow_anonymous: form.model_overview_allow_anonymous,
       model_plaza_description: form.model_plaza_description,
       model_plaza_usd_to_cny_rate: form.model_plaza_usd_to_cny_rate,
       model_plaza_currency: form.model_plaza_currency,

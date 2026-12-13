@@ -366,15 +366,16 @@ type SystemSettings struct {
 	APIKeyGroupQualityRoutingEnabled bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature (public group/model pricing showcase)
-	ModelPlazaEnabled         bool                               `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth     bool                               `json:"model_plaza_require_auth"`
-	ModelPlazaDescription     string                             `json:"model_plaza_description"`
-	ModelPlazaUSDToCNYRate    float64                            `json:"model_plaza_usd_to_cny_rate"`
-	ModelPlazaCurrency        service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
-	RechargeEstimatorGroupIDs []int64                            `json:"recharge_estimator_group_ids,omitempty"`
-	RechargeEstimatorModels   map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
-	ModelOverview             *service.ModelOverviewConfig       `json:"model_overview,omitempty"`
-	PluginManagementEnabled   bool                               `json:"plugin_management_enabled"`
+	ModelPlazaEnabled           bool                               `json:"model_plaza_enabled"`
+	ModelPlazaRequireAuth       bool                               `json:"model_plaza_require_auth"`
+	ModelOverviewAllowAnonymous bool                               `json:"model_overview_allow_anonymous"`
+	ModelPlazaDescription       string                             `json:"model_plaza_description"`
+	ModelPlazaUSDToCNYRate      float64                            `json:"model_plaza_usd_to_cny_rate"`
+	ModelPlazaCurrency          service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
+	RechargeEstimatorGroupIDs   []int64                            `json:"recharge_estimator_group_ids,omitempty"`
+	RechargeEstimatorModels     map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
+	ModelOverview               *service.ModelOverviewConfig       `json:"model_overview,omitempty"`
+	PluginManagementEnabled     bool                               `json:"plugin_management_enabled"`
 
 	// Support tickets ("网站工单") switch + form config
 	SupportTicketEnabled bool                        `json:"support_ticket_enabled"`
@@ -523,9 +524,10 @@ type PublicSettings struct {
 	SubscriptionEnabled     bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled bool `json:"api_key_multi_group_enabled"`
 
-	ModelPlazaEnabled       bool `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth   bool `json:"model_plaza_require_auth"`
-	PluginManagementEnabled bool `json:"plugin_management_enabled"`
+	ModelPlazaEnabled           bool `json:"model_plaza_enabled"`
+	ModelPlazaRequireAuth       bool `json:"model_plaza_require_auth"`
+	ModelOverviewAllowAnonymous bool `json:"model_overview_allow_anonymous"`
+	PluginManagementEnabled     bool `json:"plugin_management_enabled"`
 
 	SupportTicketEnabled bool `json:"support_ticket_enabled"`
 	LotteryEnabled       bool `json:"lottery_enabled"`

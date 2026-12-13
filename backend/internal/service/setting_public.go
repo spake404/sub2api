@@ -244,6 +244,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyAPIKeyMultiGroupEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyModelOverviewAllowAnonymous,
 		SettingKeyPluginManagementEnabled,
 		SettingKeySupportTicketEnabled,
 		SettingKeyLotteryEnabled,
@@ -392,11 +393,12 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SubscriptionEnabled:     !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
 		APIKeyMultiGroupEnabled: !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled]),
 
-		ModelPlazaEnabled:       settings[SettingKeyModelPlazaEnabled] == "true",
-		ModelPlazaRequireAuth:   settings[SettingKeyModelPlazaRequireAuth] == "true",
-		PluginManagementEnabled: settings[SettingKeyPluginManagementEnabled] == "true",
-		SupportTicketEnabled:    settings[SettingKeySupportTicketEnabled] == "true",
-		LotteryEnabled:          settings[SettingKeyLotteryEnabled] == "true",
+		ModelPlazaEnabled:           settings[SettingKeyModelPlazaEnabled] == "true",
+		ModelPlazaRequireAuth:       settings[SettingKeyModelPlazaRequireAuth] == "true",
+		ModelOverviewAllowAnonymous: modelOverviewAllowAnonymous(settings),
+		PluginManagementEnabled:     settings[SettingKeyPluginManagementEnabled] == "true",
+		SupportTicketEnabled:        settings[SettingKeySupportTicketEnabled] == "true",
+		LotteryEnabled:              settings[SettingKeyLotteryEnabled] == "true",
 
 		AffiliateEnabled:     settings[SettingKeyAffiliateEnabled] == "true",
 		AgentResellerEnabled: settings[SettingKeyAgentResellerEnabled] == "true",
@@ -571,11 +573,19 @@ func (s *SettingService) GetAvailableChannelsRuntime(ctx context.Context) Availa
 	}
 }
 
+func modelOverviewAllowAnonymous(settings map[string]string) bool {
+	if value, exists := settings[SettingKeyModelOverviewAllowAnonymous]; exists {
+		return value == "true"
+	}
+	return settings[SettingKeyModelPlazaRequireAuth] != "true"
+}
+
 // ModelPlazaRuntime is the lightweight view of the model-plaza feature consumed
 // by the public plaza handler.
 type ModelPlazaRuntime struct {
 	Enabled                   bool
 	RequireAuth               bool
+	OverviewAllowAnonymous    bool
 	Description               string
 	USDToCNYRate              float64
 	Currency                  ModelPlazaCurrencySettings
@@ -591,6 +601,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 	vals, err := s.settingRepo.GetMultiple(ctx, []string{
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
+		SettingKeyModelOverviewAllowAnonymous,
 		SettingKeyModelPlazaDescription,
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
@@ -604,6 +615,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 	return ModelPlazaRuntime{
 		Enabled:                   vals[SettingKeyModelPlazaEnabled] == "true",
 		RequireAuth:               vals[SettingKeyModelPlazaRequireAuth] == "true",
+		OverviewAllowAnonymous:    modelOverviewAllowAnonymous(vals),
 		Description:               vals[SettingKeyModelPlazaDescription],
 		USDToCNYRate:              modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
 		Currency:                  parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),
@@ -749,6 +761,7 @@ type PublicSettingsInjectionPayload struct {
 	APIKeyMultiGroupEnabled               bool `json:"api_key_multi_group_enabled"`
 	ModelPlazaEnabled                     bool `json:"model_plaza_enabled"`
 	ModelPlazaRequireAuth                 bool `json:"model_plaza_require_auth"`
+	ModelOverviewAllowAnonymous           bool `json:"model_overview_allow_anonymous"`
 	PluginManagementEnabled               bool `json:"plugin_management_enabled"`
 	SupportTicketEnabled                  bool `json:"support_ticket_enabled"`
 	LotteryEnabled                        bool `json:"lottery_enabled"`
@@ -853,6 +866,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		APIKeyMultiGroupEnabled:               settings.APIKeyMultiGroupEnabled,
 		ModelPlazaEnabled:                     settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:                 settings.ModelPlazaRequireAuth,
+		ModelOverviewAllowAnonymous:           settings.ModelOverviewAllowAnonymous,
 		PluginManagementEnabled:               settings.PluginManagementEnabled,
 		SupportTicketEnabled:                  settings.SupportTicketEnabled,
 		LotteryEnabled:                        settings.LotteryEnabled,

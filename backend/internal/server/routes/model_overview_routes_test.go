@@ -163,7 +163,33 @@ func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
 	want.Cards = want.Cards[:1]
 	require.Equal(t, &want, readPlaza(""))
 
+	const overviewPath = "/api/v1/model-overview"
+	repo.values[service.SettingKeyModelOverviewAllowAnonymous] = "false"
+	require.Equal(t, http.StatusUnauthorized, request(http.MethodGet, overviewPath, "", "").Code)
+	require.Nil(t, readPlaza(""))
+	require.Equal(t, http.StatusOK, request(http.MethodGet, overviewPath, userToken, "").Code)
+	repo.values[service.SettingKeyModelOverviewAllowAnonymous] = "true"
+	repo.values[service.SettingKeyModelPlazaRequireAuth] = "true"
+	require.Equal(t, http.StatusUnauthorized, request(http.MethodGet, plazaPath, "", "").Code)
+	w = request(http.MethodGet, overviewPath, "", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NotContains(t, w.Body.String(), "Exclusive")
+	require.NotContains(t, w.Body.String(), "Public")
+	require.Contains(t, w.Body.String(), `"can_view_prices":false`)
+	w = request(http.MethodGet, overviewPath, adminToken, "")
+	require.Contains(t, w.Body.String(), `"title":"Public"`)
+	require.Contains(t, w.Body.String(), `"can_view_prices":true`)
+
 	w = request(http.MethodPut, adminPath, adminToken, "{}")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = request(http.MethodGet, overviewPath, "", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `"model_count":1`)
+	require.NotContains(t, w.Body.String(), `"models"`)
+	require.NotContains(t, w.Body.String(), `"pricing"`)
+	require.NotContains(t, w.Body.String(), `"id":8`)
+	repo.values[service.SettingKeyModelPlazaRequireAuth] = "false"
 	require.Nil(t, readPlaza(""))
+	repo.values[service.SettingKeyModelPlazaEnabled] = "false"
+	require.Equal(t, http.StatusNotFound, request(http.MethodGet, overviewPath, "", "").Code)
 }

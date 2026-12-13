@@ -105,6 +105,24 @@ export interface ModelOverviewConfig {
   cards?: ModelOverviewCardConfig[]
 }
 
+export type ModelOverviewGroup = Pick<ModelPlazaGroup,
+  'id' | 'name' | 'description' | 'platform' | 'subscription_type' | 'rate_multiplier' | 'user_rate_multiplier'
+> & { model_count: number }
+
+export interface ModelOverviewResponse {
+  groups: ModelOverviewGroup[]
+  model_overview?: ModelOverviewConfig
+  usd_to_cny_rate: number
+  official_currency: string
+  official_platform_currencies: Record<string, string>
+  can_view_prices: boolean
+}
+
+export async function getModelOverview(): Promise<ModelOverviewResponse> {
+  const { data } = await apiClient.get<ModelOverviewResponse>('/model-overview')
+  return data
+}
+
 export interface ModelPlazaResponse {
   /** Display reference only: CNY per real USD, independent of wallet credits. */
   usd_to_cny_rate?: number
