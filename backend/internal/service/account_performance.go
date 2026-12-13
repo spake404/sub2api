@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/poolguard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 )
 
@@ -36,14 +37,36 @@ func (b PerformanceBounds) Breached(v *float64) bool {
 }
 
 type PerformanceConfig struct {
+	SharedGuard   *PerformanceGuard `json:"shared_guard,omitempty"`
 	Enabled       bool              `json:"enabled"`
+	PauseMinutes  int               `json:"pause_minutes,omitempty"`
 	TPS           PerformanceBounds `json:"tps"`
 	Degradation   PerformanceBounds `json:"degradation"`
 	TTFT          PerformanceBounds `json:"ttft"`
 	UpstreamError PerformanceBounds `json:"upstream_error"`
 }
 
+type PerformanceGuard struct {
+	Mode          string `json:"mode"`
+	WindowMinutes int    `json:"window_minutes"`
+	MinSamples    int64  `json:"min_samples"`
+	HTTPOnly      bool   `json:"http_only,omitempty"`
+	CountRejected bool   `json:"count_rejected,omitempty"`
+}
+
+func (c PerformanceConfig) UsesSharedGuard() bool {
+	return c.Enabled && c.SharedGuard != nil
+}
+
 func (c PerformanceConfig) Validate() error {
+	if guard := c.SharedGuard; guard != nil {
+		if (guard.Mode != "observe" && guard.Mode != "active") || guard.WindowMinutes < 1 || guard.WindowMinutes > 60 || guard.MinSamples < 2 || guard.MinSamples > 10000 {
+			return fmt.Errorf("invalid shared error guard mode, window or sample count")
+		}
+	}
+	if c.PauseMinutes < 0 || c.PauseMinutes > 1440 {
+		return fmt.Errorf("pause duration must be 1–1440 minutes, or 0 for manual release")
+	}
 	for i, b := range []PerformanceBounds{c.TPS, c.Degradation, c.TTFT} {
 		if err := b.Validate(i == 1); err != nil {
 			return err
@@ -56,6 +79,7 @@ func (c PerformanceConfig) Validate() error {
 }
 
 type AccountPerformance struct {
+	SharedError *poolguard.Evidence `json:"shared_error,omitempty"`
 	// Display-only cache state. Safety evaluation always reads live SQL evidence.
 	StatisticsStatus    string                 `json:"statistics_status,omitempty"`
 	StatisticsUpdatedAt *time.Time             `json:"statistics_updated_at,omitempty"`
@@ -74,6 +98,8 @@ type AccountPerformance struct {
 	Paused              bool                   `json:"paused"`
 	PauseGeneration     int64                  `json:"pause_generation"`
 	PausedAt            *time.Time             `json:"paused_at"`
+	ResumeAt            *time.Time             `json:"resume_at,omitempty"`
+	StatisticsSince     *time.Time             `json:"statistics_since,omitempty"`
 	Reason              string                 `json:"reason"`
 	WindowStart         time.Time              `json:"window_start"`
 	WindowEnd           time.Time              `json:"window_end"`
@@ -85,6 +111,14 @@ func cloneAccountPerformance(in *AccountPerformance) *AccountPerformance {
 		return nil
 	}
 	out := *in
+	if in.Config.SharedGuard != nil {
+		guard := *in.Config.SharedGuard
+		out.Config.SharedGuard = &guard
+	}
+	if in.SharedError != nil {
+		evidence := *in.SharedError
+		out.SharedError = &evidence
+	}
 	clone := func(p *float64) *float64 {
 		if p == nil {
 			return nil
@@ -105,6 +139,14 @@ func cloneAccountPerformance(in *AccountPerformance) *AccountPerformance {
 	if in.PausedAt != nil {
 		value := *in.PausedAt
 		out.PausedAt = &value
+	}
+	if in.ResumeAt != nil {
+		value := *in.ResumeAt
+		out.ResumeAt = &value
+	}
+	if in.StatisticsSince != nil {
+		value := *in.StatisticsSince
+		out.StatisticsSince = &value
 	}
 	return &out
 }
@@ -133,9 +175,16 @@ func (m AccountPerformance) Breaches() []string {
 	if m.Config.TTFT.Breached(m.AvgTTFTMs) {
 		reasons = append(reasons, "ttft")
 	}
-	// This is process-local HTTP response evidence, not a final-request error
-	// rate. A partial process window can contain usable samples; no response
-	// samples is unknown, while zero failures among real samples is valid 0%.
+	if guard := m.Config.SharedGuard; guard != nil && guard.Mode == "active" {
+		evidence := m.SharedError
+		if evidence != nil && evidence.Ready && evidence.Total >= guard.MinSamples && evidence.Total > 0 && evidence.Failures >= 0 && evidence.Failures <= evidence.Total {
+			percent := float64(evidence.Failures) * 100 / float64(evidence.Total)
+			if m.Config.UpstreamError.Breached(&percent) {
+				reasons = append(reasons, "upstream_error")
+			}
+		}
+		return reasons
+	}
 	if p := m.UpstreamError.Percent; m.UpstreamError.Total > 0 && p != nil &&
 		!math.IsNaN(*p) && !math.IsInf(*p, 0) && *p >= 0 && *p <= 100 &&
 		m.Config.UpstreamError.Breached(p) {

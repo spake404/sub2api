@@ -25,6 +25,7 @@ export type PaymentLaunchKind =
   | 'qr_waiting'
   | 'alipay_deep_link'
   | 'redirect_waiting'
+  | 'same_tab_redirect'
   | 'stripe_popup'
   | 'stripe_route'
   | 'airwallex_route'
@@ -75,6 +76,14 @@ export interface PaymentLaunchDecision {
   stripeMethod?: StripeVisibleMethod
   oauth?: WechatOAuthInfo
   jsapi?: WechatJSAPIPayload
+}
+
+function isYunyiCheckout(payUrl: string): boolean {
+  try {
+    return new URL(payUrl).origin === 'https://pay.88yyw.cn'
+  } catch {
+    return false
+  }
 }
 
 export interface BuildCreateOrderPayloadInput {
@@ -221,6 +230,13 @@ export function decidePaymentLaunch(
     && baseState.qrCode
   ) {
     return { kind: 'alipay_deep_link', paymentState: baseState, recovery: baseState }
+  }
+
+  if (visibleMethod === 'wxpay' && isYunyiCheckout(baseState.payUrl)) {
+    const kind = baseState.qrCode && !context.isMobile && !context.isWechatBrowser
+      ? 'qr_waiting'
+      : 'same_tab_redirect'
+    return { kind, paymentState: baseState, recovery: baseState }
   }
 
   const normalizedPaymentMode = baseState.paymentMode.trim().toLowerCase()

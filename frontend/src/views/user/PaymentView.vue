@@ -116,7 +116,9 @@
                   <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
                 </div>
 
-                <RechargeCouponPicker :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+                <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
+                <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
+                <RechargeCouponPicker v-if="!['binance_pay', 'okx_pay'].includes(selectedMethod)" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
 
                 <div class="mt-auto space-y-4">
                   <div v-if="!selectedCouponId || couponQuote" class="space-y-2.5 border-t border-[var(--ed-border)] pt-4 text-sm">
@@ -799,7 +801,7 @@ const localeCode = computed(() => {
 })
 
 function currencyFractionDigits(currency: string): number {
-  return paymentCurrencyFractionDigits(currency)
+  return currency === 'USDT' ? 2 : paymentCurrencyFractionDigits(currency)
 }
 
 function roundPaymentAmount(value: number, currency: string): number {
@@ -830,6 +832,7 @@ const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, v
   currencyDigits: currencyFractionDigits(selectedCurrency.value),
 }))
 const selectedCouponId = ref(0), couponPending = ref(false), couponQuote = ref<CouponQuote | null>(null)
+watch([selectedCurrency, selectedMethod], () => onCouponChange(0, null, false))
 function onCouponChange(id: number, quote: CouponQuote | null, pending: boolean) { selectedCouponId.value=id;couponQuote.value=quote;couponPending.value=pending }
 const payBaseAmount = computed(() => couponQuote.value?.pay_base ?? bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
@@ -873,7 +876,7 @@ function formatQuoteRange(quote: ReturnType<typeof methodQuote>, field: 'fee' | 
 
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
-	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)) {
+	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)) {
 		return t('payment.amountPrecision', {
 			currency: selectedCurrency.value,
 			digits: currencyFractionDigits(selectedCurrency.value),
@@ -898,7 +901,7 @@ const stripeSubtypeReady = computed(() => selectedMethod.value !== 'stripe'
 
 const canSubmit = computed(() =>
   (!selectedCouponId.value || (!couponPending.value && couponQuote.value !== null)) && validAmount.value > 0
-		&& hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)
+		&& hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)
     && stripeSubtypeReady.value
     && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
@@ -1038,6 +1041,11 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (requestType === 'binance_pay' || requestType === 'okx_pay') {
+      const path = requestType === 'binance_pay' ? '/payment/binance' : '/payment/okx'
+      await router.push({ path, query: { order_id: String(result.order_id) } })
+      return
+    }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {
@@ -1156,6 +1164,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
           throw err
         }
       }
+      return
+    }
+    if (decision.kind === 'same_tab_redirect') {
+      window.location.href = decision.paymentState.payUrl
       return
     }
     if (decision.kind === 'redirect_waiting' && decision.paymentState.payUrl) {

@@ -20,6 +20,10 @@ type Outcome struct{ Known, Failed bool }
 // It never reads ahead, repairs framing, retries, or retains user text after close.
 type Body struct {
 	io.ReadCloser
+	Shared                                          bool
+	ObserveUnknown                                  func(bool, bool, bool, bool)
+	eventName                                       string
+	CountRejected                                   bool
 	ctx                                             context.Context
 	status                                          int
 	stream                                          bool
@@ -40,6 +44,9 @@ func ObserveBody(body io.ReadCloser, ctx context.Context, status int, stream boo
 func (b *Body) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.mu.Lock()
+	if b.Shared && b.status == 200 && !b.stream && len(b.prefix) == 0 && (bytes.HasPrefix(p[:n], []byte("event:")) || bytes.HasPrefix(p[:n], []byte("data:"))) {
+		b.stream = true
+	}
 	if b.stream && b.status >= 200 && b.status < 300 {
 		b.feed(p[:n])
 	} else if len(b.prefix)+n <= observationLimit && !b.oversized {
@@ -52,17 +59,22 @@ func (b *Body) Read(p []byte) (int, error) {
 		b.eof = err == io.EOF
 		b.readError = err != io.EOF
 	}
+	terminal := b.Shared && b.stream && (b.terminal || b.failure || b.excluded)
 	b.mu.Unlock()
-	if err != nil {
+	if err != nil || terminal {
 		b.finish()
 	}
 	return n, err
 }
 func (b *Body) Close() error { err := b.ReadCloser.Close(); b.finish(); return err }
 func (b *Body) feed(p []byte) {
+	limit := observationLimit
+	if b.Shared {
+		limit = 1024 * 1024
+	}
 	for _, c := range p {
 		if c != '\n' {
-			if len(b.line) < observationLimit {
+			if len(b.line) < limit {
 				b.line = append(b.line, c)
 			} else {
 				b.invalid = true
@@ -73,9 +85,14 @@ func (b *Body) feed(p []byte) {
 		if len(line) == 0 {
 			b.observe(b.event)
 			b.event = b.event[:0]
+			b.eventName = ""
+		} else if b.Shared && bytes.HasPrefix(line, []byte("event:")) && len(line) < 128 {
+			b.eventName = string(bytes.TrimSpace(line[6:]))
 		} else if bytes.HasPrefix(line, []byte("data:")) {
 			data := bytes.TrimPrefix(line[5:], []byte{' '})
-			if len(b.event)+len(data)+1 <= observationLimit {
+			if b.Shared && len(b.event) == 0 && (gjson.ValidBytes(data) || bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]"))) {
+				b.observe(data)
+			} else if len(b.event)+len(data)+1 <= limit {
 				b.event = append(b.event, data...)
 				b.event = append(b.event, '\n')
 			} else {
@@ -87,7 +104,13 @@ func (b *Body) feed(p []byte) {
 }
 func (b *Body) observe(data []byte) {
 	data = bytes.TrimSpace(data)
-	if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
+	if len(data) == 0 {
+		return
+	}
+	if bytes.Equal(data, []byte("[DONE]")) {
+		if b.Shared && (b.protocol == "responses" || b.protocol == "chat") {
+			b.terminal = true
+		}
 		return
 	}
 	if !gjson.ValidBytes(data) {
@@ -96,8 +119,18 @@ func (b *Body) observe(data []byte) {
 	}
 	v := gjson.ParseBytes(data)
 	kind := v.Get("type").String()
+	if b.Shared && kind == "" {
+		kind = b.eventName
+	}
+	if b.Shared && kind == "response.incomplete" && !b.CountRejected {
+		switch v.Get("response.incomplete_details.reason").String() {
+		case "max_output_tokens", "content_filter":
+			b.excluded = true
+			return
+		}
+	}
 	if kind == "error" || kind == "response.failed" || kind == "response.incomplete" || v.Get("error").IsObject() || v.Get("response.error").IsObject() {
-		if excludedError(data) || (b.exclude != nil && b.exclude(502, data)) {
+		if !b.CountRejected && (excludedError(data) || (b.exclude != nil && b.exclude(502, data))) {
 			b.excluded = true
 		} else {
 			b.failure = true
@@ -112,7 +145,7 @@ func (b *Body) observe(data []byte) {
 			b.terminal = kind == "message" && v.Get("content").IsArray() && v.Get("stop_reason").Type == gjson.String
 		}
 	case "responses":
-		b.terminal = b.terminal || kind == "response.completed" || v.Get("status").String() == "completed"
+		b.terminal = b.terminal || kind == "response.completed" || (b.Shared && kind == "response.done") || v.Get("status").String() == "completed"
 	case "chat":
 		for _, choice := range v.Get("choices").Array() {
 			if reason := choice.Get("finish_reason"); reason.Type == gjson.String && reason.String() != "" {
@@ -188,7 +221,7 @@ func (b *Body) finish() {
 				contextRejected := complete && (b.status != 401 || valid) && b.exclude != nil && b.exclude(b.status, b.prefix)
 				auth := !contextRejected && ((b.status == 401 && !valid) || (complete && authenticationError(b.status, b.prefix)))
 				requestRejected := complete && (excludedError(b.prefix) || contextRejected)
-				if auth {
+				if auth || b.CountRejected {
 					out = Outcome{true, true}
 				} else if !requestRejected {
 					// Ambiguous request-shaped 4xx errors do not disable a whole pool.
@@ -204,6 +237,9 @@ func (b *Body) finish() {
 				case b.excluded:
 				case b.failure:
 					out = Outcome{true, true}
+				case b.Shared && b.terminal:
+					out = Outcome{true, false}
+				case b.Shared:
 				case b.readError:
 					out = Outcome{true, true}
 				case b.eof && !b.invalid && b.terminal:
@@ -212,6 +248,9 @@ func (b *Body) finish() {
 					out = Outcome{true, true}
 				}
 			}
+		}
+		if b.ObserveUnknown != nil && !out.Known {
+			b.ObserveUnknown(b.stream, b.invalid, b.eof, b.ctx.Err() != nil)
 		}
 		b.prefix = nil
 		b.line = nil

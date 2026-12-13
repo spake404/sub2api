@@ -19,12 +19,12 @@
             <div class="relative z-10">
               <!-- Icon and badge -->
               <div class="mb-3 flex items-center gap-2">
-                <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-lg shadow-amber-500/30">
+                <div class="announcement-popup-icon flex h-10 w-10 items-center justify-center rounded-xl bg-amber-600 text-white shadow-lg shadow-amber-500/30">
                   <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                   </svg>
                 </div>
-                <span class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-600 px-2.5 py-1 text-xs font-medium text-white shadow-lg shadow-amber-500/30">
+                <span class="announcement-popup-badge inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white shadow-lg shadow-amber-500/30">
                   <span class="relative flex h-2 w-2">
                     <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75"></span>
                     <span class="relative inline-flex h-2 w-2 rounded-full bg-white"></span>
@@ -65,9 +65,10 @@
           <div class="border-t border-gray-100 bg-gray-50/50 px-8 py-5 dark:border-dark-700 dark:bg-dark-900/30">
             <div class="flex items-center justify-end">
               <button
+                type="button"
                 @click="handleDismiss"
                 data-testid="announcement-popup-dismiss"
-                class="rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-6 py-2.5 text-sm font-medium text-white shadow-lg shadow-amber-500/30 transition-all hover:shadow-xl hover:scale-105"
+                class="announcement-popup-dismiss cursor-pointer rounded-xl bg-amber-600 px-6 py-2.5 text-sm font-medium text-white shadow-lg shadow-amber-500/30 transition-all hover:bg-amber-700 hover:shadow-xl hover:scale-105"
               >
                 <span class="flex items-center gap-2">
                   <svg v-if="preview" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -197,5 +198,21 @@ onBeforeUnmount(() => {
 
 .dark .overflow-y-auto::-webkit-scrollbar-thumb {
   background: linear-gradient(to bottom, #4b5563, #374151);
+}
+
+.announcement-popup-icon {
+  background-color: #d97706;
+  background-image: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+}
+
+.announcement-popup-badge,
+.announcement-popup-dismiss {
+  background-color: #d97706;
+  background-image: linear-gradient(90deg, #f59e0b 0%, #ea580c 100%);
+}
+
+.announcement-popup-dismiss:hover {
+  background-color: #b45309;
+  background-image: linear-gradient(90deg, #d97706 0%, #c2410c 100%);
 }
 </style>

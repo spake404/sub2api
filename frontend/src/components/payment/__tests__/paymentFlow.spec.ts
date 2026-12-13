@@ -169,6 +169,24 @@ describe('decidePaymentLaunch', () => {
     expect(decision.recovery.resumeToken).toBe('resume-2')
   })
 
+  it.each([
+    ['wxpay', 'https://pay.88yyw.cn/xpay/epay/submit.php?type=wxpay', '', false, 'same_tab_redirect'],
+    ['wxpay', 'https://pay.88yyw.cn/pay/order', 'weixin://wxpay/qr/test', false, 'qr_waiting'],
+    ['wxpay', 'https://pay.88yyw.cn/pay/order', 'weixin://wxpay/qr/test', true, 'same_tab_redirect'],
+    ['wxpay', 'https://pay.88yyw.cn.example.com/pay/order', '', false, 'redirect_waiting'],
+    ['alipay', 'https://pay.88yyw.cn/pay/order', '', false, 'redirect_waiting'],
+  ] as const)('selects the checkout for %s at %s with QR %s and mobile %s', (visibleMethod, payUrl, qrCode, isMobile, kind) => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: payUrl,
+      qr_code: qrCode,
+      payment_mode: 'popup',
+      resume_token: 'resume-yunyi',
+    }), { visibleMethod, orderType: 'balance', isMobile })
+
+    expect(decision.kind).toBe(kind)
+    expect(decision.recovery).toMatchObject({ payUrl, qrCode, resumeToken: 'resume-yunyi' })
+  })
+
   it('prefers redirect on mobile when both pay_url and qr_code are present', () => {
     const decision = decidePaymentLaunch(createOrderResult({
       pay_url: 'https://pay.example.com/mobile/session',

@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var performanceColumns = []string{"id", "tps", "tps_n", "ttft", "ttft_n", "degraded", "quality_n", "config", "revision", "paused", "pause_generation", "paused_at", "reason", "cache_percent", "cache_n"}
+var performanceColumns = []string{"id", "tps", "tps_n", "ttft", "ttft_n", "degraded", "quality_n", "config", "revision", "paused", "pause_generation", "paused_at", "reason", "cache_percent", "cache_n", "resume_at", "statistics_since"}
 
 func performanceRow(config service.PerformanceConfig) *sqlmock.Rows {
 	raw, _ := json.Marshal(config)
-	return sqlmock.NewRows(performanceColumns).AddRow(7, nil, 0, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0)
+	return sqlmock.NewRows(performanceColumns).AddRow(7, nil, 0, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil)
 }
 func TestAccountPerformanceQueryBoundsAndMissingSamples(t *testing.T) {
 	db, mock, err := sqlmock.New()
@@ -46,7 +46,7 @@ func TestAccountPerformanceQueryBoundsAndMissingSamples(t *testing.T) {
 	require.Contains(t, performanceMetricsSQL, "FROM usage_logs")
 	require.Contains(t, performanceMetricsSQL, "created_at >= $2 AND created_at <= $3")
 	require.Contains(t, performanceMetricsSQL, "first_token_ms BETWEEN 0 AND duration_ms")
-	require.Contains(t, performanceMetricsSQL, "MIN(r.started_at)>=$2")
+	require.Contains(t, performanceMetricsSQL, "MIN(r.started_at)>=GREATEST($2,MAX(reset.statistics_since))")
 	require.Contains(t, performanceMetricsSQL, "NULLIF(COUNT(*) FILTER(WHERE passed OR failed),0)")
 }
 func TestAccountPerformanceEvaluateNoSamplesAndHeldLock(t *testing.T) {
@@ -68,7 +68,7 @@ func TestAccountPerformanceEvaluateNoSamplesAndHeldLock(t *testing.T) {
 			if locked {
 				lock.WillReturnError(sql.ErrNoRows)
 			} else {
-				lock.WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, false, 0))
+				lock.WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 				mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}))
 				mock.ExpectQuery("WITH usage").WillReturnRows(performanceRow(cfg))
 			}
@@ -92,17 +92,17 @@ func TestAccountPerformanceEvaluatePauseAuditAtomicAndLatched(t *testing.T) {
 	now := time.Now()
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-	mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, false, 0))
+	mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 	mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}))
-	mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, 2, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0))
-	mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WithArgs(int64(7), now, "tps").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, 2, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil))
+	mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WithArgs(int64(7), now, "tps", 0).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO account_performance_events").WithArgs(int64(7), "pause", int64(0), int64(1), int64(1), sqlmock.AnyArg()).WillReturnError(errors.New("audit unavailable"))
 	mock.ExpectRollback()
 	require.Error(t, repo.Evaluate(context.Background(), 7, now))
 	// Already paused skips metrics and any write; no healthy/expired samples can reopen it.
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-	mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, true, 1))
+	mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, true, 1, nil))
 	mock.ExpectRollback()
 	require.NoError(t, repo.Evaluate(context.Background(), 7, now.Add(time.Hour)))
 	require.NoError(t, mock.ExpectationsWereMet())

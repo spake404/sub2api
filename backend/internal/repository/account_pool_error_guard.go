@@ -26,6 +26,7 @@ type poolGuardRequest struct {
 	caller context.Context
 }
 type poolGuardAccount struct {
+	shared              *service.PerformanceGuard
 	policy              poolguard.Policy
 	raw, state, version string
 	loaded              time.Time
@@ -65,12 +66,30 @@ func (g *accountPoolErrorGuard) load(ctx context.Context, id int64) (poolGuardAc
 		return a, nil
 	}
 	var raw, state []byte
-	err := g.db.QueryRowContext(ctx, `SELECT COALESCE(credentials->'pool_error_guard','{}'), COALESCE(extra->'pool_error_guard_state','{}') FROM accounts WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb`, id).Scan(&raw, &state)
+	var monitor []byte
+	var revision, generation int64
+	err := g.db.QueryRowContext(ctx, `SELECT CASE WHEN a.type='apikey' AND a.credentials->'pool_mode'='true'::jsonb THEN COALESCE(a.credentials->'pool_error_guard','{}') ELSE '{}'::jsonb END,
+ COALESCE(a.extra->'pool_error_guard_state','{}'), COALESCE(m.config,'{}'), COALESCE(m.revision,0), COALESCE(m.pause_generation,0)
+ FROM accounts a LEFT JOIN account_performance_monitors m ON m.account_id=a.id
+ WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.schedulable`, id).Scan(&raw, &state, &monitor, &revision, &generation)
 	if err != nil && err != sql.ErrNoRows {
 		return a, err
 	}
 	a = poolGuardAccount{loaded: time.Now()}
+	var cfg service.PerformanceConfig
 	if err == nil {
+		if err := json.Unmarshal(monitor, &cfg); err != nil {
+			return a, err
+		}
+	}
+	if cfg.UsesSharedGuard() {
+		if err := cfg.Validate(); err != nil {
+			return a, err
+		}
+		a.shared = cfg.SharedGuard
+		a.policy = poolguard.Policy{Enabled: true, WindowMinutes: a.shared.WindowMinutes, MinSamples: a.shared.MinSamples}
+		a.version = performanceGuardVersion(revision, generation)
+	} else if err == nil {
 		var value any
 		if err = json.Unmarshal(raw, &value); err != nil {
 			return a, err
@@ -90,7 +109,15 @@ func (g *accountPoolErrorGuard) load(ctx context.Context, id int64) (poolGuardAc
 	g.mu.Unlock()
 	return a, nil
 }
+func performanceGuardVersion(revision, generation int64) string {
+	return fmt.Sprintf("performance-v3-%d-%d", revision, generation)
+}
+
 func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolguard.Outcome) {
+	return g.beginRequest(ctx, id, nil)
+}
+
+func (g *accountPoolErrorGuard) beginRequest(ctx context.Context, id int64, options **service.PerformanceGuard) func(poolguard.Outcome) {
 	if g == nil || id <= 0 {
 		return nil
 	}
@@ -129,6 +156,9 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		g.settleAdmission(id, event, false)
 		return nil
 	}
+	if options != nil {
+		*options = a.shared
+	}
 	return g.observation(ctx, id, event, func(out poolguard.Outcome) {
 		select {
 		case g.slots <- struct{}{}:
@@ -140,6 +170,11 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		defer func() { <-g.slots }()
 		writeCtx, stop := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer stop()
+		if !out.Known {
+			_ = g.store.RecordExcluded(writeCtx, id, a.version, event)
+			g.settleAdmission(id, event, false)
+			return
+		}
 		if !g.flushGaps(writeCtx) {
 			g.settleAdmission(id, event, true)
 			g.gap(id, a.version)
@@ -155,7 +190,7 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 			g.gap(id, a.version)
 			return
 		}
-		if !g.settleAdmission(id, event, false) {
+		if !g.settleAdmission(id, event, false) || a.shared != nil {
 			return
 		}
 		e, err := g.store.Snapshot(writeCtx, id, a.version, a.policy.WindowMinutes)
@@ -169,12 +204,12 @@ func (g *accountPoolErrorGuard) begin(ctx context.Context, id int64) func(poolgu
 		if err = g.pause(writeCtx, id, a, e); err != nil {
 			slog.Warn("pool error-rate pause failed", "account_id", id)
 		}
-	})
+	}, a.shared != nil)
 }
 
 // Exclusions and caller cancellation settle without adding denominator events.
 // A close, EOF and cancellation racing each other can complete only once.
-func (g *accountPoolErrorGuard) observation(ctx context.Context, id int64, event string, known func(poolguard.Outcome)) func(poolguard.Outcome) {
+func (g *accountPoolErrorGuard) observation(ctx context.Context, id int64, event string, known func(poolguard.Outcome), includeExcluded ...bool) func(poolguard.Outcome) {
 	var once sync.Once
 	var leaseMu sync.Mutex
 	active := true
@@ -203,7 +238,7 @@ func (g *accountPoolErrorGuard) observation(ctx context.Context, id int64, event
 			active = false
 			timer.Stop()
 			leaseMu.Unlock()
-			if !out.Known {
+			if !out.Known && (len(includeExcluded) == 0 || !includeExcluded[0]) {
 				g.settleAdmission(id, event, false)
 				return
 			}
@@ -330,6 +365,9 @@ func (g *accountPoolErrorGuard) flushGaps(ctx context.Context) bool {
 	}
 }
 func (g *accountPoolErrorGuard) pause(ctx context.Context, id int64, a poolGuardAccount, e poolguard.Evidence) error {
+	if a.shared != nil {
+		return nil
+	}
 	state, _ := json.Marshal(map[string]any{"generation": uuid.NewString(), "triggered_at": time.Now().UTC(), "policy": a.policy, "evidence": e})
 	message := fmt.Sprintf("Pool error-rate threshold reached: %.2f%% (%d/%d), %d minutes; clear error to observe a new window", 100*float64(e.Failures)/float64(e.Total), e.Failures, e.Total, a.policy.WindowMinutes)
 	tx, err := g.db.BeginTx(ctx, nil)
@@ -337,7 +375,8 @@ func (g *accountPoolErrorGuard) pause(ctx context.Context, id int64, a poolGuard
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE accounts SET status='error',error_message=$2,extra=jsonb_set(COALESCE(extra,'{}'),'{pool_error_guard_state}',$3::jsonb),updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'=$4::jsonb AND COALESCE(extra->'pool_error_guard_state','{}')=$5::jsonb`, id, message, string(state), a.raw, a.state)
+	res, err := tx.ExecContext(ctx, `UPDATE accounts SET status='error',error_message=$2,extra=jsonb_set(COALESCE(extra,'{}'),'{pool_error_guard_state}',$3::jsonb),updated_at=NOW() WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable AND type='apikey' AND credentials->'pool_mode'='true'::jsonb AND credentials->'pool_error_guard'=$4::jsonb AND COALESCE(extra->'pool_error_guard_state','{}')=$5::jsonb
+ AND NOT EXISTS (SELECT 1 FROM account_performance_monitors WHERE account_id=$1 AND (paused OR (config->>'enabled'='true' AND config->'shared_guard'->>'mode' IN ('observe','active'))))`, id, message, string(state), a.raw, a.state)
 	if err != nil {
 		return err
 	}
@@ -366,13 +405,22 @@ func (g *accountPoolErrorGuard) pause(ctx context.Context, id int64, a poolGuard
 	return nil
 }
 
-func observePoolGuard(req *http.Request, resp *http.Response, err error, done func(poolguard.Outcome)) {
+func observePoolGuard(req *http.Request, resp *http.Response, err error, done func(poolguard.Outcome), options ...*service.PerformanceGuard) {
 	if done == nil {
 		return
 	}
 	caller := req.Context()
 	if scope, ok := caller.Value(poolGuardContextKey{}).(poolGuardRequest); ok {
 		caller = scope.caller
+	}
+	var shared *service.PerformanceGuard
+	if len(options) > 0 {
+		shared = options[0]
+	}
+	protocol := poolGuardProtocol(req)
+	if protocol == "" && shared == nil {
+		done(poolguard.Outcome{})
+		return
 	}
 	if err != nil {
 		done(poolguard.Outcome{Known: caller.Err() == nil, Failed: true})
@@ -382,13 +430,28 @@ func observePoolGuard(req *http.Request, resp *http.Response, err error, done fu
 		done(poolguard.Outcome{})
 		return
 	}
-	protocol := poolGuardProtocol(req)
-	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+	encoding := resp.Header.Get("Content-Encoding")
+	compressed := encoding != "" && encoding != "identity"
+	streaming := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	if shared != nil && (compressed || protocol == "" || (streaming && shared.HTTPOnly && resp.StatusCode < 400)) {
+		status := resp.StatusCode
+		known := status >= 200 && (status < 400 || status >= 500 || status == 401 || status == 429 || shared.CountRejected)
+		done(poolguard.Outcome{Known: known && caller.Err() == nil, Failed: status >= 400})
+		return
+	}
+	if compressed {
 		done(poolguard.Outcome{})
 		return
 	}
-	streaming := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
-	resp.Body = poolguard.ObserveBody(resp.Body, caller, resp.StatusCode, streaming, protocol, service.IsUpstreamContextRejection, done)
+	body := poolguard.ObserveBody(resp.Body, caller, resp.StatusCode, streaming, protocol, service.IsUpstreamContextRejection, done)
+	body.Shared = shared != nil
+	if shared != nil && shared.Mode == "observe" {
+		body.ObserveUnknown = func(stream, invalid, eof, canceled bool) {
+			slog.Info("performance excluded outcome", "protocol", protocol, "status", resp.StatusCode, "stream", stream, "invalid", invalid, "eof", eof, "canceled", canceled)
+		}
+	}
+	body.CountRejected = shared != nil && shared.CountRejected
+	resp.Body = body
 }
 
 // Compile-time check documents that wrapping does not change response ownership.
@@ -463,7 +526,7 @@ func (g *accountPoolErrorGuard) evaluate(parent context.Context) {
 		}
 		g.cursor = id
 		a, err := g.load(ctx, id)
-		if err != nil || !a.policy.Enabled {
+		if err != nil || !a.policy.Enabled || a.shared != nil {
 			continue
 		}
 		evidence, err := g.store.Snapshot(ctx, id, a.version, a.policy.WindowMinutes)

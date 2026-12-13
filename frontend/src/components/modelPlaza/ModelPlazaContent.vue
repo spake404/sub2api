@@ -53,11 +53,14 @@
       <PlazaFilterBar
         :platforms="platforms"
         :groups="groupOptions"
+        :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"
+        :rate="selectedRate"
         :search="searchQuery"
         @update:platform="selectedPlatform = $event"
         @update:group-id="selectedGroupId = $event"
+        @update:rate="selectedRate = $event"
         @update:search="searchQuery = $event"
       />
 
@@ -111,6 +114,7 @@ const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleSt
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
+const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref('')
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
@@ -139,6 +143,14 @@ const groupOptions = computed(() =>
   }))
 )
 
+const rates = computed(() =>
+  [...new Set(groupOptions.value.map((group) => group.rate))].sort((a, b) => a - b)
+)
+
+watch(rates, (values) => {
+  if (selectedRate.value !== 'all' && !values.includes(selectedRate.value)) selectedRate.value = 'all'
+})
+
 watch([() => route.query.group_id, groupOptions], ([groupId]) => {
   const group = typeof groupId === 'string'
     ? groupOptions.value.find(({ id }) => String(id) === groupId)
@@ -146,6 +158,10 @@ watch([() => route.query.group_id, groupOptions], ([groupId]) => {
   selectedPlatform.value = group?.platform ?? 'all'
   selectedGroupId.value = group?.id ?? 'all'
 }, { immediate: true })
+
+watch(() => route.query.group_id, () => {
+  selectedRate.value = 'all'
+})
 
 /** 切换平台时若当前选中的分组不属于该平台，自动重置为全部。 */
 watch(selectedPlatform, (nextPlatform) => {
@@ -163,6 +179,9 @@ const filteredGroups = computed(() => {
   }
   if (selectedGroupId.value !== 'all') {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
+  }
+  if (selectedRate.value !== 'all') {
+    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
   }
   // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()

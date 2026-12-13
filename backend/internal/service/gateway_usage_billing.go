@@ -1716,6 +1716,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		usageLog.ActualCost = cost.ActualCost
 		usageLog.LongContextBillingApplied = cost.LongContextBillingApplied
 	}
+	attachInboundRequestBodyTiming(ctx, usageLog)
 
 	return usageLog
 }

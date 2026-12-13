@@ -78,7 +78,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
+export const METHOD_ORDER = ['wxpay', 'wxpay_direct', 'alipay', 'alipay_direct', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.bep20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]

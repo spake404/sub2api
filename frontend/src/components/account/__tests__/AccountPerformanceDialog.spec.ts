@@ -21,6 +21,34 @@ async function open(locale='en',noticeUserId?:number,pinia=createPinia()){
 beforeEach(()=>{localStorage.clear();vi.resetAllMocks();api.getPerformance.mockResolvedValue({7:structuredClone(metric)});api.getPerformanceEvents.mockResolvedValue([]);api.savePerformance.mockResolvedValue(undefined);api.releasePerformance.mockResolvedValue(undefined)})
 afterEach(()=>{wrappers.forEach(w=>w.unmount());wrappers=[]})
 describe('Account performance dialog',()=>{
+ it('validates shared sampling and saves the selected guard without changing manual recovery',async()=>{
+  api.getPerformance.mockResolvedValue({7:{...structuredClone(metric),config:{...emptyPerformanceConfig(),enabled:true}}})
+  const view=await open('zh')
+  await view.get('[data-testid="guard-mode"]').setValue('active')
+  await view.get('[data-testid="guard-samples"]').setValue('1')
+  await view.get('[data-testid="performance-save"]').trigger('click')
+  expect(api.savePerformance).not.toHaveBeenCalled()
+  await view.get('[data-testid="guard-samples"]').setValue('20')
+  await view.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
+  expect(api.savePerformance).toHaveBeenCalledWith(7,expect.objectContaining({pause_minutes:0,shared_guard:{mode:'active',window_minutes:5,min_samples:20,http_only:false,count_rejected:false}}),4)
+ })
+ it('saves pause duration and displays persisted recovery times',async()=>{
+  api.getPerformance.mockResolvedValue({7:{...structuredClone(metric),resume_at:'2026-11-02T00:05:00Z',statistics_since:'2026-11-01T23:00:00Z',config:{...emptyPerformanceConfig(),pause_minutes:10}}})
+  const w=await open('zh')
+  expect(w.get<HTMLInputElement>('[data-testid="pause-minutes"]').element.value).toBe('10')
+  expect(w.get('[data-testid="resume-at"]').text()).toContain('预计恢复时间')
+  expect(w.get('[data-testid="statistics-since"]').text()).toContain('本轮统计起点')
+  await w.get('[data-testid="pause-minutes"]').setValue(15)
+  await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
+  expect(api.savePerformance).toHaveBeenCalledWith(7,expect.objectContaining({pause_minutes:15,enabled:false}),4)
+ })
+ it.each(['',0,-1,1.5,1441])('rejects invalid pause duration %s',async(value)=>{
+  const w=await open('zh')
+  await w.get('[data-testid="pause-minutes"]').setValue(value)
+  await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
+  expect(api.savePerformance).not.toHaveBeenCalled()
+  expect(w.get('[role="alert"]').text()).toContain('1–1440')
+ })
  it('sends all directional thresholds and exact revision, with blank bounds as null',async()=>{
   const w=await open()
   await w.get('[data-testid="monitor-enabled"]').setValue(true)
@@ -28,7 +56,7 @@ describe('Account performance dialog',()=>{
   await w.get('[data-testid="degradation-max"]').setValue('25')
   await w.get('[data-testid="ttft-max"]').setValue('5000')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{enabled:true,tps:{min:10,max:null},degradation:{min:null,max:25},ttft:{min:null,max:5000},upstream_error:{min:null,max:null}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{enabled:true,pause_minutes:5,tps:{min:10,max:null},degradation:{min:null,max:25},ttft:{min:null,max:5000},upstream_error:{min:null,max:null}},4)
   expect(w.emitted('updated')).toHaveLength(1)
  })
  it('rejects inverted or invalid percentage bounds',async()=>{
@@ -51,7 +79,7 @@ describe('Account performance dialog',()=>{
   expect(w.get('[data-testid="upstream-threshold-samples"]').text()).toContain('1 / observed responses 2')
   await w.get('[data-testid="upstream_error-max"]').setValue('12.5')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{...configured.config,upstream_error:{min:0,max:12.5}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{...configured.config,pause_minutes:0,upstream_error:{min:0,max:12.5}},4)
  })
  it('defaults older responses without upstream bounds to off and preserves their other bounds',async()=>{
   const config={enabled:true,tps:{min:5,max:50},degradation:{min:0,max:20},ttft:{min:null,max:3000}}
@@ -60,7 +88,7 @@ describe('Account performance dialog',()=>{
   expect(w.get<HTMLInputElement>('[data-testid="upstream_error-min"]').element.value).toBe('')
   expect(w.get<HTMLInputElement>('[data-testid="upstream_error-max"]').element.value).toBe('')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{...config,upstream_error:{min:null,max:null}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{...config,pause_minutes:0,upstream_error:{min:null,max:null}},4)
  })
  it.each([[-0.1,''],['',100.1],[50,40]])('rejects invalid upstream percentage bounds %s / %s',async(min,max)=>{
   const w=await open()

@@ -63,6 +63,38 @@ func TestSharedWindowDedupRecoveryAndGap(t *testing.T) {
 	_, err = a.Snapshot(ctx, 7, "generation1", 5)
 	require.Error(t, err)
 }
+func TestObserverSharedNamedTerminal(t *testing.T) {
+	input := "event: response.completed\ndata: {\"response\":{\"output\":\"" + strings.Repeat("x", 70000) + "\"}}\n\n"
+	var got Outcome
+	body := ObserveBody(io.NopCloser(strings.NewReader(input)), context.Background(), 200, true, "responses", nil, func(result Outcome) { got = result })
+	body.Shared = true
+	_, err := io.Copy(io.Discard, body)
+	require.NoError(t, err)
+	require.Equal(t, Outcome{Known: true}, got)
+}
+
+func TestObserverSharedTerminalWithoutEOF(t *testing.T) {
+	for payload, expected := range map[string]Outcome{
+		`{"type":"response.done"}`:      {Known: true},
+		`{"type":"response.completed"}`: {Known: true},
+		`{"type":"response.failed"}`:    {Known: true, Failed: true},
+		`{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}`: {},
+		`{"type":"response.created"}`: {},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var outcomes []Outcome
+		input := "data: " + payload + "\n\n"
+		body := ObserveBody(io.NopCloser(strings.NewReader(input)), ctx, 200, true, "responses", nil, func(result Outcome) { outcomes = append(outcomes, result) })
+		body.Shared = true
+		buffer := make([]byte, len(input))
+		_, err := io.ReadFull(body, buffer)
+		require.NoError(t, err)
+		cancel()
+		require.NoError(t, body.Close())
+		require.Equal(t, []Outcome{expected}, outcomes)
+	}
+}
+
 func TestObserverPreservesPayloadAndFinalOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

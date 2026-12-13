@@ -62,6 +62,10 @@ func (s *Store) Record(account int64, status int, at time.Time) {
 // Snapshot scans the bounded ring once for the entire account page. Bounds
 // are inclusive and use response-header receipt time, not usage inserts.
 func (s *Store) Snapshot(ids []int64, since, now time.Time) map[int64]Evidence {
+	return s.SnapshotWithStarts(ids, since, now, nil)
+}
+
+func (s *Store) SnapshotWithStarts(ids []int64, since, now time.Time, starts map[int64]time.Time) map[int64]Evidence {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	observed := s.observedSince
@@ -71,12 +75,16 @@ func (s *Store) Snapshot(ids []int64, since, now time.Time) map[int64]Evidence {
 	}
 	out := make(map[int64]Evidence, len(ids))
 	for _, id := range ids {
-		out[id] = Evidence{Source: "process_local_http_responses", ObservedSince: observed, WindowComplete: !observed.After(since)}
+		accountSince := since
+		if starts[id].After(accountSince) {
+			accountSince = starts[id]
+		}
+		out[id] = Evidence{Source: "process_local_http_responses", ObservedSince: observed, WindowComplete: !observed.After(accountSince)}
 	}
 	for i := 0; i < s.size; i++ {
 		v := s.samples[i]
 		e, ok := out[v.account]
-		if !ok || v.at.Before(since) || v.at.After(now) || v.at.Before(cutoff) {
+		if !ok || v.at.Before(since) || v.at.Before(starts[v.account]) || v.at.After(now) || v.at.Before(cutoff) {
 			continue
 		}
 		e.Total++

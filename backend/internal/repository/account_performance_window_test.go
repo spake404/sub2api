@@ -29,7 +29,7 @@ func TestAccountPerformanceWindowChangesApplyToReadsAndEvaluation(t *testing.T) 
 			if evaluate {
 				mock.ExpectBegin()
 				mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-				mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, false, 0))
+				mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 			}
 			mock.ExpectQuery("SELECT value FROM settings").WithArgs(service.SettingKeyAccountPerformanceWindowMinutes).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(window.value))
 			since := now.Add(-time.Duration(window.minutes) * time.Minute)
@@ -57,7 +57,7 @@ func TestAccountPerformanceWindowReadFailureDoesNotEvaluateOrPause(t *testing.T)
 			defer func() { require.NoError(t, db.Close()) }()
 			mock.ExpectBegin()
 			mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-			mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(`{"enabled":true,"tps":{"min":10}}`, 1, false, 0))
+			mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(`{"enabled":true,"tps":{"min":10}}`, 1, false, 0, nil))
 			query := mock.ExpectQuery("SELECT value FROM settings").WithArgs(service.SettingKeyAccountPerformanceWindowMinutes)
 			if invalid {
 				query.WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("0"))

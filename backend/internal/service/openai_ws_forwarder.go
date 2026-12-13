@@ -265,6 +265,9 @@ type OpenAIWSIngressHooks struct {
 	InitialTurnStartedAt time.Time
 	// InitialFrameArrivedAt precedes capture/preflight; separate from the legacy baseline.
 	InitialFrameArrivedAt time.Time
+	// InitialFrameReadMs records payload read duration (excluding idle wait) for the first frame.
+	InitialFrameReadMs *float64
+	InitialFrameBytes  *int64
 	// MaxReasoningEffort limits explicit reasoning effort values for this WS session.
 	MaxReasoningEffort string
 	// MaxReasoningEffortOverLimit is the access control when an explicit effort

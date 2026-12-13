@@ -11,6 +11,8 @@ import (
 // geminiImageModalityEnum 是 proto JSON 中 Modality.IMAGE 的整数枚举值。
 const geminiImageModalityEnum = 2
 
+const nanoBananaProModel = "nano-banana-pro"
+
 // GeminiImageGenerationDenied 判断 Gemini 系请求是否因分组关闭生图而必须拒绝。
 // 门禁只作用于后台展示该开关的 Gemini 系分组（gemini / antigravity / composite）；
 // 无分组的 Key 与其他平台分组不受影响。models 中任一名字属于生图模型，

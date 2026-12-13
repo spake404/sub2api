@@ -1,5 +1,6 @@
 <template>
   <div class="mt-4 space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="pool-error-guard">
+    <p class="text-xs text-gray-500">{{ t('accountPerformance.guardPriority') }}</p>
     <div class="flex items-center justify-between gap-3">
       <label class="input-label mb-0">{{ t('admin.accounts.poolErrorGuard.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.poolErrorGuard" :user-id="userId" /></label>
       <Toggle :model-value="modelValue.enabled" :aria-label="t('admin.accounts.poolErrorGuard.title')" data-testid="pool-guard-enabled" @update:model-value="update('enabled', $event)" />

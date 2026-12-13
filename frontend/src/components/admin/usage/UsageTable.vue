@@ -292,6 +292,11 @@
               >{{ formatUsageCacheRate(row) }}</span>
               <span v-else data-testid="latency-cache-rate" class="col-start-3 row-start-4 text-gray-400 dark:text-gray-500">-</span>
             </template>
+            <template v-for="metric in bodyMetrics(row)" :key="metric.label">
+              <span aria-hidden="true" class="col-start-1 w-1 self-stretch rounded-full bg-current" :class="metric.color"></span>
+              <span class="col-start-2 text-gray-400 dark:text-gray-500" :title="metric.hint">{{ metric.label }}</span>
+              <span class="col-start-3 font-medium tabular-nums" :class="metric.color" :title="metric.hint">{{ metric.value }}</span>
+            </template>
           </div>
         </template>
 
@@ -586,7 +591,7 @@ import UsageApiKeyName from './UsageApiKeyName.vue'
 import { observerUsageContext } from './observerUsageContext'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
+import { formatBytes, formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
@@ -825,6 +830,24 @@ const formatDuration = (ms: number | null | undefined): string => {
   const totalSec = Math.round(ms / 1000)
   if (totalSec < 3600) return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`
   return `${Math.floor(totalSec / 3600)}h ${Math.floor((totalSec % 3600) / 60)}m`
+}
+
+function metricColor(value: number | null | undefined, medium: number, high: number) {
+  if (value == null) return 'text-gray-400 dark:text-gray-500'
+  if (value >= high) return LATENCY_TEXT_CLASSES.critical
+  if (value >= medium) return LATENCY_TEXT_CLASSES.warn
+  return LATENCY_TEXT_CLASSES.good
+}
+
+function bodyMetrics(row: AdminUsageLog) {
+  const bytes = row.queue_timing?.request_body_bytes
+  const ms = row.queue_timing?.request_body_read_ms
+  return [
+    { label: t('usage.requestBodySize'), hint: t('usage.requestSizeScale'),
+      value: bytes == null ? '—' : formatBytes(bytes), color: metricColor(bytes, 256 * 1024, 1024 * 1024) },
+    { label: t('usage.requestBodyTime'), hint: t('usage.requestBodyHint') + ' ' + t('usage.requestUploadScale'),
+      value: ms == null ? '—' : ms < 1 ? '<1ms' : formatDuration(Math.round(ms)), color: metricColor(ms, 200, 1000) },
+  ]
 }
 
 const cacheRateTitle = (row: AdminUsageLog): string | undefined => {

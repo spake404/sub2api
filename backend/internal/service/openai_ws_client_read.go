@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
+	"math"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
@@ -12,9 +14,28 @@ import (
 
 type openAIWSClientReadResult struct {
 	receivedAt  time.Time
+	readMs      float64
 	messageType coderws.MessageType
 	payload     []byte
 	err         error
+}
+
+func readOpenAIWSClientFrameTimed(readCtx, clockCtx context.Context, conn *coderws.Conn) (coderws.MessageType, []byte, float64, error) {
+	messageType, reader, err := conn.Reader(readCtx)
+	if err != nil {
+		return 0, nil, 0, err
+	}
+	readStart := requesttiming.Now(clockCtx)
+	payload, err := io.ReadAll(reader)
+	elapsedMs := float64(requesttiming.Now(clockCtx).Sub(readStart)) / float64(time.Millisecond)
+	if elapsedMs < 0 {
+		elapsedMs = 0
+	}
+	readMs := math.Round(elapsedMs*100) / 100
+	if err != nil {
+		return 0, nil, 0, err
+	}
+	return messageType, payload, readMs, nil
 }
 
 // ReadOpenAIWSClientMessage keeps one reader alive while control events send
@@ -38,6 +59,7 @@ func ReadOpenAIWSClientMessage(
 }
 
 type openAIWSFrameArrivalKey struct{}
+type openAIWSFrameReadMsKey struct{}
 
 // ReadOpenAIWSClientMessageWithArrival samples receipt before capture/preflight
 // work. Existing callers keep the original read API and legacy timer baseline.
@@ -48,6 +70,19 @@ func ReadOpenAIWSClientMessageWithArrival(controlCtx context.Context, conn *code
 	var arrival time.Time
 	kind, payload, err := ReadOpenAIWSClientMessage(context.WithValue(controlCtx, openAIWSFrameArrivalKey{}, &arrival), conn, timeout, status, reason)
 	return kind, payload, arrival, err
+}
+
+// ReadOpenAIWSClientMessageWithTiming also reports the payload read duration
+// after the WebSocket message header arrives (excluding inter-turn idle wait).
+func ReadOpenAIWSClientMessageWithTiming(controlCtx context.Context, conn *coderws.Conn, timeout time.Duration, status coderws.StatusCode, reason string) (coderws.MessageType, []byte, time.Time, float64, error) {
+	if controlCtx == nil {
+		controlCtx = context.Background()
+	}
+	var arrival time.Time
+	var readMs float64
+	timedCtx := context.WithValue(context.WithValue(controlCtx, openAIWSFrameArrivalKey{}, &arrival), openAIWSFrameReadMsKey{}, &readMs)
+	kind, payload, err := ReadOpenAIWSClientMessage(timedCtx, conn, timeout, status, reason)
+	return kind, payload, arrival, readMs, err
 }
 
 // readOpenAIWSClientMessageWithTimeoutStart supports readers whose timeout
@@ -71,8 +106,8 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 
 	readDone := make(chan openAIWSClientReadResult, 1)
 	go func() {
-		messageType, payload, err := conn.Read(context.Background())
-		readDone <- openAIWSClientReadResult{messageType: messageType, payload: payload, err: err, receivedAt: requesttiming.Now(controlCtx)}
+		messageType, payload, readMs, err := readOpenAIWSClientFrameTimed(context.Background(), controlCtx, conn)
+		readDone <- openAIWSClientReadResult{messageType: messageType, payload: payload, err: err, receivedAt: requesttiming.Now(controlCtx), readMs: readMs}
 	}()
 
 	var timer *time.Timer
@@ -116,6 +151,9 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 			if result.err == nil {
 				if arrival, ok := controlCtx.Value(openAIWSFrameArrivalKey{}).(*time.Time); ok {
 					*arrival = result.receivedAt
+				}
+				if readMsPtr, ok := controlCtx.Value(openAIWSFrameReadMsKey{}).(*float64); ok {
+					*readMsPtr = result.readMs
 				}
 				capture := requestcapture.FromContext(controlCtx)
 				capture.SetProtocol("websocket")

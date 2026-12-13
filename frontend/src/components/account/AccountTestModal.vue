@@ -336,7 +336,7 @@ const previewImageUrl = ref('')
 const prioritizedGeminiModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3-pro-preview', 'gemini-2.0-flash']
 const supportsGeminiImageTest = computed(() => {
   const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gemini-') || !modelID.includes('-image')) return false
+  if (modelID !== 'nano-banana-pro' && !(modelID.startsWith('gemini-') && modelID.includes('-image'))) return false
 
   return props.account?.platform === 'gemini' || props.account?.platform === 'antigravity'
 })

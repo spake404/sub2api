@@ -35,7 +35,7 @@ describe('server latency display without pre-forward wait disclosure', () => {
       it(`keeps 2020/18950ms unchanged without 97ms in ${locale} ${audience} table or tooltip`, () => {
         const wrapper = mount(UsageTable, {
           props: {
-            data: [serverLatency], columns: [{ key: 'latency', label: 'Latency' }],
+            data: [{ ...serverLatency, queue_timing: { ...serverLatency.queue_timing!, request_body_bytes: 2048, request_body_read_ms: 12 } }], columns: [{ key: 'latency', label: 'Latency' }],
             cacheRateAudience: audience,
             showAccountBilling: audience === 'admin',
           }, global: global(locale),
@@ -43,6 +43,8 @@ describe('server latency display without pre-forward wait disclosure', () => {
         wrappers.push(wrapper)
         const latency = wrapper.get('[data-testid="latency-bar"]').element.parentElement!
         expect(latency.textContent).toContain('2.02s')
+        expect(latency.textContent).toContain('2 KB')
+        expect(latency.textContent).toContain('12ms')
         expect(latency.textContent).toContain('18.95s')
         expect(latency.textContent).not.toMatch(/97ms|pre-forward|转发前|queuePortion/)
         const titles = Array.from(latency.querySelectorAll('[title]')).map(node => node.getAttribute('title')).join(' ')

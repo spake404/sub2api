@@ -2176,6 +2176,8 @@ export interface UsageLog {
   first_token_ms: number | null
   queue_wait_ms?: number | null
   queue_timing?: {
+    request_body_bytes?: number
+    request_body_read_ms?: number
     status: string; source: string; scope: string; queue_clamped: boolean
     server_first_token_ms: number | null; server_duration_ms: number
     forward_first_token_ms: number | null; forward_duration_ms: number

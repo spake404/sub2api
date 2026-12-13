@@ -367,7 +367,7 @@ func TestOpenAIGatewayServiceParseOpenAIImagesRequest_AllowsGrokImageModels(t *t
 func TestOpenAIGatewayServiceParseOpenAIImagesRequest_AllowsGeminiAndBananaImageModels(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	for _, model := range []string{"gemini-3.1-flash-image", "banana2-4k"} {
+	for _, model := range []string{"gemini-3.1-flash-image", "banana2-4k", "nano-banana-pro"} {
 		t.Run(model, func(t *testing.T) {
 			body := []byte(fmt.Sprintf(`{"model":%q,"prompt":"draw a cat"}`, model))
 			req := httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(body))

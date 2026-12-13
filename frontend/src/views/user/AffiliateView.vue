@@ -38,7 +38,7 @@
           <div class="affiliate-airmail-bar h-2 w-full" aria-hidden="true"></div>
           <div class="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-[var(--ed-border)]">
             <!-- Left Half: Invitation Letter & Steps -->
-            <div class="flex flex-col justify-between p-6 sm:p-8 lg:p-9">
+            <div v-if="showRechargeRebate" class="flex flex-col justify-between p-6 sm:p-8 lg:p-9">
               <div>
                 <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ed-text-muted)]">
                   {{ t('editorial.affiliate.letterEyebrow') }}
@@ -77,8 +77,8 @@
             </div>
 
             <!-- Right Half: Rebate Postage Stamp + Code & Link -->
-            <div class="flex flex-col justify-between gap-8 border-t border-[var(--ed-border)] p-6 sm:p-8 lg:border-t-0 lg:p-9">
-              <div class="flex flex-col items-end text-right">
+            <div class="flex flex-col justify-between gap-8 border-t border-[var(--ed-border)] p-6 sm:p-8 lg:border-t-0 lg:p-9" :class="{ 'lg:col-span-2': !showRechargeRebate }">
+              <div v-if="showRechargeRebate" class="flex flex-col items-end text-right">
                 <div class="affiliate-stamp">
                   <div class="affiliate-stamp-inner">
                     <p class="text-[10px] font-medium tracking-wider opacity-85">
@@ -133,7 +133,7 @@
         </section>
 
         <!-- 4-Column Horizontal Stats & Transfer Strip -->
-        <section class="affiliate-stats-strip grid grid-cols-1 divide-y divide-dashed divide-[var(--ed-border-strong)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+        <section v-if="showRechargeRebate || detail.aff_quota > 0 || detail.aff_frozen_quota > 0" class="affiliate-stats-strip grid grid-cols-1 divide-y divide-dashed divide-[var(--ed-border-strong)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           <div class="px-2 py-5 sm:px-5">
             <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.stats.invitedUsers') }}</p>
             <p class="editorial-serif editorial-tabular mt-3 text-3xl font-medium text-[var(--ed-text)]">
@@ -201,7 +201,7 @@
                 <tr class="border-b border-[var(--ed-border)] text-xs text-[var(--ed-text-muted)]">
                   <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
                   <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.username') }}</th>
-                  <th class="px-3 py-2.5 text-right font-medium">{{ t('affiliate.invitees.columns.rebate') }}</th>
+                  <th v-if="showRechargeRebate" class="px-3 py-2.5 text-right font-medium">{{ t('affiliate.invitees.columns.rebate') }}</th>
                   <th class="px-3 py-2.5 font-medium">{{ t('affiliate.invitees.columns.joinedAt') }}</th>
                 </tr>
               </thead>
@@ -213,12 +213,56 @@
                 >
                   <td class="px-3 py-3.5 text-[var(--ed-text)]">{{ item.email || '-' }}</td>
                   <td class="px-3 py-3.5 text-[var(--ed-text-secondary)]">{{ item.username || '-' }}</td>
-                  <td class="editorial-tabular px-3 py-3.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
+                  <td v-if="showRechargeRebate" class="editorial-tabular px-3 py-3.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">{{ formatCurrency(item.total_rebate) }}</td>
                   <td class="editorial-tabular px-3 py-3.5 text-[var(--ed-text-secondary)]">{{ formatDateTime(item.created_at) || '-' }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section v-if="showAgentPanel" class="card space-y-5 rounded-2xl p-6">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h3 class="text-base font-semibold text-[var(--ed-text)]">{{ t('agentReseller.title') }}</h3>
+              <p class="mt-1 text-sm text-[var(--ed-text-secondary)]">{{ t('agentReseller.description') }}</p>
+            </div>
+            <div class="flex flex-wrap gap-4 text-sm">
+              <span>{{ t('agentReseller.total') }} <b>{{ formatCurrency(agentTotals.commission) }}</b></span>
+              <span>{{ t('agentReseller.pending') }} <b>{{ formatCurrency(agentTotals.pending) }}</b></span>
+              <span>{{ t('agentReseller.settled') }} <b>{{ formatCurrency(agentTotals.settled) }}</b></span>
+            </div>
+          </div>
+          <div class="overflow-x-auto rounded-xl border border-[var(--ed-border)]">
+            <table class="min-w-[690px] w-full text-sm">
+              <thead><tr class="bg-[var(--ed-surface-subtle)] text-left text-xs text-[var(--ed-text-muted)]"><th class="p-3">{{ t('agentReseller.group') }}</th><th class="p-3">{{ t('agentReseller.purchase') }}</th><th class="p-3">{{ t('agentReseller.sell') }}</th><th class="p-3">{{ t('agentReseller.customerCharge') }}</th><th class="p-3">{{ t('agentReseller.profit') }}</th><th class="p-3"></th></tr></thead>
+              <tbody>
+                <tr v-for="rate in agentRates" :key="rate.group_id" class="border-t border-[var(--ed-border)]">
+                  <td class="p-3">{{ rate.group_name }}</td><td class="p-3">{{ rate.purchase_multiplier }}</td>
+                  <td class="p-3"><input v-model.number="sellDrafts[rate.group_id]" class="input w-32" type="number" min="0" max="100" step="0.000001" /></td>
+                  <td class="p-3">{{ Number(sellDrafts[rate.group_id] ?? rate.sell_multiplier) }} × B</td>
+                  <td class="p-3 text-emerald-600">{{ Number((Number(sellDrafts[rate.group_id] ?? rate.sell_multiplier) - rate.purchase_multiplier).toFixed(6)) }} × B</td>
+                  <td class="p-3"><button class="btn btn-secondary btn-sm" :disabled="savingAgent || !rate.enabled || !agentEditingEnabled" @click="saveAgentRate(rate.group_id)">{{ savingAgent ? t('common.saving') : t('common.save') }}</button></td>
+                </tr>
+                <tr v-if="agentRates.length === 0"><td colspan="6" class="p-6 text-center text-[var(--ed-text-muted)]">{{ t('agentReseller.noGroups') }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-xs text-[var(--ed-text-muted)]">{{ t('agentReseller.formula') }}</p>
+          <div class="overflow-x-auto rounded-xl border border-[var(--ed-border)]">
+            <table class="min-w-[720px] w-full text-sm">
+              <thead><tr class="bg-[var(--ed-surface-subtle)] text-left text-xs text-[var(--ed-text-muted)]"><th class="p-3">{{ t('agentReseller.time') }}</th><th class="p-3">{{ t('agentReseller.customer') }}</th><th class="p-3">{{ t('agentReseller.group') }}</th><th class="p-3">{{ t('agentReseller.customerCharge') }}</th><th class="p-3">{{ t('agentReseller.profit') }}</th><th class="p-3">{{ t('agentReseller.status') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="entry in agentLedger" :key="entry.id" class="border-t border-[var(--ed-border)]">
+                  <td class="whitespace-nowrap p-3">{{ formatDateTime(entry.created_at) }}</td><td class="p-3">{{ entry.user_email || `#${entry.user_id}` }}</td><td class="p-3">{{ entry.group_name }}</td><td class="p-3">{{ formatCurrency(entry.actual_cost) }}</td>
+                  <td class="p-3" :class="entry.commission_amount < 0 ? 'text-red-600' : 'text-emerald-600'">{{ formatCurrency(entry.commission_amount) }}</td>
+                  <td class="p-3">{{ entry.kind === 'refund' ? t('agentReseller.reversal') : entry.settlement_status === 'settled' ? t('agentReseller.settled') : t('agentReseller.pending') }}</td>
+                </tr>
+                <tr v-if="agentLedger.length === 0"><td colspan="6" class="p-6 text-center text-[var(--ed-text-muted)]">{{ t('agentReseller.noLedger') }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <button class="btn btn-secondary" :disabled="savingAgent || !agentLedger.length" @click="loadMoreLedger">{{ t('agentReseller.loadMore') }}</button>
         </section>
       </template>
     </div>
@@ -226,7 +270,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -237,6 +281,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatCurrency, formatDateTime } from '@/utils/format'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import type { AgentGroupRate, AgentUsageSettlement } from '@/api/user'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -247,6 +292,14 @@ const loading = ref(true)
 const transferring = ref(false)
 const detail = ref<UserAffiliateDetail | null>(null)
 const siteBrand = computed(() => appStore.siteName || 'Sub2API')
+const showRechargeRebate = computed(() => appStore.cachedPublicSettings?.affiliate_enabled !== false)
+const showAgentPanel = computed(() => detail.value?.is_agent === true)
+const agentEditingEnabled = computed(() => appStore.cachedPublicSettings?.agent_reseller_enabled === true)
+const agentRates = ref<AgentGroupRate[]>([])
+const agentLedger = ref<AgentUsageSettlement[]>([])
+const agentTotals = ref({ commission: 0, pending: 0, settled: 0 })
+const sellDrafts = reactive<Record<number, number>>({})
+const savingAgent = ref(false)
 
 const inviteLink = computed(() => {
   if (!detail.value) return ''
@@ -272,12 +325,56 @@ async function loadAffiliateDetail(silent = false): Promise<void> {
   }
   try {
     detail.value = await userAPI.getAffiliateDetail()
+    if (detail.value.is_agent) await loadAgentData()
   } catch (error) {
     appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
   } finally {
     if (!silent) {
       loading.value = false
     }
+  }
+}
+
+async function loadAgentData(): Promise<void> {
+  try {
+    const [rates, ledger, totals] = await Promise.all([
+      userAPI.getMyAgentGroupRates(),
+      userAPI.getMyAgentSettlements(),
+      userAPI.getMyAgentTotals(),
+    ])
+    agentRates.value = rates
+    agentLedger.value = ledger
+    agentTotals.value = totals
+    for (const rate of rates) sellDrafts[rate.group_id] = rate.sell_multiplier
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('agentReseller.loadFailed')))
+  }
+}
+
+async function loadMoreLedger(): Promise<void> {
+  const last = agentLedger.value.at(-1)
+  if (!last || savingAgent.value) return
+  savingAgent.value = true
+  try {
+    agentLedger.value.push(...await userAPI.getMyAgentSettlements(100, last.id))
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('agentReseller.loadFailed')))
+  } finally {
+    savingAgent.value = false
+  }
+}
+
+async function saveAgentRate(groupId: number): Promise<void> {
+  if (savingAgent.value) return
+  savingAgent.value = true
+  try {
+    await userAPI.updateMyAgentSellMultiplier(groupId, Number(sellDrafts[groupId]))
+    appStore.showSuccess(t('agentReseller.saved'))
+    await loadAgentData()
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('agentReseller.saveFailed')))
+  } finally {
+    savingAgent.value = false
   }
 }
 

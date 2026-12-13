@@ -83,9 +83,9 @@ func TestAccountPerformanceUpstreamErrorEvaluateUsesDisplayedEvidence(t *testing
 			mock.ExpectBegin()
 			mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 			mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).
-				WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, false, 0))
+				WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 			read()
-			mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WithArgs(int64(7), now, "upstream_error").WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WithArgs(int64(7), now, "upstream_error", 0).WillReturnResult(sqlmock.NewResult(0, 1))
 			audit := mock.ExpectExec("INSERT INTO account_performance_events").WithArgs(int64(7), "pause", int64(0), int64(1), int64(1),
 				performancePauseEvidenceMatcher{t: t, windowStart: since, windowEnd: now, evidence: evidence})
 			if auditFails {
@@ -129,7 +129,7 @@ func TestAccountPerformanceUpstreamErrorEvaluateMissingAndBoundarySamples(t *tes
 			mock.ExpectBegin()
 			mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 			mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").
-				WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation"}).AddRow(string(raw), 1, false, 0))
+				WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 			mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("15"))
 			mock.ExpectQuery("WITH usage").WillReturnRows(performanceRow(cfg))
 			mock.ExpectRollback()

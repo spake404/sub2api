@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func (r *accountPerformanceRepository) Stop() {
 // own completion evidence; a latency sample does not establish stream success.
 const performanceMetricsSQL = `
 WITH usage AS (
- SELECT account_id,
+ SELECT usage_logs.account_id,
    AVG(output_tokens * 1000.0 / NULLIF(duration_ms, 0)) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps,
    COUNT(*) FILTER (WHERE output_tokens >= 2 AND duration_ms > 0) AS tps_n,
    AVG(first_token_ms) FILTER (WHERE stream AND output_tokens >= 2 AND first_token_ms BETWEEN 0 AND duration_ms) AS ttft,
@@ -64,10 +65,12 @@ WITH usage AS (
    COUNT(*) FILTER (WHERE input_tokens >= 0 AND cache_read_tokens >= 0 AND cache_creation_tokens >= 0
      AND input_tokens::numeric + cache_read_tokens + cache_creation_tokens > 0) AS cache_n
  FROM usage_logs
- WHERE account_id = ANY($1) AND created_at >= $2 AND created_at <= $3
+ LEFT JOIN account_performance_monitors reset ON reset.account_id=usage_logs.account_id
+ WHERE usage_logs.account_id = ANY($1) AND created_at >= $2 AND created_at <= $3
+   AND (reset.statistics_since IS NULL OR created_at - GREATEST(COALESCE(duration_ms,0),0) * INTERVAL '1 millisecond' >= reset.statistics_since)
    AND COALESCE(image_count, 0) = 0 AND COALESCE(image_output_tokens, 0) = 0
    AND COALESCE(billing_mode, 'token') NOT IN ('image','video')
- GROUP BY account_id
+ GROUP BY usage_logs.account_id
 ), rounds AS (
  SELECT p.account_id,p.id,r.quality_round_id,
  bool_or(r.pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' OR r.quality_judgment->>'verdict'='incorrect' AND r.status='failed' AND r.error_message IN ('answer_mismatch','state_degraded')
@@ -77,13 +80,14 @@ WITH usage AS (
     AND (COALESCE(r.pelican_config->>'question_kind','')<>'random_reasoning'
       OR r.pelican_config->'quality_batch'->>'decision'='passed'),false)) AS passed
  FROM scheduled_test_plans p JOIN scheduled_test_results r ON r.plan_id=p.id
+ LEFT JOIN account_performance_monitors reset ON reset.account_id=p.account_id
  WHERE p.account_id=ANY($1) AND p.enabled AND jsonb_typeof(p.pelican_config->'quality')='object'
  -- Probe records are created after execution. The indexed completion-time
  -- lower bound preserves the entire round (event-time HAVING below is final).
  AND r.created_at >= $2
  AND r.quality_round_id<>''
  GROUP BY p.account_id,p.id,r.quality_round_id
- HAVING MIN(r.started_at)>=$2 AND MAX(r.finished_at)<=$3 AND MIN(r.started_at)>=MAX(p.updated_at)
+ HAVING MIN(r.started_at)>=GREATEST($2,MAX(reset.statistics_since)) AND MAX(r.finished_at)<=$3 AND MIN(r.started_at)>=MAX(p.updated_at)
  AND bool_and(r.finished_at IS NOT NULL AND r.finished_at>=r.started_at)
  AND bool_and(r.quality_action NOT IN ('','stale_run','comparison_pending'))
  AND bool_and(COALESCE(r.pelican_config->>'parallel_count','1') ~ '^[1-8]$')
@@ -98,7 +102,7 @@ WITH usage AS (
  COUNT(*) FILTER(WHERE passed OR failed) AS quality_n FROM rounds GROUP BY account_id
 )
 SELECT ids.id,u.tps,COALESCE(u.tps_n,0),u.ttft,COALESCE(u.ttft_n,0),q.degraded,COALESCE(q.quality_n,0),
- COALESCE(m.config,'{}'),COALESCE(m.revision,0),COALESCE(m.paused,false),COALESCE(m.pause_generation,0),m.paused_at,COALESCE(m.reason,''),u.cache_percent,COALESCE(u.cache_n,0)
+ COALESCE(m.config,'{}'),COALESCE(m.revision,0),COALESCE(m.paused,false),COALESCE(m.pause_generation,0),m.paused_at,COALESCE(m.reason,''),u.cache_percent,COALESCE(u.cache_n,0),m.resume_at,m.statistics_since
 FROM unnest($1::bigint[]) ids(id)
 JOIN accounts a ON a.id=ids.id AND a.deleted_at IS NULL
 LEFT JOIN usage u ON u.account_id=ids.id LEFT JOIN quality q ON q.account_id=ids.id
@@ -148,7 +152,7 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 	for rows.Next() {
 		var m service.AccountPerformance
 		var config []byte
-		if err := rows.Scan(&m.AccountID, &m.AvgTPS, &m.TPSSamples, &m.AvgTTFTMs, &m.TTFTSamples, &m.DegradationPercent, &m.QualitySamples, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason, &m.AvgCachePercent, &m.CacheSamples); err != nil {
+		if err := rows.Scan(&m.AccountID, &m.AvgTPS, &m.TPSSamples, &m.AvgTTFTMs, &m.TTFTSamples, &m.DegradationPercent, &m.QualitySamples, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason, &m.AvgCachePercent, &m.CacheSamples, &m.ResumeAt, &m.StatisticsSince); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(config, &m.Config); err != nil {
@@ -162,12 +166,22 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 	}
 	// Read and the transactional evaluator share the exact process-local
 	// response store and configured window, including incomplete windows.
-	evidence := upstreamstats.Default.Snapshot(ids, since, now)
+	evidence := performanceUpstreamEvidence(ids, since, now, out)
 	for id, m := range out {
 		m.UpstreamError = evidence[id]
 		out[id] = m
 	}
 	return out, nil
+}
+
+func performanceUpstreamEvidence(ids []int64, since, now time.Time, metrics map[int64]service.AccountPerformance) map[int64]upstreamstats.Evidence {
+	starts := make(map[int64]time.Time)
+	for id, metric := range metrics {
+		if metric.StatisticsSince != nil {
+			starts[id] = *metric.StatisticsSince
+		}
+	}
+	return upstreamstats.Default.SnapshotWithStarts(ids, since, now, starts)
 }
 func (r *accountPerformanceRepository) Read(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountPerformance, error) {
 	if r.display == nil {
@@ -176,7 +190,7 @@ func (r *accountPerformanceRepository) Read(ctx context.Context, ids []int64, no
 	return r.readDisplay(ctx, ids, now)
 }
 func (r *accountPerformanceRepository) EnabledIDs(ctx context.Context) ([]int64, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT m.account_id FROM account_performance_monitors m JOIN accounts a ON a.id=m.account_id WHERE m.config->>'enabled'='true' AND NOT m.paused AND a.deleted_at IS NULL ORDER BY m.account_id`)
+	rows, err := r.db.QueryContext(ctx, `SELECT m.account_id FROM account_performance_monitors m JOIN accounts a ON a.id=m.account_id WHERE ((m.config->>'enabled'='true' AND NOT m.paused) OR (m.paused AND m.resume_at<=NOW())) AND a.deleted_at IS NULL ORDER BY m.account_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +256,7 @@ func (r *accountPerformanceRepository) Save(ctx context.Context, id int64, c ser
 		return err
 	}
 	var gen int64
-	err = tx.QueryRowContext(ctx, `UPDATE account_performance_monitors SET config=$2,revision=revision+1,updated_at=NOW() WHERE account_id=$1 AND revision=$3 RETURNING pause_generation`, id, string(raw), revision).Scan(&gen)
+	err = tx.QueryRowContext(ctx, `UPDATE account_performance_monitors SET config=$2,revision=revision+1,updated_at=NOW(),resume_at=CASE WHEN paused AND $4::int>0 THEN CASE WHEN resume_at IS NOT NULL AND COALESCE((config->>'pause_minutes')::int,0)=$4 THEN resume_at ELSE NOW()+$4::int*INTERVAL '1 minute' END ELSE NULL END WHERE account_id=$1 AND revision=$3 RETURNING pause_generation`, id, string(raw), revision, c.PauseMinutes).Scan(&gen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrPerformanceConflict
 	}
@@ -283,7 +297,7 @@ func (r *accountPerformanceRepository) Release(ctx context.Context, id, revision
 		return err
 	}
 	// Explicit release disables evaluation atomically; no old evaluator can re-pause.
-	res, err := tx.ExecContext(ctx, `UPDATE account_performance_monitors SET paused=false,paused_at=NULL,reason='',config=jsonb_set(config,'{enabled}','false'),revision=revision+1,updated_at=NOW() WHERE account_id=$1 AND revision=$2 AND pause_generation=$3 AND paused`, id, revision, generation)
+	res, err := tx.ExecContext(ctx, `UPDATE account_performance_monitors SET paused=false,paused_at=NULL,resume_at=NULL,statistics_since=NOW(),reason='',config=jsonb_set(config,'{enabled}','false'),revision=revision+1,updated_at=NOW() WHERE account_id=$1 AND revision=$2 AND pause_generation=$3 AND paused`, id, revision, generation)
 	if err != nil {
 		return err
 	}
@@ -299,6 +313,19 @@ func (r *accountPerformanceRepository) Release(ctx context.Context, id, revision
 	}
 	return tx.Commit()
 }
+func (r *accountPerformanceRepository) sharedEvidence(ctx context.Context, metrics *service.AccountPerformance) {
+	if !metrics.Config.UsesSharedGuard() || r.poolGuard == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	version := performanceGuardVersion(metrics.Revision, metrics.PauseGeneration)
+	evidence, err := r.poolGuard.store.CompletedSnapshot(ctx, metrics.AccountID, version, metrics.Config.SharedGuard.WindowMinutes)
+	if err == nil {
+		metrics.SharedError = &evidence
+	}
+}
+
 func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -316,8 +343,9 @@ func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, n
 	var raw []byte
 	var revision, gen int64
 	var paused bool
+	var resumeAt *time.Time
 	// Multiple instances skip claimed rows. Configuration and release use the same lock.
-	err = tx.QueryRowContext(ctx, `SELECT config,revision,paused,pause_generation FROM account_performance_monitors WHERE account_id=$1 FOR UPDATE SKIP LOCKED`, id).Scan(&raw, &revision, &paused, &gen)
+	err = tx.QueryRowContext(ctx, `SELECT config,revision,paused,pause_generation,resume_at FROM account_performance_monitors WHERE account_id=$1 FOR UPDATE SKIP LOCKED`, id).Scan(&raw, &revision, &paused, &gen, &resumeAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -328,7 +356,24 @@ func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, n
 	if err = json.Unmarshal(raw, &cfg); err != nil {
 		return err
 	}
-	if !cfg.Enabled || paused {
+	if paused {
+		if resumeAt == nil || now.Before(*resumeAt) {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE account_performance_monitors SET paused=false,paused_at=NULL,resume_at=NULL,statistics_since=$2,reason='',revision=revision+1,updated_at=NOW() WHERE account_id=$1`, id, now)
+		if err != nil {
+			return err
+		}
+		evidence, err := json.Marshal(map[string]any{"statistics_since": now, "scheduled_resume_at": resumeAt})
+		if err != nil {
+			return err
+		}
+		if err = performanceAudit(ctx, tx, id, "resume", 0, revision+1, gen, evidence); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if !cfg.Enabled {
 		return nil
 	}
 	if err = cfg.Validate(); err != nil {
@@ -339,11 +384,19 @@ func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, n
 		return err
 	}
 	m := metrics[id]
+	r.sharedEvidence(ctx, &m)
+	if cfg.UsesSharedGuard() && cfg.SharedGuard.Mode == "observe" && m.SharedError != nil {
+		slog.Info("performance guard comparison", "account_id", id, "local_total", m.UpstreamError.Total, "local_failed", m.UpstreamError.Failures, "shared_total", m.SharedError.Total, "shared_failed", m.SharedError.Failures, "excluded", m.SharedError.Excluded, "ready", m.SharedError.Ready)
+	}
 	reasons := m.Breaches()
 	if len(reasons) == 0 {
+		if err = tx.Rollback(); err != nil {
+			return err
+		}
+		r.display.publishSnapshot(ctx, performanceDisplayJob{id, int(m.WindowEnd.Sub(m.WindowStart) / time.Minute)}, m.WindowEnd, m, "")
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE account_performance_monitors SET paused=true,pause_generation=pause_generation+1,paused_at=$2,reason=$3,updated_at=NOW() WHERE account_id=$1`, id, now, strings.Join(reasons, ","))
+	_, err = tx.ExecContext(ctx, `UPDATE account_performance_monitors SET paused=true,pause_generation=pause_generation+1,paused_at=$2,reason=$3,updated_at=NOW(),resume_at=CASE WHEN $4::int>0 THEN $2::timestamptz+$4::int*INTERVAL '1 minute' ELSE NULL END WHERE account_id=$1`, id, now, strings.Join(reasons, ","), cfg.PauseMinutes)
 	if err != nil {
 		return err
 	}
@@ -354,7 +407,11 @@ func (r *accountPerformanceRepository) Evaluate(ctx context.Context, id int64, n
 	if err = performanceAudit(ctx, tx, id, "pause", 0, revision, gen+1, evidence); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	r.display.publishSnapshot(ctx, performanceDisplayJob{id, int(m.WindowEnd.Sub(m.WindowStart) / time.Minute)}, m.WindowEnd, m, "")
+	return nil
 }
 
 func (r *accountPerformanceRepository) Events(ctx context.Context, id int64) ([]service.PerformanceEvent, error) {

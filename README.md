@@ -4,7 +4,7 @@
 
 # Sub2API
 
-[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](https://golang.org/)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7+-DC382D.svg)](https://redis.io/)
@@ -55,7 +55,7 @@
 
 ## spake404/sub2api 定制更新汇总
 
-本仓库在同步上游 `ranxi2001/sub2api`（当前基线 `v2.27.1`）的基础上，新增并持续维护以下定制功能：
+本仓库基于上游 `ranxi2001/sub2api` 持续同步并独立发布（当前同步至 `v2.28.8`），同时维护以下 fork 定制功能：
 
 - **上游同步与独立发版**：将更新检查、回滚路径及每日自动同步打包工作流切换至 `spake404/sub2api` 仓库。
 - **账户工作台与活动轮播**：
@@ -72,7 +72,11 @@
 
 ## 本仓库的维护方向
 
-本仓库是 `ranxi2001/sub2api` 的独立生产 fork，基于 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 按需同步。应用功能、上游修复、Release 和生产验证都以 `production` 分支为准；不会用上游默认分支或 tag 直接覆盖本 fork 的生产历史。
+本仓库是 `ranxi2001/sub2api` 的独立生产 fork，基于 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 按需同步。应用功能、上游修复、Release 和生产验证都以 `production` 分支为准；不会用上游默认分支或 tag 直接覆盖本 fork 的生产历史。持续维护团队协作、白标分站、智能运维、客户工作台、多节点管理及渠道/媒体定价；对应入口按管理员开关和站点权限显示。
+
+- **团队与白标分站**：支持团队成员、邀请、共享钱包、配额与团队 API Key；分站支持自有品牌、域名验证、渠道可见性、销售定价和结算账本。分站使用主站统一收款，登记结算不会自动打款。
+- **媒体与多节点运维**：集中管理图片/视频账号、分组与价卡；多节点面板支持节点状态、流量排空和滚动升级，须先配置独立执行器及外部负载均衡就绪检查。
+- **模型广场与客户工作台**：展示分组及模型定价，支持按平台、分组、倍率筛选；充值估算器模型可按组配置，并按用户可见范围返回。
 
 - **DeepSeek 与 Codex 适配**：支持 Responses 到 Chat Completions 的转换、工具调用历史和上下文压缩兼容。配置模型映射后，可通过切换 API Key 分组使用 DeepSeek，沿用客户端配置。[操作教程](https://tosky.io/docs/?doc=deepseek-switch-group)
 - **账号质量运维**：维护定时答题检测、判题记录、失败处置和自动恢复，支持按模型隔离及全部检测模型失败时移出指定分组。检测结果以实际回答和判题证据为准，不以票据形态判断质量。
@@ -88,6 +92,8 @@
 ## 项目概述
 
 Sub2API 是一个 AI API 网关平台，用于分发和管理 AI 产品订阅的 API 配额。用户通过平台生成的 API Key 调用上游 AI 服务，平台负责鉴权、计费、负载均衡和请求转发。
+
+管理员可从「媒体生成」集中管理图片、视频账号、分组与价卡；团队、白标分站及多节点功能按部署配置启用。参阅[媒体生成管理](docs/media-generation.md)和[多机部署与验收](deploy/traffic/README.md)。
 
 ## 核心功能
 

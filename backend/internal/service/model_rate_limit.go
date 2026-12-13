@@ -290,7 +290,7 @@ func antigravityModelRateLimitKeys(account *Account, model string) []string {
 
 func isAntigravityGeminiImageModel(model string) bool {
 	normalized := normalizeAntigravityModelName(model)
-	return strings.HasPrefix(normalized, "gemini-") && strings.Contains(normalized, "-image")
+	return normalized == nanoBananaProModel || strings.HasPrefix(normalized, "gemini-") && strings.Contains(normalized, "-image")
 }
 
 func (a *Account) modelRateLimitResetAt(scope string) *time.Time {

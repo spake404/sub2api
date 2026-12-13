@@ -18,10 +18,41 @@
             <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="t('accountPerformance.'+metric, { minutes: windowMinutes })+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
           </tr></tbody>
         </table>
+        <fieldset class="space-y-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-600">
+          <label class="flex flex-wrap items-center justify-between gap-2">{{ t('accountPerformance.guardMode') }}
+            <select v-model="guardMode" class="input w-auto" data-testid="guard-mode">
+              <option value="local">{{ t('accountPerformance.mode_local') }}</option>
+              <option value="observe">{{ t('accountPerformance.mode_observe') }}</option>
+              <option value="active">{{ t('accountPerformance.mode_active') }}</option>
+            </select>
+          </label>
+          <template v-if="guardMode !== 'local'">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label>{{ t('accountPerformance.guardWindow') }}<input v-model.number="guardWindow" type="number" min="1" max="60" class="input mt-1" data-testid="guard-window"></label>
+              <label>{{ t('accountPerformance.guardSamples') }}<input v-model.number="guardSamples" type="number" min="2" max="10000" class="input mt-1" data-testid="guard-samples"></label>
+            </div>
+            <label class="flex items-center gap-2"><input v-model="streams" type="checkbox">{{ t('accountPerformance.guardStream') }}</label>
+            <label class="flex items-center gap-2"><input v-model="excludeRejected" type="checkbox">{{ t('accountPerformance.guardExclude') }}</label>
+            <p class="text-xs text-gray-500">{{ t('accountPerformance.guardHint') }}</p>
+            <p v-if="metrics.shared_error" class="text-xs" data-testid="shared-evidence">
+              {{ t('accountPerformance.guardCounts', metrics.shared_error) }} · {{ !metrics.shared_error.ready ? t('accountPerformance.guardGap') : metrics.shared_error.total < (metrics.config.shared_guard?.min_samples ?? 20) ? t('accountPerformance.guardWaiting') : (metrics.shared_error.failures * 100 / metrics.shared_error.total).toFixed(2) + '%' }}
+            </p>
+            <p v-else class="text-xs text-gray-500">{{ t('accountPerformance.uncollected') }}</p>
+          </template>
+        </fieldset>
+        <label class="flex items-center gap-2 text-sm"><input v-model="manual" type="checkbox" data-testid="manual-release">{{ t('accountPerformance.guardManual') }}</label>
+        <label v-if="!manual" class="flex items-center gap-3 text-sm">
+          <span>{{ t('accountPerformance.pauseMinutes') }}</span>
+          <input v-model="pauseMinutes" type="number" min="1" max="1440" step="1" class="input w-24" data-testid="pause-minutes" :aria-label="t('accountPerformance.pauseMinutes')">
+          <span>{{ t('accountPerformance.minutesUnit') }}</span>
+        </label>
+        <p v-if="!manual" class="text-xs text-gray-500">{{ t('accountPerformance.timedResumeNote') }}</p>
+        <p v-if="metrics.paused && metrics.resume_at" class="text-sm text-amber-600" data-testid="resume-at">{{ t('accountPerformance.resumeAt', { time: new Date(metrics.resume_at).toLocaleString() }) }}</p>
+        <p v-if="metrics.statistics_since" class="text-xs text-gray-500" data-testid="statistics-since">{{ t('accountPerformance.statisticsSince', { time: new Date(metrics.statistics_since).toLocaleString() }) }}</p>
         <p class="text-xs text-gray-500">{{ t('accountPerformance.semantics', { minutes: windowMinutes }) }}</p>
         <p class="text-xs text-gray-500">{{ t('accountPerformance.qualityNote') }}</p>
         <p class="text-xs text-gray-500" data-testid="upstream-threshold-samples">{{ t('accountPerformance.upstreamThresholdSamples', { failures: metrics.upstream_error?.failures ?? '—', total: metrics.upstream_error?.total ?? '—' }) }}</p>
-        <p class="text-xs text-gray-500" data-testid="upstream-threshold-note">{{ t('accountPerformance.upstreamThresholdNote', { minutes: windowMinutes }) }}</p>
+        <p v-if="guardMode !== 'active'" class="text-xs text-gray-500" data-testid="upstream-threshold-note">{{ t('accountPerformance.upstreamThresholdNote', { minutes: windowMinutes }) }}</p>
         <p class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{{ t('accountPerformance.latchNote') }}</p>
         <h4 class="text-sm font-semibold">{{ t('accountPerformance.audit') }}</h4>
         <p v-if="auditError" class="text-xs text-red-600">{{ t('accountPerformance.auditUnavailable') }}</p>
@@ -51,6 +82,9 @@ const {t}=useI18n()
 const metrics=ref<AccountPerformance|null>(null),events=ref<PerformanceEvent[]>([])
 const windowMinutes = computed(() => performanceWindowMinutes(metrics.value ?? undefined))
 const config=ref<PerformanceConfig>(emptyPerformanceConfig())
+const pauseMinutes=ref<string|number>(5)
+const guardMode=ref<'local'|'active'|'observe'>('local')
+const guardWindow=ref(5),guardSamples=ref(20),streams=ref(true),excludeRejected=ref(true),manual=ref(false)
 const loading=ref(false),busy=ref(false),error=ref(''),auditError=ref(false)
 const metricKeys=['tps','degradation','ttft','upstream_error'] as const,bounds=['min','max'] as const
 const fields=reactive<Record<typeof metricKeys[number],Record<typeof bounds[number],string|number>>>({tps:{min:'',max:''},degradation:{min:'',max:''},ttft:{min:'',max:''},upstream_error:{min:'',max:''}})
@@ -61,6 +95,14 @@ async function reload(){
   const data=await adminAPI.accounts.getPerformance([props.accountId]);const m=data[props.accountId]
   if(!m)throw new Error('missing account metrics')
   metrics.value=m;config.value={...emptyPerformanceConfig(),...m.config}
+  pauseMinutes.value=m.config.pause_minutes || 5
+  manual.value=!m.config.pause_minutes && (m.config.enabled || m.config.pause_minutes === 0)
+  const guard=m.config.shared_guard
+  guardMode.value=guard?.mode ?? (m.revision === 0 ? 'active' : 'local')
+  guardWindow.value=guard?.window_minutes ?? 5
+  guardSamples.value=guard?.min_samples ?? 20
+  streams.value=!guard?.http_only
+  excludeRejected.value=!guard?.count_rejected
   for(const key of metricKeys)for(const bound of bounds)fields[key][bound]=m.config[key]?.[bound]??''
   auditError.value=false
   try{events.value=await adminAPI.accounts.getPerformanceEvents(props.accountId)}catch{auditError.value=true}
@@ -68,6 +110,13 @@ async function reload(){
 }
 async function save(){
  const next=emptyPerformanceConfig();next.enabled=config.value.enabled
+ const duration=Number(pauseMinutes.value)
+ if(!manual.value && (!Number.isInteger(duration)||duration<1||duration>1440)){error.value=t('accountPerformance.pauseMinutesInvalid');return}
+ next.pause_minutes=manual.value ? 0 : duration
+ if(guardMode.value !== 'local'){
+  if(!Number.isInteger(guardWindow.value)||guardWindow.value<1||guardWindow.value>60||!Number.isInteger(guardSamples.value)||guardSamples.value<2||guardSamples.value>10000){error.value=t('accountPerformance.guardInvalid');return}
+  next.shared_guard={mode:guardMode.value,window_minutes:guardWindow.value,min_samples:guardSamples.value,http_only:!streams.value,count_rejected:!excludeRejected.value}
+ }
  for(const key of metricKeys){
   for(const bound of bounds){const raw=fields[key][bound];next[key][bound]=raw===''?null:Number(raw)}
   const {min,max}=next[key]

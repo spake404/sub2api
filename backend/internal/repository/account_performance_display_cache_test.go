@@ -33,7 +33,7 @@ func seedDisplay(t *testing.T, c *accountPerformanceDisplayCache, j performanceD
 }
 func expectDisplayMetadata(mock sqlmock.Sqlmock, minutes string, paused bool) {
 	mock.ExpectQuery("SELECT value FROM settings").WithArgs(service.SettingKeyAccountPerformanceWindowMinutes).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(minutes))
-	mock.ExpectQuery("SELECT a.id,COALESCE").WithArgs("{7}").WillReturnRows(sqlmock.NewRows([]string{"id", "config", "revision", "paused", "generation", "at", "reason"}).AddRow(7, `{"enabled":true}`, 12, paused, 3, nil, ""))
+	mock.ExpectQuery("SELECT a.id,COALESCE").WithArgs("{7}").WillReturnRows(sqlmock.NewRows([]string{"id", "config", "revision", "paused", "generation", "at", "reason", "resume_at", "statistics_since"}).AddRow(7, `{"enabled":true}`, 12, paused, 3, nil, "", nil, nil))
 }
 
 func TestAccountPerformanceDisplayColdReadNeverWaitsForHistory(t *testing.T) {
@@ -217,4 +217,105 @@ func TestAccountPerformanceDisplayRefreshUsesReadOnlyDatabaseBudget(t *testing.T
 	repo.display.refresh([]performanceDisplayJob{{7, 60}})
 	require.Equal(t, int64(1), client.Exists(context.Background(), repo.display.key(performanceDisplayJob{7, 60})).Val())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAccountPerformanceEvaluationPopulatesDisplayCache(t *testing.T) {
+	for _, scenario := range []string{"healthy", "paused", "audit_failure", "commit_failure", "redis_failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			server, client := displayRedis(t)
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			cache := newAccountPerformanceDisplayCache(client, "evaluation", nil)
+			defer cache.stop()
+			repo := &accountPerformanceRepository{db: db, display: cache}
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			minimum := 10.0
+			cfg := service.PerformanceConfig{Enabled: true, TPS: service.PerformanceBounds{Min: &minimum}}
+			raw, err := json.Marshal(cfg)
+			require.NoError(t, err)
+			tps := 42.0
+			breached := scenario == "paused" || scenario == "audit_failure" || scenario == "commit_failure"
+			if breached {
+				tps = 5
+			}
+			mock.ExpectBegin()
+			mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+			mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
+			mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("15"))
+			mock.ExpectQuery("WITH usage").WithArgs("{7}", now.Add(-15*time.Minute), now).WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, tps, 9, 200, 8, 0, 3, string(raw), 1, false, 0, nil, "", 60, 7, nil, nil))
+			if breached {
+				mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WillReturnResult(sqlmock.NewResult(0, 1))
+				audit := mock.ExpectExec("INSERT INTO account_performance_events")
+				if scenario == "audit_failure" {
+					audit.WillReturnError(errors.New("audit unavailable"))
+					mock.ExpectRollback()
+				} else {
+					audit.WillReturnResult(sqlmock.NewResult(1, 1))
+					commit := mock.ExpectCommit()
+					if scenario == "commit_failure" {
+						commit.WillReturnError(errors.New("commit failed"))
+					}
+				}
+			} else {
+				mock.ExpectRollback()
+			}
+			if scenario == "redis_failure" {
+				server.Close()
+			}
+			err = repo.Evaluate(context.Background(), 7, now)
+			if scenario == "audit_failure" || scenario == "commit_failure" {
+				require.Error(t, err)
+				require.Zero(t, client.Exists(context.Background(), cache.key(performanceDisplayJob{7, 15})).Val())
+			} else {
+				require.NoError(t, err)
+				if scenario != "redis_failure" {
+					expectDisplayMetadata(mock, "15", breached)
+					got, readErr := repo.Read(context.Background(), []int64{7}, now.Add(time.Second))
+					require.NoError(t, readErr)
+					require.Equal(t, "ready", got[7].StatisticsStatus)
+					require.Equal(t, tps, *got[7].AvgTPS)
+					require.Equal(t, 60.0, *got[7].AvgCachePercent)
+					require.Equal(t, 200.0, *got[7].AvgTTFTMs)
+					require.Equal(t, 0.0, *got[7].DegradationPercent)
+					require.Equal(t, 9, got[7].TPSSamples)
+					require.Equal(t, breached, got[7].Paused)
+					require.Equal(t, now, *got[7].StatisticsUpdatedAt)
+					require.Equal(t, 15*time.Minute, got[7].WindowEnd.Sub(got[7].WindowStart))
+				}
+			}
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestAccountPerformanceEvaluationSnapshotWinsOverOlderRefresh(t *testing.T) {
+	_, client := displayRedis(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	cache := newAccountPerformanceDisplayCache(client, "evaluation", func(ctx context.Context, ids []int64, minutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return map[int64]service.AccountPerformance{7: {AccountID: 7}}, nil
+	})
+	defer cache.stop()
+	job := performanceDisplayJob{7, 60}
+	done := make(chan struct{})
+	go func() { cache.refresh([]performanceDisplayJob{job}); close(done) }()
+	<-started
+	now := time.Now().Add(time.Second)
+	tps := 42.0
+	require.NoError(t, client.Set(context.Background(), cache.key(job)+":retry", "1", time.Minute).Err())
+	cache.publishSnapshot(context.Background(), job, now, service.AccountPerformance{AvgTPS: &tps, TPSSamples: 9}, "")
+	close(release)
+	<-done
+	snapshots, backoff, err := cache.lookup(context.Background(), []performanceDisplayJob{job}, now)
+	require.NoError(t, err)
+	require.Equal(t, 42.0, *snapshots[7].TPS)
+	require.Equal(t, 9, snapshots[7].TPSSamples)
+	require.False(t, backoff[7])
 }

@@ -61,19 +61,28 @@ const degradationColor = (value: number | null | undefined) =>
  value != null && value > 100 ? uncollectedClass : metricColor(value, n => n > 0 ? 'critical' : 'good')
 const format=(n: number | null | undefined,unit:string,divisor=1) => n == null || !Number.isFinite(n) ? t('accountPerformance.uncollected') : (n/divisor).toFixed(divisor===1000?2:1)+unit
 const upstream = computed(() => props.metrics?.upstream_error)
+const shared = computed(() => props.metrics?.config?.enabled && props.metrics.config.shared_guard?.mode === 'active' ? props.metrics.config.shared_guard : undefined)
 const upstreamPercent = computed(() => {
+ if (shared.value) {
+  const evidence = props.metrics?.shared_error
+  return evidence?.ready && evidence.total > 0 ? 100 * evidence.failures / evidence.total : null
+ }
  const e = upstream.value
  if (!e || e.source !== 'process_local_http_responses' || !Number.isSafeInteger(e.total) || e.total <= 0 || !Number.isSafeInteger(e.failures) || e.failures < 0 || e.failures > e.total || e.percent == null || !Number.isFinite(e.percent)) return null
  return 100 * e.failures / e.total
 })
 const upstreamValue = computed(() => upstreamPercent.value == null
  ? t('accountPerformance.uncollected')
- : format(upstreamPercent.value, '%') + ' · ' + t('accountPerformance.localSample'))
+ : format(upstreamPercent.value, '%') + ' · ' + (shared.value ? t((props.metrics?.shared_error?.total ?? 0) < shared.value.min_samples ? 'accountPerformance.guardWaiting' : 'accountPerformance.sharedSample') : t('accountPerformance.localSample')))
 const upstreamColor = computed(() => {
  if (upstreamPercent.value == null || props.upstreamErrorThreshold === undefined) return uncollectedClass
  return upstreamErrorRateColorClass(upstreamPercent.value, props.upstreamErrorThreshold)
 })
 const upstreamTooltip = computed(() => {
+ if (shared.value) {
+  const evidence = props.metrics?.shared_error
+  return (evidence ? t('accountPerformance.guardCounts', evidence) : t('accountPerformance.uncollected')) + ' · ' + t('accountPerformance.guardPolicy', shared.value) + (evidence?.ready ? '' : ' · ' + t('accountPerformance.guardGap'))
+ }
  const e = upstream.value
  return t('accountPerformance.upstreamHTTPNote', { minutes: windowMinutes.value, failures: e?.failures ?? 0, total: e?.total ?? 0, since: e?.observed_since ?? '—', validity: t(e?.window_complete ? 'accountPerformance.localWindowComplete' : 'accountPerformance.partialHistory') })
 })

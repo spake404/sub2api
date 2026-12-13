@@ -558,7 +558,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 	if requestID, _ := parent.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
 		base = context.WithValue(base, ctxkey.RequestID, strings.TrimSpace(requestID))
 	}
-	return service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent)))
+	return service.CopyTeamRequestContext(parent, requesttiming.WithInboundBodyMeter(requesttiming.With(base, requesttiming.From(parent)), parent))
 }
 
 // wrapUsageRecordTaskContext 包装计费任务：复制请求级 context 值，并接管请求的在途余额预留引用。
@@ -3440,7 +3440,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	wsConn.SetReadLimit(clientReadLimit)
 
 	firstMessageTimeout := service.ResolveOpenAIWSClientFirstMessageTimeout(h.cfg)
-	msgType, firstMessage, firstFrameArrivedAt, err := service.ReadOpenAIWSClientMessageWithArrival(
+	msgType, firstMessage, firstFrameArrivedAt, firstFrameReadMs, err := service.ReadOpenAIWSClientMessageWithTiming(
 		ctx,
 		wsConn,
 		firstMessageTimeout,
@@ -3490,6 +3490,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		return
 	}
 	firstTurnStartedAt := requesttiming.Now(ctx)
+	initialUploadArrival := firstFrameArrivedAt
+	initialUploadBytes := int64(len(firstMessage))
 	if msgType != coderws.MessageText && msgType != coderws.MessageBinary {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "unsupported websocket message type")
 		return
@@ -4256,6 +4258,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			InitialRequestModel:         reqModel,
 			InitialTurnStartedAt:        firstTurnStartedAt,
 			InitialFrameArrivedAt:       firstFrameArrivedAt,
+			InitialFrameReadMs:          &firstFrameReadMs,
 			MaxReasoningEffort:          maxReasoningEffort,
 			MaxReasoningEffortOverLimit: maxReasoningEffortOverLimit,
 			ReasoningEffortMappings:     reasoningEffortMappings,
@@ -4633,6 +4636,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			// Carry that frame's timestamps into the new ingress attempt too.
 			hooks.InitialTurnStartedAt = firstTurnStartedAt
 			hooks.InitialFrameArrivedAt = firstFrameArrivedAt
+			hooks.InitialFrameReadMs = &firstFrameReadMs
+			hooks.InitialFrameBytes = &initialUploadBytes
+			if !firstFrameArrivedAt.Equal(initialUploadArrival) {
+				hooks.InitialFrameReadMs = nil
+				hooks.InitialFrameBytes = nil
+			}
 			initialDispatchStarted = true
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			if err == nil {

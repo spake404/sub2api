@@ -21,9 +21,10 @@ type accountResponseTransport struct{ base http.RoundTripper }
 func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	started := time.Now().UTC()
 	var guardDone func(poolguard.Outcome)
-	if isAccountInferenceRequest(req) && poolGuardProtocol(req) != "" {
+	var shared *service.PerformanceGuard
+	if isAccountInferenceRequest(req) {
 		if scope, ok := req.Context().Value(poolGuardContextKey{}).(poolGuardRequest); ok {
-			guardDone = scope.guard.begin(scope.caller, requestcapture.AccountFromContext(req.Context()))
+			guardDone = scope.guard.beginRequest(scope.caller, requestcapture.AccountFromContext(req.Context()), &shared)
 		}
 	}
 	resp, err := t.base.RoundTrip(req)
@@ -44,7 +45,7 @@ func (t *accountResponseTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 		service.ObserveOAuth429HTTP(req, requestcapture.AccountFromContext(req.Context()), resp.StatusCode, started)
 	}
-	observePoolGuard(req, resp, err, guardDone)
+	observePoolGuard(req, resp, err, guardDone, shared)
 	return resp, err
 }
 

@@ -9,7 +9,9 @@ export function performanceWindowMinutes(metrics?: Partial<AccountPerformance>):
 }
 
 export interface PerformanceConfig {
+ shared_guard?: { mode: 'observe' | 'active'; window_minutes: number; min_samples: number; http_only?: boolean; count_rejected?: boolean }
  enabled: boolean
+ pause_minutes?: number
  tps: PerformanceBounds
  degradation: PerformanceBounds
  ttft: PerformanceBounds
@@ -25,6 +27,7 @@ export interface UpstreamHTTPErrorEvidence {
  window_complete: boolean
 }
 export interface AccountPerformance {
+ shared_error?: { ready: boolean; total: number; failures: number; excluded: number; start_ms: number; end_ms: number }
  statistics_status?: 'ready' | 'stale' | 'pending' | 'unavailable'
  statistics_updated_at?: string
  upstream_error?: UpstreamHTTPErrorEvidence
@@ -42,13 +45,15 @@ export interface AccountPerformance {
  paused: boolean
  pause_generation: number
  paused_at: string | null
+ resume_at?: string | null
+ statistics_since?: string | null
  reason: string
  window_start: string
  window_end: string
 }
 export interface PerformanceEvent {
  id: number
- action: 'configure' | 'pause' | 'release'
+ action: 'configure' | 'pause' | 'release' | 'resume'
  actor_id: number | null
  revision: number
  pause_generation: number

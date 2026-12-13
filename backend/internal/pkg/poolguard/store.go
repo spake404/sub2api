@@ -211,7 +211,16 @@ local gap=tonumber(redis.call('GET',KEYS[3]) or '0')
 local pending=redis.call('ZCOUNT',KEYS[4],lo,ms)
 local total=redis.call('ZCOUNT',KEYS[1],lo,ms)
 local failed=redis.call('ZCOUNT',KEYS[2],lo,ms)
-return {total,failed,(gap>=lo or pending>0) and 0 or 1,lo,ms}`
+return {total,failed,(gap>=lo or pending>0) and 0 or 1,lo,ms,redis.call('ZCOUNT',KEYS[5],lo,ms)}`
+
+func (s *Store) RecordExcluded(ctx context.Context, account int64, version, event string) error {
+	return s.Redis.Eval(ctx, `local now=redis.call('TIME')
+local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
+redis.call('ZADD',KEYS[1],'NX',ms,ARGV[1])
+redis.call('ZREMRANGEBYRANK',KEYS[1],0,-10001)
+redis.call('PEXPIRE',KEYS[1],3660000)
+return 1`, []string{s.key(account, version) + ":excluded"}, event).Err()
+}
 
 const gapSnapshotLua = `
 local lo=tonumber(ARGV[3])
@@ -223,11 +232,19 @@ return (gap>=lo or unknown>=lo or overflow>=lo or publishing>0) and 0 or 1`
 
 const admissionSnapshotLua = `
 local lo=tonumber(ARGV[1])
-local pending=redis.call('ZCOUNT',KEYS[1],lo,'+inf')
+local pending=redis.call('ZCOUNT',KEYS[1],lo,ARGV[2])
 local gap=tonumber(redis.call('GET',KEYS[2]) or '0')
 return {(pending>0 or gap>=lo) and 0 or 1,redis.call('GET',KEYS[3]) or '0'}`
 
 func (s *Store) Snapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
+	return s.snapshot(ctx, account, version, minutes, false)
+}
+
+func (s *Store) CompletedSnapshot(ctx context.Context, account int64, version string, minutes int) (Evidence, error) {
+	return s.snapshot(ctx, account, version, minutes, true)
+}
+
+func (s *Store) snapshot(ctx context.Context, account int64, version string, minutes int, completedOnly bool) (Evidence, error) {
 	var e Evidence
 	if s == nil || s.Redis == nil {
 		return e, fmt.Errorf("pool error evidence unavailable")
@@ -245,14 +262,14 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 		revision = "0"
 	}
 	window := int64(time.Duration(minutes) * time.Minute / time.Millisecond)
-	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap", k + ":pending"}, window).Slice()
+	v, err := s.Redis.Eval(ctx, snapshotLua, []string{k, k + ":failed", k + ":gap", k + ":pending", k + ":excluded"}, window).Slice()
 	if err != nil {
 		return e, err
 	}
-	if len(v) != 5 {
+	if len(v) != 6 {
 		return e, fmt.Errorf("invalid pool error evidence")
 	}
-	n := make([]int64, 5)
+	n := make([]int64, 6)
 	for i, x := range v {
 		n[i], err = strconv.ParseInt(fmt.Sprint(x), 10, 64)
 		if err != nil {
@@ -266,12 +283,16 @@ func (s *Store) Snapshot(ctx context.Context, account int64, version string, min
 	if err != nil {
 		return e, err
 	}
-	admitted, err := s.Redis.Eval(ctx, admissionSnapshotLua, []string{admission + ":pending", admission + ":gap", admission + ":revision"}, n[3]).Slice()
+	upper := "+inf"
+	if completedOnly {
+		upper = strconv.FormatInt(n[4], 10)
+	}
+	admitted, err := s.Redis.Eval(ctx, admissionSnapshotLua, []string{admission + ":pending", admission + ":gap", admission + ":revision"}, n[3], upper).Slice()
 	if err != nil {
 		return e, err
 	}
 	if len(admitted) != 2 {
 		return e, fmt.Errorf("invalid pool admission evidence")
 	}
-	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1 && ready == 1 && fmt.Sprint(admitted[0]) == "1" && fmt.Sprint(admitted[1]) == revision, StartMS: n[3], EndMS: n[4]}, nil
+	return Evidence{Total: n[0], Failures: n[1], Ready: n[2] == 1 && ready == 1 && fmt.Sprint(admitted[0]) == "1" && fmt.Sprint(admitted[1]) == revision, StartMS: n[3], EndMS: n[4], Excluded: n[5]}, nil
 }

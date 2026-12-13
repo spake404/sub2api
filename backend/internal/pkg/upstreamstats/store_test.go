@@ -6,6 +6,22 @@ import (
 	"time"
 )
 
+func TestResponseWindowAfterAccountResume(t *testing.T) {
+	now := time.Now()
+	store := NewStore(10, now.Add(-time.Hour))
+	resumed := now.Add(-time.Minute)
+	store.Record(7, 503, resumed.Add(-time.Second))
+	store.Record(7, 200, resumed)
+	store.Record(8, 503, resumed.Add(-time.Second))
+	metrics := store.SnapshotWithStarts([]int64{7, 8}, now.Add(-time.Hour), now, map[int64]time.Time{7: resumed})
+	if metrics[7].Total != 1 || metrics[7].Failures != 0 || metrics[7].Percent == nil || *metrics[7].Percent != 0 {
+		t.Fatalf("previous cycle counted after resume: %+v", metrics[7])
+	}
+	if metrics[8].Total != 1 || metrics[8].Failures != 1 {
+		t.Fatalf("other account window changed: %+v", metrics[8])
+	}
+}
+
 func TestResponseWindow(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	s := NewStore(8, now.Add(-2*time.Hour))

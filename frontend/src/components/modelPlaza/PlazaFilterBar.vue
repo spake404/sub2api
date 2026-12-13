@@ -6,8 +6,9 @@
         v-for="p in ['all', ...platforms]"
         :key="`platform-${p}`"
         type="button"
-        class="plaza-platform-pill inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-all"
+        class="plaza-platform-pill inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40"
         :class="platform === p ? 'plaza-platform-pill-active' : 'plaza-platform-pill-idle'"
+        :disabled="p !== 'all' && !platformEnabled(p)"
         @click="$emit('update:platform', p)"
       >
         <PlatformIcon v-if="p !== 'all'" :platform="p as GroupPlatform" size="xs" />
@@ -42,8 +43,9 @@
         v-for="g in visibleGroups"
         :key="`group-${g.id}`"
         type="button"
-        class="plaza-group-card flex min-w-[210px] flex-col justify-between rounded-2xl border px-4 py-3.5 text-left transition-all sm:min-w-[240px]"
+        class="plaza-group-card flex min-w-[210px] flex-col justify-between rounded-2xl border px-4 py-3.5 text-left transition-all disabled:cursor-not-allowed disabled:opacity-40 sm:min-w-[240px]"
         :class="groupId === g.id ? 'plaza-group-card-active' : 'plaza-group-card-idle'"
+        :disabled="!groupEnabled(g)"
         @click="$emit('update:groupId', g.id)"
       >
         <div class="flex items-center justify-between gap-2">
@@ -59,6 +61,32 @@
         <span class="editorial-tabular mt-1.5 text-xs text-[var(--ed-text-muted)]">
           {{ t('editorial.plaza.effectiveRate', { rate: g.rate }) }}
         </span>
+      </button>
+    </div>
+
+    <!-- 生效倍率筛选：与平台和分组互相联动，置灰项在当前条件下没有结果。 -->
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-xs font-semibold uppercase tracking-wider text-[var(--ed-text-muted)]">
+        {{ t('modelPlaza.filters.rateLabel') }}
+      </span>
+      <button
+        type="button"
+        class="rounded-full border px-3 py-1 text-sm font-medium transition"
+        :class="rate === 'all' ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900' : 'border-[var(--ed-border)] bg-[var(--ed-surface)] text-[var(--ed-text-secondary)]'"
+        @click="$emit('update:rate', 'all')"
+      >
+        {{ t('modelPlaza.filters.all') }}
+      </button>
+      <button
+        v-for="value in rates"
+        :key="`rate-${value}`"
+        type="button"
+        class="rounded-full border px-3 py-1 font-mono text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
+        :class="rate === value ? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900' : 'border-[var(--ed-border)] bg-[var(--ed-surface)] text-[var(--ed-text-secondary)]'"
+        :disabled="!rateEnabled(value)"
+        @click="$emit('update:rate', value)"
+      >
+        {{ value }}x
       </button>
     </div>
 
@@ -100,8 +128,11 @@ const props = defineProps<{
   platforms: string[]
   /** 全量分组(含平台与生效倍率)。 */
   groups: Array<{ id: number; name: string; platform: string; rate: number }>
+  /** 全量生效倍率去重升序。 */
+  rates: number[]
   platform: string
   groupId: number | 'all'
+  rate: number | 'all'
   /** 模型名搜索词(纯前端过滤)。 */
   search: string
 }>()
@@ -109,6 +140,7 @@ const props = defineProps<{
 defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
+  'update:rate': [value: number | 'all']
   'update:search': [value: string]
 }>()
 
@@ -117,8 +149,29 @@ const { t } = useI18n()
 const visibleGroups = computed(() =>
   props.platform === 'all'
     ? props.groups
-    : props.groups.filter((g) => g.platform === props.platform)
+    : props.groups.filter((group) => group.platform === props.platform)
 )
+
+function platformEnabled(platform: string): boolean {
+  return props.groups.some((group) =>
+    group.platform === platform &&
+    (props.groupId === 'all' || group.id === props.groupId) &&
+    (props.rate === 'all' || group.rate === props.rate)
+  )
+}
+
+function groupEnabled(group: { id: number; platform: string; rate: number }): boolean {
+  return (props.platform === 'all' || group.platform === props.platform) &&
+    (props.rate === 'all' || group.rate === props.rate)
+}
+
+function rateEnabled(rate: number): boolean {
+  return props.groups.some((group) =>
+    group.rate === rate &&
+    (props.platform === 'all' || group.platform === props.platform) &&
+    (props.groupId === 'all' || group.id === props.groupId)
+  )
+}
 
 const platformLabels: Record<string, string> = {
   openai: 'OpenAI',

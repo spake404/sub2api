@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -25,17 +24,19 @@ const (
 // Only expensive numerical evidence is cached. Monitor permissions/configuration,
 // account deletion and process-local HTTP counters never cross this boundary.
 type performanceDisplaySnapshot struct {
-	AccountID      int64     `json:"account_id"`
-	Minutes        int       `json:"minutes"`
-	At             time.Time `json:"at"`
-	TPS            *float64  `json:"tps"`
-	TTFT           *float64  `json:"ttft"`
-	Cache          *float64  `json:"cache"`
-	Degradation    *float64  `json:"degradation"`
-	TPSSamples     int       `json:"tps_samples"`
-	TTFTSamples    int       `json:"ttft_samples"`
-	CacheSamples   int       `json:"cache_samples"`
-	QualitySamples int       `json:"quality_samples"`
+	AccountID       int64      `json:"account_id"`
+	Minutes         int        `json:"minutes"`
+	At              time.Time  `json:"at"`
+	AtUnixMillis    int64      `json:"at_unix_ms"`
+	StatisticsSince *time.Time `json:"statistics_since,omitempty"`
+	TPS             *float64   `json:"tps"`
+	TTFT            *float64   `json:"ttft"`
+	Cache           *float64   `json:"cache"`
+	Degradation     *float64   `json:"degradation"`
+	TPSSamples      int        `json:"tps_samples"`
+	TTFTSamples     int        `json:"ttft_samples"`
+	CacheSamples    int        `json:"cache_samples"`
+	QualitySamples  int        `json:"quality_samples"`
 }
 
 type performanceDisplayJob struct {
@@ -140,6 +141,46 @@ func (c *accountPerformanceDisplayCache) lookup(ctx context.Context, jobs []perf
 
 var performanceDisplayUnlock = redis.NewScript(`if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`)
 var performanceDisplayPublish = redis.NewScript(`if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 0 end redis.call('SET',KEYS[2],ARGV[2],'PX',ARGV[3]) return 1`)
+var performanceDisplaySnapshotPublish = redis.NewScript(`
+if ARGV[4] ~= '' and redis.call('GET',KEYS[3]) ~= ARGV[4] then return 0 end
+local current = redis.call('GET',KEYS[1])
+if current then
+ local ok, snapshot = pcall(cjson.decode,current)
+ if ok and type(snapshot) == 'table' and tonumber(snapshot.at_unix_ms) and tonumber(snapshot.at_unix_ms) >= tonumber(ARGV[3]) then return 0 end
+end
+redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2])
+redis.call('DEL',KEYS[2])
+return 1`)
+
+func (c *accountPerformanceDisplayCache) publishSnapshot(ctx context.Context, j performanceDisplayJob, at time.Time, m service.AccountPerformance, token string) {
+	if c == nil || c.redis == nil {
+		return
+	}
+	snapshot := performanceDisplaySnapshot{
+		AccountID:       j.id,
+		Minutes:         j.minutes,
+		At:              at,
+		AtUnixMillis:    at.UnixMilli(),
+		StatisticsSince: m.StatisticsSince,
+		TPS:             m.AvgTPS,
+		TTFT:            m.AvgTTFTMs,
+		Cache:           m.AvgCachePercent,
+		Degradation:     m.DegradationPercent,
+		TPSSamples:      m.TPSSamples,
+		TTFTSamples:     m.TTFTSamples,
+		CacheSamples:    m.CacheSamples,
+		QualitySamples:  m.QualitySamples,
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	if err := performanceDisplaySnapshotPublish.Run(ctx, c.redis, []string{c.key(j), c.key(j) + ":retry", c.prefix + "refresh"}, string(raw), performanceDisplayMaxAge.Milliseconds(), at.UnixMilli(), token).Err(); err != nil {
+		slog.Warn("account performance display snapshot publish failed", "account_id", j.id)
+	}
+}
 
 func (c *accountPerformanceDisplayCache) refresh(jobs []performanceDisplayJob) {
 	if c.redis == nil || c.ctx.Err() != nil {
@@ -159,14 +200,14 @@ func (c *accountPerformanceDisplayCache) refresh(jobs []performanceDisplayJob) {
 		_ = performanceDisplayUnlock.Run(ctx, c.redis, []string{lock}, token).Err()
 	}()
 	now := time.Now()
-	cached, backoff, err := c.lookup(c.ctx, jobs, now)
+	_, backoff, err := c.lookup(c.ctx, jobs, now)
 	if err != nil {
 		return
 	}
 	ids := make([]int64, 0, len(jobs))
 	selected := make([]performanceDisplayJob, 0, len(jobs))
 	for _, j := range jobs {
-		if v, ok := cached[j.id]; backoff[j.id] || (ok && now.Sub(v.At) < performanceDisplayFresh) {
+		if backoff[j.id] {
 			continue
 		}
 		ids = append(ids, j.id)
@@ -195,16 +236,11 @@ func (c *accountPerformanceDisplayCache) refresh(jobs []performanceDisplayJob) {
 		if !ok {
 			continue
 		}
-		snapshot := performanceDisplaySnapshot{AccountID: j.id, Minutes: j.minutes, At: now, TPS: m.AvgTPS, TTFT: m.AvgTTFTMs, Cache: m.AvgCachePercent, Degradation: m.DegradationPercent, TPSSamples: m.TPSSamples, TTFTSamples: m.TTFTSamples, CacheSamples: m.CacheSamples, QualitySamples: m.QualitySamples}
-		raw, e := json.Marshal(snapshot)
-		if e != nil {
-			continue
-		}
-		_ = performanceDisplayPublish.Run(ctx, c.redis, []string{lock, c.key(j)}, token, string(raw), performanceDisplayMaxAge.Milliseconds()).Err()
+		c.publishSnapshot(ctx, j, now, m, token)
 	}
 }
 
-const performanceDisplayMetadataSQL = `SELECT a.id,COALESCE(m.config,'{}'),COALESCE(m.revision,0),COALESCE(m.paused,false),COALESCE(m.pause_generation,0),m.paused_at,COALESCE(m.reason,'')
+const performanceDisplayMetadataSQL = `SELECT a.id,COALESCE(m.config,'{}'),COALESCE(m.revision,0),COALESCE(m.paused,false),COALESCE(m.pause_generation,0),m.paused_at,COALESCE(m.reason,''),m.resume_at,m.statistics_since
 FROM accounts a LEFT JOIN account_performance_monitors m ON m.account_id=a.id
 WHERE a.id=ANY($1) AND a.deleted_at IS NULL`
 
@@ -227,7 +263,7 @@ func (r *accountPerformanceRepository) readDisplay(ctx context.Context, ids []in
 	for rows.Next() {
 		var m service.AccountPerformance
 		var config []byte
-		if err = rows.Scan(&m.AccountID, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason); err != nil {
+		if err = rows.Scan(&m.AccountID, &config, &m.Revision, &m.Paused, &m.PauseGeneration, &m.PausedAt, &m.Reason, &m.ResumeAt, &m.StatisticsSince); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -245,15 +281,19 @@ func (r *accountPerformanceRepository) readDisplay(ctx context.Context, ids []in
 		return nil, err
 	}
 	cached, backoff, cacheErr := r.display.lookup(ctx, jobs, now)
-	evidence := upstreamstats.Default.Snapshot(ids, now.Add(-time.Duration(minutes)*time.Minute), now)
+	evidence := performanceUpstreamEvidence(ids, now.Add(-time.Duration(minutes)*time.Minute), now, out)
 	for _, j := range jobs {
 		m := out[j.id]
 		m.UpstreamError = evidence[j.id]
+		r.sharedEvidence(ctx, &m)
 		m.StatisticsStatus = "pending"
 		if cacheErr != nil || backoff[j.id] {
 			m.StatisticsStatus = "unavailable"
 		}
 		v, ok := cached[j.id]
+		if ok && m.StatisticsSince != nil && (v.StatisticsSince == nil || !v.StatisticsSince.Equal(*m.StatisticsSince) || v.At.Before(*m.StatisticsSince)) {
+			ok = false
+		}
 		if ok {
 			m.AvgTPS, m.AvgTTFTMs, m.AvgCachePercent, m.DegradationPercent = v.TPS, v.TTFT, v.Cache, v.Degradation
 			m.TPSSamples, m.TTFTSamples, m.CacheSamples, m.QualitySamples = v.TPSSamples, v.TTFTSamples, v.CacheSamples, v.QualitySamples

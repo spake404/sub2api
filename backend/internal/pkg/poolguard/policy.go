@@ -53,6 +53,7 @@ func (p Policy) Fingerprint(generation string) string {
 }
 
 type Evidence struct {
+	Excluded int64 `json:"excluded"`
 	Total    int64 `json:"total"`
 	Failures int64 `json:"failures"`
 	Ready    bool  `json:"ready"`

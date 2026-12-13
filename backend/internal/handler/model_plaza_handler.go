@@ -142,6 +142,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	var allowedGroups map[int64]struct{}
 	var restrictPublicGroups bool
 	var userRates map[int64]float64
+	var agentRates map[int64]float64
 	var deniedModels map[int64][]string
 	if authed {
 		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
@@ -152,9 +153,14 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		}
 		userRates, err = h.apiKeyService.GetUserGroupRates(c.Request.Context(), subject.UserID)
 		if err != nil {
-			// 专属倍率仅是展示增强，失败降级为分组默认倍率。
-			slog.Warn("model_plaza_user_rates_failed", "error", err, "user_id", subject.UserID)
-			userRates = nil
+			// Personalized prices must not fall back to public group prices on read failure.
+			response.ErrorFrom(c, err)
+			return
+		}
+		agentRates, err = h.apiKeyService.GetAgentSellingMultipliers(c.Request.Context(), subject.UserID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
 		}
 		deniedModels, err = h.apiKeyService.GetUserGroupDeniedModels(c.Request.Context(), subject.UserID)
 		if err != nil {
@@ -169,6 +175,18 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 追加语言缓存维度，保留 CORS 的 Vary: Origin 和用户模型限制。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"), deniedModels)
+	for i := range out {
+		if factor, ok := agentRates[out[i].ID]; ok {
+			out[i].ImageRateMultiplier *= factor
+			out[i].VideoRateMultiplier *= factor
+			for j := range out[i].Models {
+				if pricing := out[i].Models[j].Pricing; pricing != nil && pricing.ImageMinimumCharge != nil {
+					amount := *pricing.ImageMinimumCharge * factor
+					pricing.ImageMinimumCharge = &amount
+				}
+			}
+		}
+	}
 	var estimatorGroups *[]int64
 	if len(rt.RechargeEstimatorGroupIDs) > 0 {
 		ids := make([]int64, 0, len(out))

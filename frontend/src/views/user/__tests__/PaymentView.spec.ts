@@ -996,10 +996,14 @@ describe('PaymentView provider and method fees', () => {
       alipay: { ...baseMethod, fee_rate: 0.6, fee_rate_min: 0.6, fee_rate_max: 0.6 },
       wxpay: { ...baseMethod, fee_rate: 0, fee_rate_min: 0, fee_rate_max: 0 },
     })
-    expect(wrapper.text()).toContain(formatPaymentAmount(100.6, 'CNY'))
-    wrapper.findComponent(PaymentMethodSelector).vm.$emit('select', 'wxpay')
+    const selector = wrapper.findComponent(PaymentMethodSelector)
+    expect(selector.props('selected')).toBe('wxpay')
+    expect(wrapper.text()).toContain(formatPaymentAmount(100, 'CNY'))
+    selector.vm.$emit('select', 'alipay')
     await flushPromises()
-    expect(wrapper.text()).not.toContain(formatPaymentAmount(102, 'CNY'))
+    expect(wrapper.text()).toContain(formatPaymentAmount(100.6, 'CNY'))
+    selector.vm.$emit('select', 'wxpay')
+    await flushPromises()
     expect(wrapper.text()).not.toContain(formatPaymentAmount(100.6, 'CNY'))
     const submit = wrapper.findAll('button').find(b => b.text().includes('payment.createOrder'))!
     expect(submit.text()).toContain(formatPaymentAmount(100, 'CNY'))

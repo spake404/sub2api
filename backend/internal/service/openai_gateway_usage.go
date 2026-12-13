@@ -598,6 +598,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	usageLog.DurationMs = &durationMs
 	usageLog.FirstTokenMs = result.FirstTokenMs
 	usageLog.QueueTiming = result.QueueTiming
+	attachInboundRequestBodyTiming(ctx, usageLog)
 	if result.QueueWaitMeasured {
 		usageLog.QueueWaitMs = &queueWaitMs
 	}

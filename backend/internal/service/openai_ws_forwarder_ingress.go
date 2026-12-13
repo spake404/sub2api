@@ -29,6 +29,7 @@ var errOpenAIWSUsageDrainExpired = errors.New("websocket client usage drain expi
 
 type openAIWSClientRead struct {
 	receivedAt  time.Time
+	readMs      float64
 	messageType coderws.MessageType
 	payload     []byte
 }
@@ -42,6 +43,7 @@ const openAIWSIngressReaderFrameLimit = 8
 // The handler closes that connection when the session ends.
 type openAIWSIngressReader struct {
 	lastReadAt atomic.Pointer[time.Time]
+	lastReadMs atomic.Pointer[float64]
 	conn       *coderws.Conn
 	frames     chan openAIWSClientRead
 	done       chan struct{}
@@ -410,13 +412,13 @@ func openAIWSGetIngressReader(c *gin.Context, conn *coderws.Conn) *openAIWSIngre
 	go func() {
 		defer close(r.done)
 		for {
-			kind, payload, err := conn.Read(context.Background())
+			kind, payload, readMs, err := readOpenAIWSClientFrameTimed(context.Background(), clockCtx, conn)
 			if err != nil {
 				r.err = err
 				return
 			}
 			select {
-			case r.frames <- openAIWSClientRead{messageType: kind, payload: payload, receivedAt: requesttiming.Now(clockCtx)}:
+			case r.frames <- openAIWSClientRead{messageType: kind, payload: payload, receivedAt: requesttiming.Now(clockCtx), readMs: readMs}:
 			default:
 				// Blocking on this queue would stop reading close frames while
 				// upstream/audit work is stalled. Bound the backlog and send an
@@ -470,6 +472,8 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 		// Frames preserved during a key wait keep their original order.
 		if frame, ok := r.popWaitFrame(); ok {
 			r.lastReadAt.Store(&frame.receivedAt)
+			readMs := frame.readMs
+			r.lastReadMs.Store(&readMs)
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
@@ -487,6 +491,8 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 			return 0, nil, r.err
 		case frame := <-r.frames:
 			r.lastReadAt.Store(&frame.receivedAt)
+			readMs := frame.readMs
+			r.lastReadMs.Store(&readMs)
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
@@ -1277,10 +1283,19 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	clientReader := openAIWSGetIngressReader(c, clientConn)
 	ctx = context.WithValue(ctx, openAIWSDisconnectKey{}, (<-chan struct{})(clientReader.done))
 	turnArrivedAt := time.Time{}
+	turnBodyBytes := int64(-1)
+	var turnBodyReadMs *float64
 	if hooks != nil {
 		turnArrivedAt = hooks.InitialFrameArrivedAt
 		if turnArrivedAt.IsZero() {
 			turnArrivedAt = hooks.InitialTurnStartedAt
+		}
+		if hooks.InitialFrameReadMs != nil {
+			if hooks.InitialFrameBytes != nil {
+				turnBodyBytes = *hooks.InitialFrameBytes
+			}
+			v := *hooks.InitialFrameReadMs
+			turnBodyReadMs = &v
 		}
 		if hooks.TurnStarted != nil {
 			hooks.TurnStarted(1, turnArrivedAt)
@@ -1322,6 +1337,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		turnArrivedAt = time.Time{}
 		if received := clientReader.lastReadAt.Load(); received != nil {
 			turnArrivedAt = *received
+		}
+		turnBodyBytes = int64(len(payload))
+		turnBodyReadMs = nil
+		if readMs := clientReader.lastReadMs.Load(); readMs != nil {
+			v := *readMs
+			turnBodyReadMs = &v
 		}
 		if hooks != nil && hooks.TurnStarted != nil {
 			hooks.TurnStarted(nextTurn, turnArrivedAt)
@@ -1710,7 +1731,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if !warmupHandled {
 				result, bridgeErr = s.proxyOpenAIWSHTTPBridgeTurn(
-					context.WithValue(context.WithValue(bridgeCtx, openAIWSQueueArrivalKey{}, turnArrivedAt), openAIWSBridgeReplayCollectorKey{}, collector),
+					withOpenAIWSFrameBodyTiming(context.WithValue(context.WithValue(bridgeCtx, openAIWSQueueArrivalKey{}, turnArrivedAt), openAIWSBridgeReplayCollectorKey{}, collector), turnBodyBytes, turnBodyReadMs),
 					c,
 					account,
 					token,
@@ -2637,6 +2658,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					UpstreamProtocol:              "ws",
 				}
 				applyOpenAIQueueTiming(result, turnArrivedAt, turnStart, turnStart, "ws_frame_ctx_pool", "pre_final_forward")
+				applyOpenAIWSFrameBodyTiming(result, turnBodyBytes, turnBodyReadMs)
 				replayInput := replayCollector.Items()
 				if s.openAILegacyCompatibility() || (account.IsOpenAIOAuthLike() && lease.initializedWithoutWebSearch()) {
 					// Keep complete output while search activation can require a new socket.

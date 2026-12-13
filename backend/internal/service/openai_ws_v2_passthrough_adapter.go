@@ -625,6 +625,7 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 			// original order ahead of anything still in the channel.
 			if frame, ok := c.reader.popWaitFrame(); ok {
 				c.reader.lastReadAt.Store(&frame.receivedAt)
+				c.reader.lastReadMs.Store(&frame.readMs)
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
@@ -646,6 +647,8 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 				return 0, nil, c.reader.err
 			case frame := <-c.reader.frames:
 				c.reader.lastReadAt.Store(&frame.receivedAt)
+				readMs := frame.readMs
+				c.reader.lastReadMs.Store(&readMs)
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
@@ -1140,6 +1143,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	var acceptedTurnStartedAt atomic.Pointer[time.Time]
 	var acceptedTurnForwardAt atomic.Pointer[time.Time]
 	var acceptedQueueArrival atomic.Pointer[time.Time]
+	var acceptedFrameBody atomic.Pointer[openAIWSFrameBodyTiming]
 	clientFrameConn := &openAIWSClientFrameConn{
 		agentRecovery:        agentRecovery,
 		conn:                 clientConn,
@@ -1459,6 +1463,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				acceptedTurnStartedAt.Store(&responseCreateAtCopy)
 				responseFrameAtCopy := responseFrameAt
 				acceptedQueueArrival.Store(&responseFrameAtCopy)
+				var frameReadMs *float64
+				if readMs := clientFrameConn.reader.lastReadMs.Load(); readMs != nil {
+					v := *readMs
+					frameReadMs = &v
+				}
+				acceptedFrameBody.Store(&openAIWSFrameBodyTiming{bytes: int64(len(clientPayload)), readMs: frameReadMs})
 				acceptedTurn = true
 			}
 			if acceptedTurn {
@@ -1518,12 +1528,20 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	firstWriteCtx, cancelFirstWrite := context.WithTimeout(ctx, s.openAIWSWriteTimeout())
 	firstForwardAt := requesttiming.Now(ctx)
 	acceptedTurnForwardAt.Store(&firstForwardAt)
+	var firstFrameReadMs *float64
 	if hooks != nil {
 		arrival := hooks.InitialFrameArrivedAt
 		if arrival.IsZero() {
 			arrival = hooks.InitialTurnStartedAt
 		}
 		acceptedQueueArrival.Store(&arrival)
+		if hooks.InitialFrameReadMs != nil {
+			v := *hooks.InitialFrameReadMs
+			firstFrameReadMs = &v
+		}
+	}
+	if hooks != nil && hooks.InitialFrameBytes != nil {
+		acceptedFrameBody.Store(&openAIWSFrameBodyTiming{bytes: *hooks.InitialFrameBytes, readMs: firstFrameReadMs})
 	}
 	if err := agentRecovery.beginSocket(latest, pendingAgentSource, firstClientMessage, wsURL, headers, "passthrough"); err != nil {
 		cancelFirstWrite()
@@ -1676,6 +1694,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 						arrival = *sampled
 					}
 					applyOpenAIQueueTiming(turnResult, arrival, *forward, turn.StartedAt, "ws_frame_passthrough", "accepted_frame_including_admission")
+					if body := acceptedFrameBody.Swap(nil); body != nil {
+						applyOpenAIWSFrameBodyTiming(turnResult, body.bytes, body.readMs)
+					}
 				}
 				logOpenAIWSV2Passthrough(
 					"relay_turn_completed account_id=%d turn=%d request_id=%s terminal_event=%s turn_requested_model=%s turn_upstream_model=%s duration_ms=%d first_token_ms=%d input_tokens=%d output_tokens=%d cache_read_tokens=%d",
