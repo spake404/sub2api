@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
  companyCollaboration: 'company-teams-subsites-20261211',
+  persistentProbe: 'iq-persistent-probe-v1',
   geminiUpstreamProtocols: 'gemini-multiple-upstream-protocols-20261211',
   loadBalancer: 'current-site-load-balancer-controller-v1',
   loadBalancerForceUpgrade: 'load-balancer-force-upgrade-initial-announcement',
