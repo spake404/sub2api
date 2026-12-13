@@ -640,6 +640,7 @@ export interface Group {
   daily_limit_usd: number | null
   weekly_limit_usd: number | null
   monthly_limit_usd: number | null
+  long_context_pricing_models?: string[] | null
   long_context_pricing_enabled: boolean
   // 图片生成计费配置
   allow_image_generation: boolean
@@ -897,6 +898,7 @@ export interface CreateGroupRequest {
   daily_limit_usd?: number | null
   weekly_limit_usd?: number | null
   monthly_limit_usd?: number | null
+  long_context_pricing_models?: string[] | null
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
   force_openai_fast_oauth_only?: boolean
@@ -972,6 +974,7 @@ export interface UpdateGroupRequest {
   daily_limit_usd?: number | null
   weekly_limit_usd?: number | null
   monthly_limit_usd?: number | null
+  long_context_pricing_models?: string[] | null
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
   force_openai_fast_oauth_only?: boolean

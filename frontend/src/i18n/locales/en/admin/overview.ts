@@ -1194,6 +1194,9 @@ export default {
         title: 'Per-model group pricing',
         description: 'Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.',
         longContext: 'Enable long-context tier pricing',
+        selectedOnly: 'Limit tier pricing to selected models',
+        selectedHint: 'Uses the billing model. Selected 6.3 Astra includes OAuth. Other models use the first tier regardless of account settings. Turning off tier pricing above keeps all models on the first tier.',
+        selectRequired: 'Select at least one model for tier pricing.',
         longContextHint: 'When checked, channel intervals or official preset tiers apply. Otherwise the first tier is used unless the account explicitly enables long-context billing.',
         add: 'Add model price'
       },

@@ -904,7 +904,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 	modelLongContextExempt bool,
 ) (*CostBreakdown, error) {
 	input := CostInput{
-		Ctx: ctx, Model: billingModel, Tokens: tokens, RequestCount: 1, RateMultiplier: multiplier,
+		Ctx: ctx, Model: billingModel, Group: apiKey.Group, Tokens: tokens, RequestCount: 1, RateMultiplier: multiplier,
 		PricingAt: pricingAt, ServiceTier: serviceTier, LongContextBillingEnabled: longContextBillingGate,
 		DisableModelLongContextPricing: modelLongContextExempt,
 	}

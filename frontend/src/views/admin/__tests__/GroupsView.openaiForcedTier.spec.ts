@@ -248,6 +248,19 @@ describe("GroupsView OpenAI forced service tier", () => {
     updateGroup.mockResolvedValue({});
   });
 
+  it("preserves and explicitly clears scoped Astra pricing", async () => {
+    const flags = { long_context_pricing_enabled: true, long_context_pricing_models: ["gpt-6.3-astra"] };
+    const wrapper = await openEditDialog({ ...sourceGroup, ...flags });
+    expect(await submit(wrapper)).toMatchObject(flags);
+    wrapper.unmount();
+    updateGroup.mockClear();
+    const next = await openEditDialog({ ...sourceGroup, ...flags });
+    const label = next.findAll("label").find(l => l.text().includes("modelPricing.selectedOnly"));
+    await label!.get("input").setValue(false);
+    expect(await submit(next)).toMatchObject({ long_context_pricing_models: [] });
+    next.unmount();
+  });
+
   it("shows both switches off for a group that follows the client", async () => {
     const wrapper = await openEditDialog(sourceGroup);
 

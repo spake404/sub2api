@@ -2125,6 +2125,16 @@ func LongContextPricingEnabledNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldLongContextPricingEnabled, v))
 }
 
+// LongContextPricingModelsIsNil applies the IsNil predicate on the "long_context_pricing_models" field.
+func LongContextPricingModelsIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldLongContextPricingModels))
+}
+
+// LongContextPricingModelsNotNil applies the NotNil predicate on the "long_context_pricing_models" field.
+func LongContextPricingModelsNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldLongContextPricingModels))
+}
+
 // ModelPricingIsNil applies the IsNil predicate on the "model_pricing" field.
 func ModelPricingIsNil() predicate.Group {
 	return predicate.Group(sql.FieldIsNull(FieldModelPricing))

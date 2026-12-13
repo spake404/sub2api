@@ -1191,6 +1191,9 @@ export default {
         title: '分组逐模型定价',
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',
         longContext: '启用长上下文阶梯定价',
+        selectedOnly: '仅指定模型按阶梯计费',
+        selectedHint: '按实际计费模型匹配。指定 6.3 Astra 时 OAuth 也计费。其他模型固定第一档，账号开关不再覆盖。关闭上方总开关后全部按第一档。',
+        selectRequired: '请至少选择一个阶梯计费模型',
         longContextHint: '勾选后按渠道区间或官方预设阶梯计费；关闭后默认按第一档，账号显式开启时除外。',
         add: '添加模型价格'
       },

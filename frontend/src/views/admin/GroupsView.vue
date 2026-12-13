@@ -1522,6 +1522,16 @@
             <input v-model="createForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
+          <div class="mt-3 space-y-2 pl-5">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="createScopedPricing" type="checkbox" @change="!createScopedPricing && (createForm.long_context_pricing_models = [])" />
+              {{ t("admin.groups.modelPricing.selectedOnly") }}
+            </label>
+            <template v-if="createScopedPricing">
+              <p class="text-xs text-gray-500">{{ t("admin.groups.modelPricing.selectedHint") }}</p>
+              <ModelWhitelistSelector v-model="createForm.long_context_pricing_models" :platform="createForm.platform" />
+            </template>
+          </div>
           <div class="mt-3 space-y-2">
             <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in createForm.model_pricing" :key="index" :entry="entry" :platform="createForm.platform" hide-token-intervals @update="updateGroupPricingEntry(createForm, createToolPrices, index, $event)" @remove="createForm.model_pricing.splice(index, 1)" />
           </div>
@@ -3236,6 +3246,16 @@
             <input v-model="editForm.long_context_pricing_enabled" type="checkbox" class="mt-0.5" />
             <span><span class="block text-sm text-gray-700 dark:text-gray-300">{{ t("admin.groups.modelPricing.longContext") }}</span><span class="block text-xs text-gray-500">{{ t("admin.groups.modelPricing.longContextHint") }}</span></span>
           </label>
+          <div class="mt-3 space-y-2 pl-5">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="editScopedPricing" type="checkbox" @change="!editScopedPricing && (editForm.long_context_pricing_models = [])" />
+              {{ t("admin.groups.modelPricing.selectedOnly") }}
+            </label>
+            <template v-if="editScopedPricing">
+              <p class="text-xs text-gray-500">{{ t("admin.groups.modelPricing.selectedHint") }}</p>
+              <ModelWhitelistSelector v-model="editForm.long_context_pricing_models" :platform="editForm.platform" />
+            </template>
+          </div>
           <div class="mt-3 space-y-2">
             <PricingEntryCard :notice-user-id="authStore.user?.id" v-for="(entry, index) in editForm.model_pricing" :key="index" :entry="entry" :platform="editForm.platform" hide-token-intervals @update="updateGroupPricingEntry(editForm, editToolPrices, index, $event)" @remove="editForm.model_pricing.splice(index, 1)" />
           </div>
@@ -4500,6 +4520,7 @@ import GroupUserDeniedModelsModal from "@/components/admin/group/GroupUserDenied
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";
+import ModelWhitelistSelector from "@/components/account/ModelWhitelistSelector.vue";
 import PricingEntryCard from "@/components/admin/channel/PricingEntryCard.vue";
 import type { PricingFormEntry } from "@/components/admin/channel/types";
 import {
@@ -5187,6 +5208,7 @@ const submitEditAllowlistCustomEntry = () => {
   }
 };
 
+const createScopedPricing = ref(false);
 const createForm = reactive({
   name: "",
   description: "",
@@ -5199,6 +5221,7 @@ const createForm = reactive({
   weekly_limit_usd: null as number | null,
   monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
+  long_context_pricing_models: [] as string[],
   force_openai_fast: false,
   force_openai_ultrafast: false,
   force_openai_fast_oauth_only: false,
@@ -5561,6 +5584,7 @@ const convertApiFormatToRoutingRules = async (
   return rules;
 };
 
+const editScopedPricing = ref(false);
 const editForm = reactive({
   name: "",
   description: "",
@@ -5574,6 +5598,7 @@ const editForm = reactive({
   weekly_limit_usd: null as number | null,
   monthly_limit_usd: null as number | null,
   long_context_pricing_enabled: true,
+  long_context_pricing_models: [] as string[],
   force_openai_fast: false,
   force_openai_ultrafast: false,
   force_openai_fast_oauth_only: false,
@@ -6083,6 +6108,8 @@ const closeCreateModal = () => {
   createForm.video_price_1080p = null;
   createForm.video_model_prices = createVideoModelPricesForm();
   createForm.long_context_pricing_enabled = true;
+  createForm.long_context_pricing_models = [];
+  createScopedPricing.value = false;
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.force_openai_fast_oauth_only = false;
@@ -6191,6 +6218,10 @@ const handleCreateGroup = async () => {
     return;
   }
   if (!validateProfitControlForm(createForm)) {
+    return;
+  }
+  if (createScopedPricing.value && !createForm.long_context_pricing_models.length) {
+    appStore.showError(t("admin.groups.modelPricing.selectRequired"));
     return;
   }
   if (!validateGroupReasoningMultipliers(createForm.model_pricing)) return;
@@ -6383,6 +6414,8 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.monthly_limit_usd = group.monthly_limit_usd;
   editForm.long_context_pricing_enabled =
     group.long_context_pricing_enabled ?? true;
+  editForm.long_context_pricing_models = [...(group.long_context_pricing_models ?? [])];
+  editScopedPricing.value = editForm.long_context_pricing_models.length > 0;
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.force_openai_fast_oauth_only = group.force_openai_fast_oauth_only ?? false;
@@ -6528,6 +6561,8 @@ const closeEditModal = () => {
   editForm.video_price_1080p = null;
   editForm.video_model_prices = createVideoModelPricesForm();
   editForm.long_context_pricing_enabled = true;
+  editForm.long_context_pricing_models = [];
+  editScopedPricing.value = false;
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.force_openai_fast_oauth_only = false;
@@ -6563,6 +6598,10 @@ const handleUpdateGroup = async () => {
     return;
   }
   if (!validateProfitControlForm(editForm)) {
+    return;
+  }
+  if (editScopedPricing.value && !editForm.long_context_pricing_models.length) {
+    appStore.showError(t("admin.groups.modelPricing.selectRequired"));
     return;
   }
   if (!validateGroupReasoningMultipliers(editForm.model_pricing)) return;

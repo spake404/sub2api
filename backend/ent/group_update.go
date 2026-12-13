@@ -822,6 +822,24 @@ func (_u *GroupUpdate) SetNillableLongContextPricingEnabled(v *bool) *GroupUpdat
 	return _u
 }
 
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (_u *GroupUpdate) SetLongContextPricingModels(v []string) *GroupUpdate {
+	_u.mutation.SetLongContextPricingModels(v)
+	return _u
+}
+
+// AppendLongContextPricingModels appends value to the "long_context_pricing_models" field.
+func (_u *GroupUpdate) AppendLongContextPricingModels(v []string) *GroupUpdate {
+	_u.mutation.AppendLongContextPricingModels(v)
+	return _u
+}
+
+// ClearLongContextPricingModels clears the value of the "long_context_pricing_models" field.
+func (_u *GroupUpdate) ClearLongContextPricingModels() *GroupUpdate {
+	_u.mutation.ClearLongContextPricingModels()
+	return _u
+}
+
 // SetModelPricing sets the "model_pricing" field.
 func (_u *GroupUpdate) SetModelPricing(v jsontext.Value) *GroupUpdate {
 	_u.mutation.SetModelPricing(v)
@@ -1917,6 +1935,17 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.LongContextPricingEnabled(); ok {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LongContextPricingModels(); ok {
+		_spec.SetField(group.FieldLongContextPricingModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedLongContextPricingModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldLongContextPricingModels, value)
+		})
+	}
+	if _u.mutation.LongContextPricingModelsCleared() {
+		_spec.ClearField(group.FieldLongContextPricingModels, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ModelPricing(); ok {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)
@@ -3161,6 +3190,24 @@ func (_u *GroupUpdateOne) SetNillableLongContextPricingEnabled(v *bool) *GroupUp
 	return _u
 }
 
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (_u *GroupUpdateOne) SetLongContextPricingModels(v []string) *GroupUpdateOne {
+	_u.mutation.SetLongContextPricingModels(v)
+	return _u
+}
+
+// AppendLongContextPricingModels appends value to the "long_context_pricing_models" field.
+func (_u *GroupUpdateOne) AppendLongContextPricingModels(v []string) *GroupUpdateOne {
+	_u.mutation.AppendLongContextPricingModels(v)
+	return _u
+}
+
+// ClearLongContextPricingModels clears the value of the "long_context_pricing_models" field.
+func (_u *GroupUpdateOne) ClearLongContextPricingModels() *GroupUpdateOne {
+	_u.mutation.ClearLongContextPricingModels()
+	return _u
+}
+
 // SetModelPricing sets the "model_pricing" field.
 func (_u *GroupUpdateOne) SetModelPricing(v jsontext.Value) *GroupUpdateOne {
 	_u.mutation.SetModelPricing(v)
@@ -4286,6 +4333,17 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.LongContextPricingEnabled(); ok {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LongContextPricingModels(); ok {
+		_spec.SetField(group.FieldLongContextPricingModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedLongContextPricingModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldLongContextPricingModels, value)
+		})
+	}
+	if _u.mutation.LongContextPricingModelsCleared() {
+		_spec.ClearField(group.FieldLongContextPricingModels, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ModelPricing(); ok {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)

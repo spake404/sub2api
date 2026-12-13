@@ -66,11 +66,36 @@ type PricingInput struct {
 	Group   *Group
 }
 
+// An explicit group scope is authoritative for customer pricing only.
+// Compare the chosen billing candidate without rewriting its price lookup.
+func longContextModelKey(model string) string {
+	if base := normalizeGPT63PricingModel(model); base != "" {
+		return base
+	}
+	return strings.ToLower(strings.TrimSpace(model))
+}
+
+func (g *Group) longContextEnabledFor(model string) bool {
+	if g == nil {
+		return true
+	}
+	if !g.LongContextPricingEnabled || len(g.LongContextPricingModels) == 0 {
+		return g.LongContextPricingEnabled
+	}
+	key := longContextModelKey(model)
+	for _, allowed := range g.LongContextPricingModels {
+		if key == longContextModelKey(allowed) {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve 解析模型定价。
 // 1. 获取基础定价（LiteLLM → Fallback）
 // 2. 如果指定了 GroupID，查找渠道定价并覆盖
 func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) *ResolvedPricing {
-	longContextPricingEnabled := input.Group == nil || input.Group.LongContextPricingEnabled
+	longContextPricingEnabled := input.Group.longContextEnabledFor(input.Model)
 	if groupPricing := matchGroupModelPricing(input.Group, input.Model); groupPricing != nil {
 		// Group token cards only override the first-tier / flat rates.
 		// Long-context ladders come from official presets, gated by the checkbox.

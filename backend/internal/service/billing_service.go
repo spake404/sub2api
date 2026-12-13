@@ -1933,6 +1933,15 @@ type CostInput struct {
 // CalculateCostUnified 统一计费入口，支持三种计费模式。
 // 使用 ModelPricingResolver 解析定价，然后根据 BillingMode 分发计算。
 func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, error) {
+	if input.Group != nil && len(input.Group.LongContextPricingModels) > 0 {
+		enabled := input.Group.longContextEnabledFor(input.Model)
+		input.LongContextBillingEnabled = &enabled
+		// Explicit Astra customer pricing includes subscription credentials.
+		// Account-cost calculations keep their independent upstream exemption.
+		if enabled && normalizeGPT63PricingModel(input.Model) != "" {
+			input.DisableModelLongContextPricing = false
+		}
+	}
 	if input.Resolver == nil {
 		// 无 Resolver，回退到旧路径
 		applyLongContextBilling := true

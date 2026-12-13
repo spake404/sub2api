@@ -594,6 +594,12 @@ func (_c *GroupCreate) SetNillableLongContextPricingEnabled(v *bool) *GroupCreat
 	return _c
 }
 
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (_c *GroupCreate) SetLongContextPricingModels(v []string) *GroupCreate {
+	_c.mutation.SetLongContextPricingModels(v)
+	return _c
+}
+
 // SetModelPricing sets the "model_pricing" field.
 func (_c *GroupCreate) SetModelPricing(v jsontext.Value) *GroupCreate {
 	_c.mutation.SetModelPricing(v)
@@ -1794,6 +1800,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)
 		_node.LongContextPricingEnabled = value
 	}
+	if value, ok := _c.mutation.LongContextPricingModels(); ok {
+		_spec.SetField(group.FieldLongContextPricingModels, field.TypeJSON, value)
+		_node.LongContextPricingModels = value
+	}
 	if value, ok := _c.mutation.ModelPricing(); ok {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)
 		_node.ModelPricing = value
@@ -2787,6 +2797,24 @@ func (u *GroupUpsert) SetLongContextPricingEnabled(v bool) *GroupUpsert {
 // UpdateLongContextPricingEnabled sets the "long_context_pricing_enabled" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateLongContextPricingEnabled() *GroupUpsert {
 	u.SetExcluded(group.FieldLongContextPricingEnabled)
+	return u
+}
+
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (u *GroupUpsert) SetLongContextPricingModels(v []string) *GroupUpsert {
+	u.Set(group.FieldLongContextPricingModels, v)
+	return u
+}
+
+// UpdateLongContextPricingModels sets the "long_context_pricing_models" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateLongContextPricingModels() *GroupUpsert {
+	u.SetExcluded(group.FieldLongContextPricingModels)
+	return u
+}
+
+// ClearLongContextPricingModels clears the value of the "long_context_pricing_models" field.
+func (u *GroupUpsert) ClearLongContextPricingModels() *GroupUpsert {
+	u.SetNull(group.FieldLongContextPricingModels)
 	return u
 }
 
@@ -4117,6 +4145,27 @@ func (u *GroupUpsertOne) SetLongContextPricingEnabled(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateLongContextPricingEnabled() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateLongContextPricingEnabled()
+	})
+}
+
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (u *GroupUpsertOne) SetLongContextPricingModels(v []string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetLongContextPricingModels(v)
+	})
+}
+
+// UpdateLongContextPricingModels sets the "long_context_pricing_models" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateLongContextPricingModels() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateLongContextPricingModels()
+	})
+}
+
+// ClearLongContextPricingModels clears the value of the "long_context_pricing_models" field.
+func (u *GroupUpsertOne) ClearLongContextPricingModels() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearLongContextPricingModels()
 	})
 }
 
@@ -5689,6 +5738,27 @@ func (u *GroupUpsertBulk) SetLongContextPricingEnabled(v bool) *GroupUpsertBulk 
 func (u *GroupUpsertBulk) UpdateLongContextPricingEnabled() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateLongContextPricingEnabled()
+	})
+}
+
+// SetLongContextPricingModels sets the "long_context_pricing_models" field.
+func (u *GroupUpsertBulk) SetLongContextPricingModels(v []string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetLongContextPricingModels(v)
+	})
+}
+
+// UpdateLongContextPricingModels sets the "long_context_pricing_models" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateLongContextPricingModels() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateLongContextPricingModels()
+	})
+}
+
+// ClearLongContextPricingModels clears the value of the "long_context_pricing_models" field.
+func (u *GroupUpsertBulk) ClearLongContextPricingModels() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.ClearLongContextPricingModels()
 	})
 }
 
