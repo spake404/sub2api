@@ -1,5 +1,5 @@
 <template>
-  <div ref="rootRef" class="hf-portal-root">
+  <div ref="rootRef" class="hf-portal-root" :data-hf-theme="portalTheme">
     <!-- Honor admin custom home_content override on /home if ever configured -->
     <div v-if="activePane === 'home' && hasHomeContent" class="min-h-screen w-full overflow-auto bg-black">
       <iframe
@@ -87,6 +87,24 @@
           <router-link v-else :to="dashboardPath" class="hbtn teal-act">
             控制台 →
           </router-link>
+          <div class="hf-theme-seg" role="group" aria-label="主题模式">
+            <button
+              type="button"
+              :class="{ on: portalTheme === 'light' }"
+              title="切换为护眼亮色模式"
+              @click="switchPortalTheme('light')"
+            >
+              ☀ 亮色
+            </button>
+            <button
+              type="button"
+              :class="{ on: portalTheme === 'dark' }"
+              title="切换为暗色模式"
+              @click="switchPortalTheme('dark')"
+            >
+              ☾ 暗色
+            </button>
+          </div>
           <button type="button" class="hbtn" @click.stop="colorPopOpen = !colorPopOpen">
             ◎ 光环配色
           </button>
@@ -220,6 +238,7 @@
                   </div>
                   <div
                     class="hm-chip"
+                    data-preview-fam="gpt"
                     @mouseenter="hoverFamily('gpt')"
                     @click="pinFamily('gpt')"
                   >
@@ -578,6 +597,7 @@ import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAppStore, useAuthStore } from '@/stores'
+import { useSiteColorMode } from '@/composables/useSiteTheme'
 import {
   buildOAuthLoginStartURL,
   getPublicSettings,
@@ -600,6 +620,7 @@ import {
   createHaloFluxController,
   type HaloFluxController,
   type HaloModelFamily,
+  type HaloThemeMode,
 } from './haloflux/halofluxEngine'
 import './haloflux/halofluxPortal.css'
 
@@ -614,6 +635,12 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const { isDark, setPreference: setSiteColorPreference } = useSiteColorMode()
+const portalTheme = computed<HaloThemeMode>(() => (isDark.value ? 'dark' : 'light'))
+
+function switchPortalTheme(mode: HaloThemeMode): void {
+  setSiteColorPreference(mode)
+}
 
 // ==================== DOM Refs for HaloFlux Canvas & Telemetry ====================
 const rootRef = ref<HTMLElement | null>(null)
@@ -1212,6 +1239,10 @@ watch(activePane, (next, prev) => {
   }
 })
 
+watch(portalTheme, (next) => {
+  controller?.setThemeMode(next)
+})
+
 onMounted(async () => {
   // Check session expiry banner
   const expiredFlag = sessionStorage.getItem('auth_expired')
@@ -1285,7 +1316,8 @@ onMounted(async () => {
         cIdx: cIdxRef.value,
         cpActiveFam: cpActiveFamRef.value,
       },
-      activePane.value
+      activePane.value,
+      portalTheme.value
     )
   }
 

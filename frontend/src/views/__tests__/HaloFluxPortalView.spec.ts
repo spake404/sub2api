@@ -120,4 +120,33 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     expect(pushMock).toHaveBeenCalledWith('/keys')
     wrapper.unmount()
   })
+
+  it('switches cleanly between light and dark themes and syncs site color preference', async () => {
+    const wrapper = mount(HaloFluxPortalView, {
+      global: {
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          LoginAgreementPrompt: true,
+          TotpLoginModal: true,
+          TurnstileWidget: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    const themeBtns = wrapper.findAll('.hf-theme-seg button')
+    expect(themeBtns).toHaveLength(2)
+
+    await themeBtns[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.hf-portal-root').attributes('data-hf-theme')).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    await themeBtns[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.hf-portal-root').attributes('data-hf-theme')).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+
+    wrapper.unmount()
+  })
 })

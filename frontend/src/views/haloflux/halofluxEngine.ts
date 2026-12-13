@@ -3,6 +3,7 @@
    ========================================================================= */
 
 export type HaloModelFamily = 'gpt' | 'gemini' | 'claude' | 'deepseek' | 'grok'
+export type HaloThemeMode = 'dark' | 'light'
 
 export interface HaloFluxCallItem {
   t?: string
@@ -93,6 +94,7 @@ export interface HaloFluxDomRefs {
 
 export interface HaloFluxController {
   setRouteMode: (route: 'home' | 'login', animate: boolean) => void
+  setThemeMode: (theme: HaloThemeMode) => void
   triggerAuthSuccessPulse: () => void
   triggerAuthErrorShake: () => void
   triggerKeystrokeComet: () => void
@@ -270,9 +272,40 @@ export const DEFAULT_MODEL_RGB: Record<HaloModelFamily, [number, number, number]
   grok: [240, 166, 198],
 }
 
+export const EYECARE_MODEL_RGB: Record<HaloModelFamily, [number, number, number]> = {
+  gpt: [8, 12, 20],
+  gemini: [14, 54, 152],
+  claude: [136, 42, 16],
+  deepseek: [26, 46, 164],
+  grok: [136, 14, 62],
+}
+
+const LIGHT_SPEC = {
+  stageStops: ['#f6f5f2', '#f1f0ec', '#e7e6e1'] as const,
+  webStops: ['#faf9f6', '#f4f3ef', '#ebeae5'] as const,
+  lightRingStops: ['#eae8e2', '#f3f2ee', '#e6e4dd'] as const,
+  curveInk: '6,10,18',
+  curveTeal: '7,87,81',
+  curvePink: '150,15,67',
+  laneRgb: '15,23,38',
+  panelFade: 'rgba(250,249,246,0.34)',
+  panelBurstFade: 'rgba(246,245,242,0.26)',
+  panelGridDot: 'rgba(45,55,72,0.36)',
+  emptyCell: '#e2dfd8',
+  inkMain: '#05080f',
+  inkSub: '#151d2c',
+  inkDim: '#374357',
+  tealHex: '#075751',
+  tealRgba: 'rgba(7,87,81,0.96)',
+  pinkHex: '#960f43',
+  pinkRgba: 'rgba(150,15,67,0.96)',
+  inRgba: 'rgba(5,8,15,0.88)',
+}
+
 export function createHaloFluxController(
   dom: HaloFluxDomRefs,
-  initialRoute: 'home' | 'login'
+  initialRoute: 'home' | 'login',
+  initialTheme: HaloThemeMode = 'dark'
 ): HaloFluxController {
   let destroyed = false
   let mainRaf = 0
@@ -321,6 +354,7 @@ export function createHaloFluxController(
         dom.paneHome.classList.toggle('is-active', nextRoute === 'home')
         dom.paneLogin.classList.toggle('is-active', nextRoute === 'login')
       },
+      setThemeMode() {},
       triggerAuthSuccessPulse() {},
       triggerAuthErrorShake() {},
       triggerKeystrokeComet() {},
@@ -369,12 +403,15 @@ export function createHaloFluxController(
 
   const uiState = {
     route: initialRoute,
+    theme: initialTheme as HaloThemeMode,
     autoCam: true,
     mouseX: 0,
     mouseY: 0,
     smX: 0,
     smY: 0,
   }
+  const isLightStage = (): boolean => uiState.theme === 'light'
+  const isLightRing = (): boolean => isLightStage()
 
   const C = {
     tempo: 1.65,
@@ -440,8 +477,9 @@ export function createHaloFluxController(
     },
     modelFamily: 'gpt' as HaloModelFamily,
     previewFamily: 'auto' as HaloModelFamily | 'auto',
-    curRgb: [255, 255, 255] as [number, number, number],
-    tgtRgb: [255, 255, 255] as [number, number, number],
+    customPicked: {} as Partial<Record<HaloModelFamily, boolean>>,
+    curRgb: (initialTheme === 'light' ? [8, 12, 20] : [255, 255, 255]) as [number, number, number],
+    tgtRgb: (initialTheme === 'light' ? [8, 12, 20] : [255, 255, 255]) as [number, number, number],
     snap: null as HaloFluxStatsSnapshot | null,
     seededSlots: false,
     liveSlotCursor: 0,
@@ -470,15 +508,42 @@ export function createHaloFluxController(
 
   function buildPaletteFromRgb(rgb: readonly [number, number, number]) {
     const WHT: [number, number, number] = [255, 255, 255]
+    const BLK_LIGHT: [number, number, number] = [4, 7, 14]
+    const c = (arr: readonly [number, number, number], a: number) =>
+      `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`
+    const csv = (arr: readonly [number, number, number]) => `${arr[0]},${arr[1]},${arr[2]}`
+    if (isLightStage()) {
+      const inkCore = mixRgb(rgb, BLK_LIGHT, 0.65)
+      const inkCore2 = mixRgb(rgb, BLK_LIGHT, 0.48)
+      const mid = mixRgb(rgb, [7, 87, 81], 0.22)
+      return {
+        s0: [
+          [0, c(inkCore, 0.76)],
+          [0.4, c(rgb, 0.5)],
+          [1, c(rgb, 0.09)],
+        ] as Array<[number, string]>,
+        s1: [
+          [0, c(inkCore2, 0.68)],
+          [0.34, c(mid, 0.44)],
+          [1, c(rgb, 0.07)],
+        ] as Array<[number, string]>,
+        s2: [
+          [0, c(inkCore, 0.62)],
+          [0.34, c(rgb, 0.38)],
+          [1, c(rgb, 0.06)],
+        ] as Array<[number, string]>,
+        atmos0: csv(rgb),
+        atmos1: csv(mid),
+        comet: csv(mixRgb(rgb, BLK_LIGHT, 0.45)),
+        rim: csv(mixRgb(rgb, BLK_LIGHT, 0.84)),
+      }
+    }
     const BLK: [number, number, number] = [0, 0, 0]
     const core = mixRgb(rgb, WHT, 0.72)
     const core2 = mixRgb(rgb, WHT, 0.56)
     const mid = mixRgb(rgb, WHT, 0.28)
     const mid2 = mixRgb(rgb, WHT, 0.16)
     const deep = mixRgb(rgb, BLK, 0.22)
-    const c = (arr: readonly [number, number, number], a: number) =>
-      `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`
-    const csv = (arr: readonly [number, number, number]) => `${arr[0]},${arr[1]},${arr[2]}`
     return {
       s0: [
         [0, c(core, 1)],
@@ -518,11 +583,13 @@ export function createHaloFluxController(
 
   function syncDesiredRgb(): void {
     if (!halo.modelColor) {
-      halo.tgtRgb = [235, 238, 248]
+      halo.tgtRgb = isLightStage() ? [8, 12, 20] : [235, 238, 248]
       return
     }
     const fam = halo.previewFamily !== 'auto' ? halo.previewFamily : halo.modelFamily
-    halo.tgtRgb = [...(halo.modelColors[fam] || DEFAULT_MODEL_RGB.gpt)]
+    const baseMap = isLightStage() ? EYECARE_MODEL_RGB : halo.modelColors
+    const picked = halo.customPicked[fam] ? halo.modelColors[fam] : baseMap[fam] || baseMap.gpt
+    halo.tgtRgb = [...picked]
     if (dom.cpActiveFam) {
       dom.cpActiveFam.textContent =
         (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase()
@@ -647,9 +714,16 @@ export function createHaloFluxController(
     const b = webBase.x
     b.beginPath()
     b.arc(0, 0, R, 0, TAU)
-    const g = b.createRadialGradient(0, 0, R * 0.2, 0, 0, R)
-    g.addColorStop(0, '#111215')
-    g.addColorStop(1, '#0b0c0f')
+    const lt = isLightStage()
+    const g = b.createRadialGradient(0, 0, R * 0.18, 0, 0, R)
+    if (lt) {
+      g.addColorStop(0, LIGHT_SPEC.webStops[0])
+      g.addColorStop(0.72, LIGHT_SPEC.webStops[1])
+      g.addColorStop(1, LIGHT_SPEC.webStops[2])
+    } else {
+      g.addColorStop(0, '#111215')
+      g.addColorStop(1, '#0b0c0f')
+    }
     b.fillStyle = g
     b.fill()
     all.forEach((c) => {
@@ -671,25 +745,43 @@ export function createHaloFluxController(
       curves.push({ p0, c, p1 })
       const layer = rnd() < 0.7 ? -1 : (rnd() * 3) | 0
       const x = layer < 0 ? b : webLayers[layer].x
-      const al = Math.min(
-        1,
-        (layer < 0 ? 0.03 + Math.pow(rnd(), 3) * 0.28 : 0.08 + Math.pow(rnd(), 2) * 0.34) *
-          C.webBright
-      )
+      const al = lt
+        ? Math.min(
+            0.88,
+            (layer < 0
+              ? 0.06 + Math.pow(rnd(), 2.4) * 0.34
+              : 0.12 + Math.pow(rnd(), 1.8) * 0.4) *
+              C.webBright *
+              1.15
+          )
+        : Math.min(
+            1,
+            (layer < 0 ? 0.03 + Math.pow(rnd(), 3) * 0.28 : 0.08 + Math.pow(rnd(), 2) * 0.34) *
+              C.webBright
+          )
       const k = rnd()
-      x.strokeStyle =
-        k < 0.06
-          ? `rgba(240,166,198,${al})`
-          : k < 0.12
-            ? `rgba(152,224,207,${al})`
-            : `rgba(228,231,238,${al})`
-      x.lineWidth = rr(0.4, 1.05)
+      if (lt) {
+        x.strokeStyle =
+          k < 0.09
+            ? `rgba(${LIGHT_SPEC.curvePink},${al})`
+            : k < 0.2
+              ? `rgba(${LIGHT_SPEC.curveTeal},${al})`
+              : `rgba(${LIGHT_SPEC.curveInk},${al})`
+      } else {
+        x.strokeStyle =
+          k < 0.06
+            ? `rgba(240,166,198,${al})`
+            : k < 0.12
+              ? `rgba(152,224,207,${al})`
+              : `rgba(228,231,238,${al})`
+      }
+      x.lineWidth = lt ? rr(0.62, 1.32) : rr(0.4, 1.05)
       x.beginPath()
       x.moveTo(p0.x, p0.y)
       x.quadraticCurveTo(c.x, c.y, p1.x, p1.y)
       x.stroke()
     }
-    b.font = `6px ${FONT}`
+    b.font = lt ? `700 6.5px ${FONT}` : `6px ${FONT}`
     b.textBaseline = 'middle'
     for (let i = 0; i < 65; i++) {
       const rr_ = Math.sqrt(rnd()) * R * 0.92
@@ -697,13 +789,15 @@ export function createHaloFluxController(
       const px = Math.cos(a) * rr_
       const py = Math.sin(a) * rr_
       const s = rr(2, 4.4)
-      b.strokeStyle = `rgba(235,238,244,${rr(0.35, 0.78)})`
-      b.lineWidth = 0.8
+      b.strokeStyle = lt
+        ? `rgba(${LIGHT_SPEC.curveInk},${rr(0.55, 0.88)})`
+        : `rgba(235,238,244,${rr(0.35, 0.78)})`
+      b.lineWidth = lt ? 1.1 : 0.8
       b.beginPath()
       b.arc(px, py, s, 0, TAU)
       b.stroke()
       if (rnd() < 0.35) {
-        b.fillStyle = 'rgba(200,204,212,.5)'
+        b.fillStyle = lt ? `rgba(${LIGHT_SPEC.curveInk},.88)` : 'rgba(200,204,212,.5)'
         b.fillText('n' + ((rnd() * 99) | 0), px + 7, py)
       }
     }
@@ -711,8 +805,8 @@ export function createHaloFluxController(
       const rad = R * rr(0.45, 0.85)
       const a0 = rr(0, TAU)
       const cnt = 22 + ((rnd() * 12) | 0)
-      b.strokeStyle = 'rgba(235,238,244,.52)'
-      b.lineWidth = 0.8
+      b.strokeStyle = lt ? `rgba(${LIGHT_SPEC.curveInk},.68)` : 'rgba(235,238,244,.52)'
+      b.lineWidth = lt ? 1.1 : 0.8
       for (let i = 0; i < cnt; i++) {
         const a = a0 + i * 0.022
         b.beginPath()
@@ -964,8 +1058,10 @@ export function createHaloFluxController(
     const x = laneC.x
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS)
-      x.strokeStyle = `rgba(210,205,235,${rr(0.01, 0.034)})`
-      x.lineWidth = rr(0.5, 1)
+      x.strokeStyle = isLightStage()
+        ? `rgba(${LIGHT_SPEC.laneRgb},${rr(0.075, 0.16)})`
+        : `rgba(210,205,235,${rr(0.01, 0.034)})`
+      x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.5, 1)
       const r0 = RO + 4
       const r1 = rr(RO + 60, RMAX * 0.8)
       x.beginPath()
@@ -1042,7 +1138,7 @@ export function createHaloFluxController(
     return s.length > 13 ? s.slice(0, 12) + '…' : s
   }
 
-  const TINTS: ReadonlyArray<readonly [number, number, number]> = [
+  const TINTS_DARK: ReadonlyArray<readonly [number, number, number]> = [
     [232, 234, 240],
     [232, 234, 240],
     [232, 234, 240],
@@ -1052,6 +1148,17 @@ export function createHaloFluxController(
     [206, 212, 150],
     [240, 166, 198],
   ]
+  const TINTS_LIGHT_RING: ReadonlyArray<readonly [number, number, number]> = [
+    [4, 7, 14],
+    [4, 7, 14],
+    [8, 13, 24],
+    [8, 13, 24],
+    [12, 34, 98],
+    [4, 72, 66],
+    [10, 46, 122],
+    [132, 10, 56],
+  ]
+  const getSlotTints = () => (isLightRing() ? TINTS_LIGHT_RING : TINTS_DARK)
   const HEAD_TAGS = [
     'RELAY/02',
     'EXTRACT',
@@ -1105,8 +1212,12 @@ export function createHaloFluxController(
       while (y < Math.min(y1, start + len)) {
         const cl = opt.solid ? rr(2, 6) : rr(0.9, 2.2)
         if (rnd() < 0.9) {
-          ctx.fillStyle = rgba(tint, lb * rr(0.6, 1))
-          ctx.fillRect(lx, y, opt.th, Math.min(cl, y1 - y))
+          const ga = isLightRing()
+            ? Math.min(1, 0.58 + lb * rr(0.82, 1) * 0.45)
+            : lb * rr(0.6, 1)
+          const tw = isLightRing() ? opt.th * 1.24 : opt.th
+          ctx.fillStyle = rgba(tint, ga)
+          ctx.fillRect(lx, y, tw, Math.min(cl, y1 - y))
         }
         y += cl + (rnd() < 0.12 ? rr(1.5, 3) : rr(0.5, 0.9))
       }
@@ -1120,13 +1231,14 @@ export function createHaloFluxController(
     y: number,
     t: readonly [number, number, number]
   ): number {
-    c.font = `700 4.6px ${FONT}`
-    c.fillStyle = rgba(t, 0.95)
+    const lt = isLightRing()
+    c.font = lt ? `800 4.9px ${FONT}` : `700 4.6px ${FONT}`
+    c.fillStyle = rgba(t, lt ? 1 : 0.95)
     c.fillText(pick(HEAD_TAGS), x0, y)
-    c.fillStyle = rgba(t, 0.58)
+    c.fillStyle = rgba(t, lt ? 0.94 : 0.58)
     c.fillText(String((rnd() * 99) | 0).padStart(2, '0'), x1 - 7, y)
-    c.fillStyle = rgba(t, 0.32)
-    c.fillRect(x0, y + 6.0, x1 - x0, 0.48)
+    c.fillStyle = rgba(t, lt ? 0.8 : 0.32)
+    c.fillRect(x0, y + 6.0, x1 - x0, lt ? 0.92 : 0.48)
     return y + 7.9
   }
 
@@ -1141,16 +1253,17 @@ export function createHaloFluxController(
 
   const PROC_BLOCKS: Record<string, ProcBlockFn> = {
     code(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       let y = blockHeader(c, x0, x1, y0, t)
       let n = 1 + ((rnd() * 40) | 0)
-      c.font = `500 3.8px ${FONT}`
+      c.font = lt ? `700 4.0px ${FONT}` : `500 3.8px ${FONT}`
       while (y < y1 - 3.8) {
-        c.fillStyle = rgba(t, 0.34)
+        c.fillStyle = rgba(t, lt ? 0.86 : 0.34)
         c.fillText(String(n++).padStart(3, '0'), x0, y)
         let xx = x0 + 9.5
         for (let i = 0, wds = 1 + ((rnd() * 3) | 0); i < wds && xx < x1 - 4; i++) {
           const w = pick(CODE_TOKS)
-          c.fillStyle = rgba(t, rnd() < 0.28 ? 1 : rr(0.55, 0.85))
+          c.fillStyle = rgba(t, rnd() < 0.28 ? 1 : lt ? rr(0.88, 1) : rr(0.55, 0.85))
           c.fillText(w, xx, y)
           xx += w.length * 2.3 + 2.2
         }
@@ -1158,34 +1271,36 @@ export function createHaloFluxController(
       }
     },
     kv(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       let y = y1 - y0 > 18 ? blockHeader(c, x0, x1, y0, t) : y0 + 1
-      c.font = `500 3.9px ${FONT}`
+      c.font = lt ? `700 4.1px ${FONT}` : `500 3.9px ${FONT}`
       while (y < y1 - 4.2) {
-        c.fillStyle = rgba(t, 0.55)
+        c.fillStyle = rgba(t, lt ? 0.92 : 0.55)
         c.fillText(pick(KV_KEYS), x0, y)
         const v = fmtSimNum()
-        c.fillStyle = rgba(t, 0.95)
+        c.fillStyle = rgba(t, lt ? 1 : 0.95)
         c.textAlign = 'right'
         c.fillText(v, x1, y)
         c.textAlign = 'left'
         const bx = x0 + 15
         const bw = Math.max(0, x1 - x0 - 15 - v.length * 2.4 - 4)
-        c.fillStyle = rgba(t, 0.16)
-        c.fillRect(bx, y + 1.3, bw, 1.3)
-        c.fillStyle = rgba(t, 0.75)
-        c.fillRect(bx, y + 1.3, bw * rnd(), 1.3)
+        c.fillStyle = rgba(t, lt ? 0.34 : 0.16)
+        c.fillRect(bx, y + 1.3, bw, lt ? 1.65 : 1.3)
+        c.fillStyle = rgba(t, lt ? 0.98 : 0.75)
+        c.fillRect(bx, y + 1.3, bw * rnd(), lt ? 1.65 : 1.3)
         y += 5.4
       }
     },
     spark(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       const y = blockHeader(c, x0, x1, y0, t)
       const top = y + 1
       const bot = y1 - 2
       const n = 36
-      c.fillStyle = rgba(t, 0.18)
-      c.fillRect(x0, bot, x1 - x0, 0.4)
-      c.strokeStyle = rgba(t, 0.95)
-      c.lineWidth = 0.6
+      c.fillStyle = rgba(t, lt ? 0.48 : 0.18)
+      c.fillRect(x0, bot, x1 - x0, lt ? 0.85 : 0.4)
+      c.strokeStyle = rgba(t, lt ? 1 : 0.95)
+      c.lineWidth = lt ? 1.25 : 0.6
       c.beginPath()
       let v = rnd()
       let lx = 0
@@ -1198,30 +1313,42 @@ export function createHaloFluxController(
         else c.moveTo(lx, ly)
       }
       c.stroke()
-      c.fillStyle = '#fff'
-      c.fillRect(lx - 0.9, ly - 0.9, 1.8, 1.8)
+      c.fillStyle = lt ? LIGHT_SPEC.tealHex : '#fff'
+      c.fillRect(lx - (lt ? 1.1 : 0.9), ly - (lt ? 1.1 : 0.9), lt ? 2.2 : 1.8, lt ? 2.2 : 1.8)
     },
     bars(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       const y = blockHeader(c, x0, x1, y0, t)
       const n = 6 + ((rnd() * 8) | 0)
       const bh = (y1 - y - 1) / n
-      c.font = `500 3.2px ${FONT}`
+      c.font = lt ? `700 3.5px ${FONT}` : `500 3.2px ${FONT}`
       for (let i = 0; i < n; i++) {
         const v = rr(0.12, 1)
         const yy = y + i * bh
-        c.fillStyle = rgba(t, 0.38)
+        c.fillStyle = rgba(t, lt ? 0.88 : 0.38)
         c.fillText(String(i).padStart(2, '0'), x0, yy)
-        c.fillStyle = rgba(t, v > 0.85 ? 1 : 0.68)
-        c.fillRect(x0 + 7.5, yy + 0.4, (x1 - x0 - 7.5) * v, Math.max(0.9, bh - 1.2))
+        c.fillStyle = rgba(t, v > 0.85 ? 1 : lt ? 0.94 : 0.68)
+        c.fillRect(
+          x0 + 7.5,
+          yy + 0.4,
+          (x1 - x0 - 7.5) * v,
+          Math.max(lt ? 1.25 : 0.9, bh - (lt ? 1.0 : 1.2))
+        )
       }
     },
     grid(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       const y = y1 - y0 > 20 ? blockHeader(c, x0, x1, y0, t) : y0 + 1
       const p = rr(2.5, 3.3)
       for (let yy = y; yy < y1 - p + 0.5; yy += p) {
         for (let xx = x0; xx < x1 - p + 0.5; xx += p) {
           const v = rnd()
-          c.fillStyle = v > 0.93 ? 'rgba(240,166,198,.95)' : rgba(t, 0.08 + v * v * 0.8)
+          c.fillStyle =
+            v > 0.93
+              ? lt
+                ? 'rgba(150,15,67,.98)'
+                : 'rgba(240,166,198,.95)'
+              : rgba(t, lt ? 0.34 + v * v * 0.66 : 0.08 + v * v * 0.8)
           c.fillRect(xx, yy, p - 0.6, p - 0.6)
         }
       }
@@ -1233,13 +1360,15 @@ export function createHaloFluxController(
       glyphStrips(x0, x1, y0, y1, rr(3.2, 4.2), { tint: t, solid: true, th: 1.8 }, c)
     },
     matrix(c, x0, x1, y0, y1, t) {
+      const lt = isLightRing()
       const p = rr(2.2, 2.7)
       const dens = rr(0.38, 0.66)
+      const ms = lt ? 1.72 : 1.45
       for (let yy = y0; yy < y1 - 1; yy += p) {
         for (let xx = x0; xx < x1; xx += p) {
           if (rnd() < dens) {
-            c.fillStyle = rgba(t, rr(0.5, 1))
-            c.fillRect(xx, yy, 1.45, 1.45)
+            c.fillStyle = rgba(t, lt ? rr(0.82, 1) : rr(0.5, 1))
+            c.fillRect(xx, yy, ms, ms)
           }
         }
       }
@@ -1259,18 +1388,19 @@ export function createHaloFluxController(
     title: string,
     tag: string
   ): number {
-    c.font = `600 5.4px ${RING_CJK_FONT}`
-    c.fillStyle = rgba(t, 0.96)
+    const lt = isLightRing()
+    c.font = lt ? `800 5.7px ${RING_CJK_FONT}` : `600 5.4px ${RING_CJK_FONT}`
+    c.fillStyle = rgba(t, lt ? 1 : 0.96)
     c.fillText(title, x0, y)
     if (tag) {
-      c.font = `600 4.7px ${RING_CJK_FONT}`
-      c.fillStyle = rgba(t, 0.68)
+      c.font = lt ? `700 5.0px ${RING_CJK_FONT}` : `600 4.7px ${RING_CJK_FONT}`
+      c.fillStyle = rgba(t, lt ? 0.96 : 0.68)
       c.textAlign = 'right'
       c.fillText(tag, x1 - 1, y + 0.3)
       c.textAlign = 'left'
     }
-    c.fillStyle = rgba(t, 0.36)
-    c.fillRect(x0, y + 6.8, x1 - x0, 0.55)
+    c.fillStyle = rgba(t, lt ? 0.82 : 0.36)
+    c.fillRect(x0, y + 6.8, x1 - x0, lt ? 0.95 : 0.55)
     return y + 8.7
   }
 
@@ -1287,28 +1417,33 @@ export function createHaloFluxController(
     ) => void
   > = {
     models(c, x0, x1, y0, y1, t, snap) {
+      const lt = isLightRing()
       let y = drawLiveHeader(c, x0, x1, y0, t, '模型占比', '实时')
       const list = (snap.models || []).slice(0, 5)
       if (!list.length) {
         PROC_BLOCKS.bars(c, x0, x1, y0, y1, t)
         return
       }
-      c.font = `600 4.1px ${FONT}`
+      c.font = lt ? `800 4.3px ${FONT}` : `600 4.1px ${FONT}`
       const bw = Math.max(10, (x1 - x0) * 0.42)
       const bx = x1 - bw - 1
       for (let i = 0; i < list.length && y < y1 - 4.4; i++) {
         const m = list[i]
         const pct = clamp((Number(m.share) || 0) / 100, 0.05, 1)
-        c.fillStyle = rgba(t, i === 0 ? 0.95 : 0.72)
+        c.fillStyle = rgba(t, i === 0 ? 1 : lt ? 0.95 : 0.72)
         c.fillText(shortMiniModel(m.name).toUpperCase().slice(0, 10), x0, y)
         for (let k = 0; k < 10; k++) {
-          c.fillStyle = rgba(t, k / 10 < pct ? (i === 0 ? 0.95 : 0.75) : 0.14)
+          c.fillStyle = rgba(
+            t,
+            k / 10 < pct ? (i === 0 ? 1 : lt ? 0.94 : 0.75) : lt ? 0.34 : 0.14
+          )
           c.fillRect(bx + k * (bw / 10), y + 0.7, Math.max(0.8, bw / 10 - 0.6), 2.3)
         }
         y += 5.5
       }
     },
     traffic(c, x0, x1, y0, y1, t, snap) {
+      const lt = isLightRing()
       const y = drawLiveHeader(
         c,
         x0,
@@ -1331,12 +1466,15 @@ export function createHaloFluxController(
         const bh = Math.max(1, (v / mx) * baseH)
         c.fillStyle =
           s.errCount > 0 || (i === ser.length - 1 && v > 0)
-            ? 'rgba(240,166,198,.95)'
-            : rgba(t, v > 0 ? 0.3 + 0.66 * (v / mx) : 0.12)
+            ? lt
+              ? 'rgba(150,15,67,.98)'
+              : 'rgba(240,166,198,.95)'
+            : rgba(t, v > 0 ? (lt ? 0.68 + 0.32 * (v / mx) : 0.3 + 0.66 * (v / mx)) : lt ? 0.32 : 0.12)
         c.fillRect(x0 + i * bw, y1 - bh, Math.max(1, bw - 0.7), bh)
       })
     },
     latest(c, x0, x1, y0, y1, t, snap) {
+      const lt = isLightRing()
       const lat = snap.latest || ({} as Partial<HaloFluxCallItem>)
       const st = lat.status || 200
       const isErr = st >= 400
@@ -1358,11 +1496,16 @@ export function createHaloFluxController(
         ['流式', 'SSE直通'],
       ]
       for (let i = 0; i < rows.length && y < y1 - 4.4; i++) {
-        c.font = `500 4.6px ${RING_CJK_FONT}`
-        c.fillStyle = rgba(t, 0.62)
+        c.font = lt ? `700 4.8px ${RING_CJK_FONT}` : `500 4.6px ${RING_CJK_FONT}`
+        c.fillStyle = rgba(t, lt ? 0.94 : 0.62)
         c.fillText(rows[i][0], x0, y)
-        c.font = `600 4.3px ${RING_CJK_FONT}`
-        c.fillStyle = isErr && i === 0 ? 'rgba(240,166,198,.96)' : rgba(t, 0.96)
+        c.font = lt ? `800 4.6px ${RING_CJK_FONT}` : `600 4.3px ${RING_CJK_FONT}`
+        c.fillStyle =
+          isErr && i === 0
+            ? lt
+              ? 'rgba(150,15,67,.98)'
+              : 'rgba(240,166,198,.96)'
+            : rgba(t, lt ? 1 : 0.96)
         c.textAlign = 'right'
         c.fillText(rows[i][1], x1 - 1, y + 0.2)
         c.textAlign = 'left'
@@ -1398,7 +1541,7 @@ export function createHaloFluxController(
     const useLive = Boolean(halo.active && halo.snap && (s.live || rnd() < 0.65))
     for (let bi = 0; bi < blocks.length; bi++) {
       const [b0, b1] = blocks[bi]
-      const tint = pick(TINTS)
+      const tint = pick(getSlotTints())
       const y0 = 1 + rr(0, 1.5)
       const y1 = h + 1 - rr(0, 1.5)
       x.save()
@@ -1413,21 +1556,23 @@ export function createHaloFluxController(
       }
       x.restore()
     }
+    const ltR = isLightRing()
     const pitch = rr(8, 12)
-    x.font = `600 3.4px ${FONT}`
+    x.font = ltR ? `800 3.8px ${FONT}` : `600 3.4px ${FONT}`
     for (let yy = rr(1, pitch); yy < h - 2; yy += pitch) {
       if (rnd() < 0.15) continue
       let xx = oz0 + rr(0, 3)
+      const idxRgb = ltR ? '5,8,15' : '225,228,236'
       if (rnd() < 0.48) {
-        x.fillStyle = `rgba(225,228,236,${rr(0.55, 0.95)})`
+        x.fillStyle = `rgba(${idxRgb},${ltR ? rr(0.9, 1) : rr(0.55, 0.95)})`
         x.fillText(String((rnd() * 999) | 0).padStart(3, '0'), xx, yy - 1)
-        xx += 9.5
+        xx += ltR ? 10.2 : 9.5
       }
       const n = 1 + ((rnd() * 3) | 0)
       for (let i = 0; i < n && xx < oz1; i++) {
-        x.fillStyle = `rgba(225,228,236,${rr(0.5, 0.95)})`
-        x.fillRect(xx, yy, rr(1.2, 2.4), 1.2)
-        xx += rr(2.4, 3.6)
+        x.fillStyle = `rgba(${idxRgb},${ltR ? rr(0.86, 1) : rr(0.5, 0.95)})`
+        x.fillRect(xx, yy, ltR ? rr(1.4, 2.7) : rr(1.2, 2.4), ltR ? 1.55 : 1.2)
+        xx += ltR ? rr(2.6, 3.8) : rr(2.4, 3.6)
       }
     }
     const cLo = document.createElement('canvas')
@@ -1535,7 +1680,7 @@ export function createHaloFluxController(
         w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * 0.75
       )
       if (alpha < 0.006) continue
-      const lwW = Lr.lw * w.lwK * C.beamWidth
+      const lwW = Lr.lw * w.lwK * C.beamWidth * (isLightStage() ? 1.15 : 1)
       const paths = [new Path2D(), new Path2D(), new Path2D()]
       for (let k = 0; k < w.n; k++) {
         const a = a0 + (k + 0.5) * Lr.step
@@ -1589,8 +1734,12 @@ export function createHaloFluxController(
       const arr = buckets[key]
       const f0 = arr[0].f
       S.strokeStyle = f0.tint ? GR.s1 : GR.s0
-      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * 0.65)
-      S.lineWidth = (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth
+      S.globalAlpha = Math.min(
+        1,
+        FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
+      )
+      S.lineWidth =
+        (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
       S.beginPath()
       for (const item of arr) {
         const r0 = Math.max(RO + 3, item.f.r - item.f.len)
@@ -1611,13 +1760,31 @@ export function createHaloFluxController(
     S.globalCompositeOperation = 'source-over'
     S.save()
     S.translate(cx, cy)
+    const ltSt = isLightStage()
+    const ltRg = isLightRing()
     S.imageSmoothingEnabled = true
     S.imageSmoothingQuality = 'high'
-    S.beginPath()
-    S.arc(0, 0, RO, 0, TAU)
-    S.arc(0, 0, R, 0, TAU, true)
-    S.fillStyle = '#040506'
-    S.fill('evenodd')
+    if (ltSt) {
+      S.save()
+      S.shadowColor = 'rgba(17, 24, 39, 0.11)'
+      S.shadowBlur = 18
+      S.beginPath()
+      S.arc(0, 0, RO, 0, TAU)
+      S.arc(0, 0, R, 0, TAU, true)
+      const rg = S.createRadialGradient(0, 0, R, 0, 0, RO)
+      rg.addColorStop(0, LIGHT_SPEC.lightRingStops[0])
+      rg.addColorStop(0.48, LIGHT_SPEC.lightRingStops[1])
+      rg.addColorStop(1, LIGHT_SPEC.lightRingStops[2])
+      S.fillStyle = rg
+      S.fill('evenodd')
+      S.restore()
+    } else {
+      S.beginPath()
+      S.arc(0, 0, RO, 0, TAU)
+      S.arc(0, 0, R, 0, TAU, true)
+      S.fillStyle = '#040506'
+      S.fill('evenodd')
+    }
     const effScale = cam.z * DPR
     let slotBudget = 2
     for (const s of slots) {
@@ -1637,11 +1804,16 @@ export function createHaloFluxController(
       const hh = s.hpx + 2
       S.drawImage(img, R, -hh / 2, band, hh)
       if (s.flash > 0.02) {
-        S.globalCompositeOperation = 'lighter'
-        S.globalAlpha = s.flash
-        S.drawImage(img, R, -hh / 2, band, hh)
-        S.globalAlpha = 1
-        S.globalCompositeOperation = 'source-over'
+        if (ltRg) {
+          S.fillStyle = `rgba(7, 87, 81, ${s.flash * 0.15})`
+          S.fillRect(R + 2, -hh / 2, band - 4, hh)
+        } else {
+          S.globalCompositeOperation = 'lighter'
+          S.globalAlpha = s.flash
+          S.drawImage(img, R, -hh / 2, band, hh)
+          S.globalAlpha = 1
+          S.globalCompositeOperation = 'source-over'
+        }
       }
       S.restore()
     }
@@ -1667,25 +1839,28 @@ export function createHaloFluxController(
       S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5))
       S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo))
     })
-    S.globalCompositeOperation = 'lighter'
-    S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.07 * C.rimBright)})`
-    S.lineWidth = 2.4
-    S.stroke()
+    if (!ltRg) {
+      S.globalCompositeOperation = 'lighter'
+      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.07 * C.rimBright)})`
+      S.lineWidth = 2.4
+      S.stroke()
+    }
     S.globalCompositeOperation = 'source-over'
-    S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.85 * C.rimBright)})`
-    S.lineWidth = 0.85
+    const rimRgb = ltRg ? '5,8,15' : rimCol
+    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)})`
+    S.lineWidth = ltRg ? 1.25 : 0.85
     S.stroke()
     const arc = (r: number, lw: number, a: number) => {
-      S.strokeStyle = `rgba(${rimCol},${a})`
-      S.lineWidth = lw
+      S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a})`
+      S.lineWidth = ltRg ? lw * 1.28 : lw
       S.beginPath()
       S.arc(0, 0, r, -thV, thV)
       S.stroke()
     }
     arc(R, 1.5, 1)
-    arc(R + RB + 3, 0.6, 0.58)
-    arc(RO - RB - 3, 0.6, 0.55)
-    arc(RO, 1.3, 0.95)
+    arc(R + RB + 3, ltRg ? 0.75 : 0.6, ltRg ? 0.72 : 0.58)
+    arc(RO - RB - 3, ltRg ? 0.75 : 0.6, ltRg ? 0.7 : 0.55)
+    arc(RO, ltRg ? 1.45 : 1.3, ltRg ? 0.98 : 0.95)
     S.restore()
   }
 
@@ -1731,14 +1906,15 @@ export function createHaloFluxController(
     const by = clamp(box.y, 16, H - 86)
     dom.chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`
     S.setTransform(DPR, 0, 0, DPR, 0, 0)
-    S.strokeStyle = 'rgba(230,233,238,.58)'
-    S.lineWidth = 0.85
+    S.strokeStyle = isLightStage() ? 'rgba(15,23,38,.48)' : 'rgba(230,233,238,.58)'
+    S.lineWidth = isLightStage() ? 0.95 : 0.85
     S.beginPath()
     S.moveTo(anchor.x, anchor.y)
     S.lineTo(bx, by + 13)
     S.stroke()
-    S.fillStyle = '#fff'
-    S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3)
+    S.fillStyle = isLightStage() ? LIGHT_SPEC.tealHex : '#fff'
+    const dotHalf = isLightStage() ? 2 : 1.5
+    S.fillRect(anchor.x - dotHalf, anchor.y - dotHalf, dotHalf * 2, dotHalf * 2)
   }
 
   let lastAppliedBlur = -1
@@ -1753,9 +1929,13 @@ export function createHaloFluxController(
         stage.style.filter = 'none'
         stage.style.transform = 'none'
       } else {
-        const bright = clamp(0.985 - liveBlur * 0.015, 0.88, 0.99)
         const sc = (1 + Math.min(0.018, liveBlur * 0.0035)).toFixed(3)
-        stage.style.filter = `blur(${liveBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
+        if (isLightStage()) {
+          stage.style.filter = `blur(${(liveBlur * 0.8).toFixed(2)}px)`
+        } else {
+          const bright = clamp(0.985 - liveBlur * 0.015, 0.88, 0.99)
+          stage.style.filter = `blur(${liveBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
+        }
         stage.style.transform = `scale(${sc})`
       }
       dom.focusVeil.style.opacity = (1 - sharp * 0.86).toFixed(3)
@@ -1857,17 +2037,27 @@ export function createHaloFluxController(
     }
     for (let k = 0; k < 3; k++) layerEnv[k] *= Math.exp(-dt * 2.2)
 
+    const ltStage = isLightStage()
+    const beamOp: GlobalCompositeOperation = ltStage ? 'source-over' : 'lighter'
     S.setTransform(DPR, 0, 0, DPR, 0, 0)
     S.globalCompositeOperation = 'source-over'
     S.globalAlpha = 1
-    S.fillStyle = '#08090b'
+    if (ltStage) {
+      const bgG = S.createRadialGradient(cx, cy, R * 0.22, cx, cy, RMAX)
+      bgG.addColorStop(0, LIGHT_SPEC.stageStops[0])
+      bgG.addColorStop(0.55, LIGHT_SPEC.stageStops[1])
+      bgG.addColorStop(1, LIGHT_SPEC.stageStops[2])
+      S.fillStyle = bgG
+    } else {
+      S.fillStyle = '#08090b'
+    }
     S.fillRect(0, 0, W, H)
 
     const G = glowC.x
     G.setTransform(1, 0, 0, 1, 0, 0)
     G.clearRect(0, 0, glowC.canvas.width, glowC.canvas.height)
     camT(G, 1 / GS)
-    G.globalCompositeOperation = 'lighter'
+    G.globalCompositeOperation = beamOp
 
     camTk(S, DPR, 1 - 0.1 * C.parallax)
     const webCache = halo.cacheFactor
@@ -1875,13 +2065,15 @@ export function createHaloFluxController(
     S.translate(cx, cy)
     S.rotate(webRot)
     const ws = 2 * R + 4
-    S.globalAlpha = 0.45 + webCache * 0.55
+    S.globalAlpha = ltStage ? 0.94 + webCache * 0.06 : 0.45 + webCache * 0.55
     S.drawImage(webBase.canvas, -R - 2, -R - 2, ws, ws)
-    S.globalCompositeOperation = 'lighter'
+    S.globalCompositeOperation = beamOp
     for (let k = 0; k < 3; k++) {
       const al = Math.min(
         1,
-        (C.webPulseBase + C.webPulseAmp * layerEnv[k]) * (0.4 + webCache * 0.85)
+        (C.webPulseBase + C.webPulseAmp * layerEnv[k]) *
+          (0.4 + webCache * 0.85) *
+          (ltStage ? 0.92 : 1)
       )
       if (al > 0.02) {
         S.globalAlpha = al
@@ -1927,35 +2119,44 @@ export function createHaloFluxController(
       r.py = p.y
     }
     if (hasW) {
-      tx.strokeStyle = `rgba(250,251,255,${0.72 * C.runnerBright})`
-      tx.lineWidth = 0.9
+      tx.strokeStyle = ltStage
+        ? `rgba(${LIGHT_SPEC.curveInk},${0.92 * C.runnerBright})`
+        : `rgba(250,251,255,${0.72 * C.runnerBright})`
+      tx.lineWidth = ltStage ? 1.25 : 0.9
       tx.stroke(rPathW)
     }
     if (hasB) {
-      tx.strokeStyle = `rgba(240,166,198,${0.9 * C.runnerBright})`
-      tx.lineWidth = 1.3
+      tx.strokeStyle = ltStage
+        ? `rgba(${LIGHT_SPEC.curvePink},${0.96 * C.runnerBright})`
+        : `rgba(240,166,198,${0.9 * C.runnerBright})`
+      tx.lineWidth = ltStage ? 1.55 : 1.3
       tx.stroke(rPathB)
     }
     tx.restore()
+    S.globalCompositeOperation = beamOp
     S.drawImage(trailC.canvas, -R - 2, -R - 2, ws, ws)
     S.restore()
 
     camT(S, DPR)
     if (C.ringShadow > 0) {
-      const sg = S.createRadialGradient(cx, cy, R - 110, cx, cy, R)
-      sg.addColorStop(0, 'rgba(4,5,6,0)')
-      sg.addColorStop(1, `rgba(4,5,6,${0.8 * C.ringShadow})`)
+      const inRad = ltStage ? R - 85 : R - 110
+      const sg = S.createRadialGradient(cx, cy, inRad, cx, cy, R)
+      sg.addColorStop(0, 'rgba(18,24,32,0)')
+      sg.addColorStop(
+        1,
+        ltStage ? `rgba(18,24,32,${0.055 * C.ringShadow})` : `rgba(4,5,6,${0.8 * C.ringShadow})`
+      )
       S.globalCompositeOperation = 'source-over'
       S.fillStyle = sg
       S.beginPath()
       S.arc(cx, cy, R, 0, TAU)
-      S.arc(cx, cy, R - 110, 0, TAU, true)
+      S.arc(cx, cy, inRad, 0, TAU, true)
       S.fill('evenodd')
     }
 
     S.save()
     S.translate(cx, cy)
-    S.globalCompositeOperation = 'lighter'
+    S.globalCompositeOperation = beamOp
     S.lineCap = 'round'
     G.save()
     G.translate(cx, cy)
@@ -1997,7 +2198,7 @@ export function createHaloFluxController(
     G.restore()
     S.restore()
 
-    S.globalCompositeOperation = 'lighter'
+    S.globalCompositeOperation = beamOp
     S.drawImage(laneC.canvas, 0, 0, W, H)
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
@@ -2039,10 +2240,10 @@ export function createHaloFluxController(
     drawStrands(strandLayers[2], col)
     drawStrands(strandLayers[4], col)
     drawStrands(strandLayers[3], null)
-    S.strokeStyle = '#fff'
-    S.lineWidth = 1.05
+    S.strokeStyle = ltStage ? LIGHT_SPEC.inkMain : '#fff'
+    S.lineWidth = ltStage ? 1.35 : 1.05
     for (const lv of [0.35, 0.65, 1]) {
-      S.globalAlpha = Math.min(1, lv * C.dashBright)
+      S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1))
       S.beginPath()
       const dp = col.dash
       for (let i = 0; i < dp.length; i += 5) {
@@ -2053,9 +2254,9 @@ export function createHaloFluxController(
       }
       S.stroke()
     }
-    S.fillStyle = '#fff'
+    S.fillStyle = ltStage ? LIGHT_SPEC.tealHex : '#fff'
     for (let i = 0; i < col.tip.length; i += 4) {
-      S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2)
+      S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2))
       const r = r0 + col.tip[i + 2]
       S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6)
     }
@@ -2074,15 +2275,15 @@ export function createHaloFluxController(
         f.seed,
         0.4
       )
-      S.globalAlpha = Math.min(1, e * C.flareBright)
-      S.lineWidth = 0.8
+      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1))
+      S.lineWidth = ltStage ? 1.15 : 0.8
       S.stroke()
     }
     S.globalAlpha = 1
 
     drawRing(dt)
 
-    if (C.glow > 0.01) {
+    if (!ltStage && C.glow > 0.01) {
       const GB = glowBlurC.x
       GB.globalCompositeOperation = 'source-over'
       GB.clearRect(0, 0, glowBlurC.canvas.width, glowBlurC.canvas.height)
@@ -2335,12 +2536,24 @@ export function createHaloFluxController(
       if (!item || !cells) return
       const ok = item.status >= 200 && item.status < 300
       const lv = clamp(Math.ceil((item.tokPerSec || 25) / 35), 1, 6)
-      const col = !ok ? '#f0a6c6' : idx === 0 ? '#f0a6c6' : '#98e0cf'
+      const ltP = isLightStage()
+      const emptyCell = ltP ? LIGHT_SPEC.emptyCell : '#1d1f24'
+      const col = !ok
+        ? ltP
+          ? LIGHT_SPEC.pinkHex
+          : '#f0a6c6'
+        : idx === 0
+          ? ltP
+            ? LIGHT_SPEC.pinkHex
+            : '#f0a6c6'
+          : ltP
+            ? LIGHT_SPEC.tealHex
+            : '#98e0cf'
       row.children[0].textContent = String(item.timeStr || '00:00:00').slice(3)
       row.children[1].textContent = String(item.agent || 'api').slice(0, 6)
       for (let k = 0; k < 6; k++) {
         const cell = cells[k] as HTMLElement
-        cell.style.background = k < lv ? col : '#1d1f24'
+        cell.style.background = k < lv ? col : emptyCell
       }
       row.children[3].textContent =
         item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms)
@@ -2411,9 +2624,16 @@ export function createHaloFluxController(
       advBurst * 2.3
     advPhase += dt * (0.5 + spMult * 0.34)
 
-    ctx.fillStyle = isBurst ? 'rgba(14,15,18,0.17)' : 'rgba(14,15,18,0.23)'
+    const ltAdv = isLightStage()
+    ctx.fillStyle = ltAdv
+      ? isBurst
+        ? LIGHT_SPEC.panelBurstFade
+        : LIGHT_SPEC.panelFade
+      : isBurst
+        ? 'rgba(14,15,18,0.17)'
+        : 'rgba(14,15,18,0.23)'
     ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = 'rgba(120,125,135,0.22)'
+    ctx.fillStyle = ltAdv ? LIGHT_SPEC.panelGridDot : 'rgba(120,125,135,0.22)'
     for (let gx = 6; gx < w; gx += 14) {
       for (let gy = 6; gy < h; gy += 14) ctx.fillRect(gx, gy, 1, 1)
     }
@@ -2436,11 +2656,17 @@ export function createHaloFluxController(
         p.life = 0.8 + rnd() * 2.4
       }
     }
-    const styles: Record<'cache' | 'in' | 'out', [string, number]> = {
-      cache: ['rgba(152,224,207,0.8)', 0.95],
-      in: ['rgba(232,236,244,0.72)', 0.85],
-      out: ['rgba(240,166,198,0.9)', 1.15],
-    }
+    const styles: Record<'cache' | 'in' | 'out', [string, number]> = ltAdv
+      ? {
+          cache: [LIGHT_SPEC.tealRgba, 1.05],
+          in: [LIGHT_SPEC.inRgba, 0.95],
+          out: [LIGHT_SPEC.pinkRgba, 1.2],
+        }
+      : {
+          cache: ['rgba(152,224,207,0.8)', 0.95],
+          in: ['rgba(232,236,244,0.72)', 0.85],
+          out: ['rgba(240,166,198,0.9)', 1.15],
+        }
     ;(['cache', 'in', 'out'] as const).forEach((k) => {
       const pts = groups[k]
       if (!pts.length) return
@@ -2488,10 +2714,12 @@ export function createHaloFluxController(
     const maxTok = Math.max(1, ...series.map((s) => s.tokens))
     const maxMs = Math.max(8000, ...series.map((s) => s.avgMs))
 
+    const ltD = isLightStage()
+    const emptyD = ltD ? LIGHT_SPEC.emptyCell : '#17191f'
     const dFont = Math.round(clamp(w * 0.022, 9.5, 11.5))
     ctx.font = `700 ${dFont}px ${FONT}`
     ctx.textBaseline = 'top'
-    ctx.fillStyle = '#9aa0ab'
+    ctx.fillStyle = ltD ? LIGHT_SPEC.inkSub : '#9aa0ab'
     ctx.fillText('TOKEN 吞吐 (30M)', 0, 0)
     ctx.fillText('延迟 / 报错 (30M)', mapW + gap, 0)
 
@@ -2507,19 +2735,30 @@ export function createHaloFluxController(
         const y = headH + r * ch
         if (fb < tokLit) {
           const al = 0.35 + 0.65 * ((fb + 1) / rows)
-          ctx.fillStyle =
-            fb >= rows - 2 ? `rgba(152,224,207,${al})` : `rgba(215,220,230,${al * 0.85})`
+          ctx.fillStyle = ltD
+            ? fb >= rows - 2
+              ? `rgba(${LIGHT_SPEC.curveTeal},${al * 0.92})`
+              : `rgba(${LIGHT_SPEC.curveInk},${al * 0.65})`
+            : fb >= rows - 2
+              ? `rgba(152,224,207,${al})`
+              : `rgba(215,220,230,${al * 0.85})`
         } else {
-          ctx.fillStyle = '#17191f'
+          ctx.fillStyle = emptyD
         }
         ctx.fillRect(i * cw, y, Math.max(1, cw - 1), Math.max(1, ch - 1))
 
         if (fb < msLit) {
           const hot = it.errCount > 0 || it.avgMs >= 18000
           const al = 0.4 + 0.6 * ((fb + 1) / rows)
-          ctx.fillStyle = hot ? `rgba(240,166,198,${al})` : `rgba(170,176,188,${al * 0.8})`
+          ctx.fillStyle = ltD
+            ? hot
+              ? `rgba(${LIGHT_SPEC.curvePink},${al * 0.9})`
+              : `rgba(${LIGHT_SPEC.curveInk},${al * 0.52})`
+            : hot
+              ? `rgba(240,166,198,${al})`
+              : `rgba(170,176,188,${al * 0.8})`
         } else {
-          ctx.fillStyle = '#17191f'
+          ctx.fillStyle = emptyD
         }
         ctx.fillRect(mapW + gap + i * cw, y, Math.max(1, cw - 1), Math.max(1, ch - 1))
       }
@@ -2531,8 +2770,17 @@ export function createHaloFluxController(
       const it = series[i]
       const ratio = it.tokens > 0 ? Math.pow(it.tokens / maxTok, 0.6) : 0
       const bh = it.tokens > 0 ? Math.max(2, ratio * (barH - 2)) : 1
-      ctx.fillStyle =
-        it.errCount > 0
+      ctx.fillStyle = ltD
+        ? it.errCount > 0
+          ? LIGHT_SPEC.pinkHex
+          : i === cols - 1 && it.tokens > 0
+            ? LIGHT_SPEC.tealHex
+            : ratio > 0.7
+              ? LIGHT_SPEC.pinkHex
+              : it.tokens > 0
+                ? LIGHT_SPEC.inkDim
+                : LIGHT_SPEC.emptyCell
+        : it.errCount > 0
           ? '#f0a6c6'
           : i === cols - 1 && it.tokens > 0
             ? '#98e0cf'
@@ -2568,18 +2816,26 @@ export function createHaloFluxController(
     x.font = `800 ${vFont}px ${FONT}`
     x.textBaseline = 'middle'
     const rh = h / 3
+    const ltV = isLightStage()
     for (let k = 0; k < 3; k++) {
       const yc = rh * k + rh / 2
-      x.fillStyle = '#a2a8b4'
+      x.fillStyle = ltV ? LIGHT_SPEC.inkSub : '#a2a8b4'
       x.fillText(names[k], 0, yc)
-      x.strokeStyle = '#1f2227'
+      x.strokeStyle = ltV ? LIGHT_SPEC.emptyCell : '#1f2227'
       x.lineWidth = 1
       x.beginPath()
       x.moveTo(lw, yc)
       x.lineTo(w, yc)
       x.stroke()
-      x.strokeStyle = k === 1 && valSpike > 0.18 ? '#f0a6c6' : '#e6e8ec'
-      x.lineWidth = 1.2
+      x.strokeStyle =
+        k === 1 && valSpike > 0.18
+          ? ltV
+            ? LIGHT_SPEC.pinkHex
+            : '#f0a6c6'
+          : ltV
+            ? LIGHT_SPEC.inkMain
+            : '#e6e8ec'
+      x.lineWidth = ltV ? 1.25 : 1.2
       x.beginPath()
       valBuf[k].forEach((v, i) => {
         const px = lw + i * 2
@@ -2590,7 +2846,7 @@ export function createHaloFluxController(
       x.stroke()
     }
     const cxr = lw + valBuf[0].length * 2
-    x.strokeStyle = 'rgba(240,166,198,.65)'
+    x.strokeStyle = ltV ? LIGHT_SPEC.pinkRgba : 'rgba(240,166,198,.65)'
     x.beginPath()
     x.moveTo(cxr, 0)
     x.lineTo(cxr, h)
@@ -2624,26 +2880,49 @@ export function createHaloFluxController(
     const mFont = Math.round(clamp(w * 0.022, 9.5, 11.5))
     ctx.font = `600 ${mFont}px ${FONT}`
     ctx.textBaseline = 'middle'
+    const ltM = isLightStage()
     for (let r = 0; r < rows; r++) {
       const it = list[r]
       const yc = r * ch + ch / 2
-      ctx.fillStyle = it ? '#a6adba' : '#3d4149'
+      ctx.fillStyle = it
+        ? ltM
+          ? LIGHT_SPEC.inkMain
+          : '#a6adba'
+        : ltM
+          ? LIGHT_SPEC.inkDim
+          : '#3d4149'
       ctx.fillText(it ? (it.name.length > 10 ? it.name.slice(0, 9) + '…' : it.name) : '--', 0, yc)
       for (let c = 0; c < cols; c++) {
         const val = it && it.hours ? it.hours[c] || 0 : 0
         const norm = val > 0 ? Math.pow(val / maxCell, 0.5) : 0
-        ctx.fillStyle =
-          norm > 0.72
-            ? '#f0a6c6'
-            : norm > 0.4
-              ? 'rgba(240,166,198,0.55)'
-              : norm > 0.15
-                ? '#6f7785'
-                : val > 0
-                  ? '#3c404a'
-                  : '#191b21'
-        if (c === nowHour) ctx.fillStyle = val > 0 ? '#98e0cf' : '#2f343f'
-        else if (c === scan && val > 0) ctx.fillStyle = '#ffffff'
+        if (ltM) {
+          ctx.fillStyle =
+            norm > 0.72
+              ? LIGHT_SPEC.pinkHex
+              : norm > 0.4
+                ? `rgba(${LIGHT_SPEC.curvePink},0.52)`
+                : norm > 0.15
+                  ? LIGHT_SPEC.inkDim
+                  : val > 0
+                    ? `rgba(${LIGHT_SPEC.curveInk},0.22)`
+                    : LIGHT_SPEC.emptyCell
+          if (c === nowHour)
+            ctx.fillStyle = val > 0 ? LIGHT_SPEC.tealHex : `rgba(${LIGHT_SPEC.curveTeal},0.25)`
+          else if (c === scan && val > 0) ctx.fillStyle = LIGHT_SPEC.inkMain
+        } else {
+          ctx.fillStyle =
+            norm > 0.72
+              ? '#f0a6c6'
+              : norm > 0.4
+                ? 'rgba(240,166,198,0.55)'
+                : norm > 0.15
+                  ? '#6f7785'
+                  : val > 0
+                    ? '#3c404a'
+                    : '#191b21'
+          if (c === nowHour) ctx.fillStyle = val > 0 ? '#98e0cf' : '#2f343f'
+          else if (c === scan && val > 0) ctx.fillStyle = '#ffffff'
+        }
         ctx.fillRect(lx + c * cw, r * ch + 1.5, Math.max(1, cw - 1.2), Math.max(2, ch - 3))
       }
       if (it) {
@@ -2654,7 +2933,14 @@ export function createHaloFluxController(
               ? Math.round(mInfo.share) + '%'
               : mInfo.share + '%'
             : 'ON'
-        ctx.fillStyle = (it.errCount || 0) > 0 ? '#f0a6c6' : '#98e0cf'
+        ctx.fillStyle =
+          (it.errCount || 0) > 0
+            ? ltM
+              ? LIGHT_SPEC.pinkHex
+              : '#f0a6c6'
+            : ltM
+              ? LIGHT_SPEC.tealHex
+              : '#98e0cf'
         ctx.fillText(pctTxt, w - rx + 5, yc)
       }
     }
@@ -2887,7 +3173,17 @@ export function createHaloFluxController(
           isBox: rnd() < 0.46,
           w: rr(4, 18),
           h: rr(1.8, 4.5),
-          col: k % 5 === 0 ? '#f0a6c6' : k % 2 === 0 ? '#98e0cf' : '#f4f8ff',
+          col: isLightStage()
+            ? k % 5 === 0
+              ? LIGHT_SPEC.pinkHex
+              : k % 2 === 0
+                ? LIGHT_SPEC.tealHex
+                : LIGHT_SPEC.inkMain
+            : k % 5 === 0
+              ? '#f0a6c6'
+              : k % 2 === 0
+                ? '#98e0cf'
+                : '#f4f8ff',
           life: rr(0.18, 0.36),
         })
       }
@@ -2905,7 +3201,8 @@ export function createHaloFluxController(
 
       if (!pulseOnly && elapsed < 0.23) {
         const p1 = elapsed / 0.23
-        ctx!.globalCompositeOperation = 'lighter'
+        const ltDis = isLightStage()
+        ctx!.globalCompositeOperation = ltDis ? 'source-over' : 'lighter'
         for (const m of outMods) {
           for (let b = 0; b < 2; b++) {
             if (rnd() < p1 * 0.6) continue
@@ -2915,8 +3212,12 @@ export function createHaloFluxController(
             const bw = rr(m.w * 0.35, m.w * 0.9)
             ctx!.fillStyle =
               b % 2 === 0
-                ? `rgba(152,224,207,${(1 - p1) * 0.42})`
-                : `rgba(240,166,198,${(1 - p1) * 0.36})`
+                ? ltDis
+                  ? `rgba(${LIGHT_SPEC.curveTeal},${(1 - p1) * 0.28})`
+                  : `rgba(152,224,207,${(1 - p1) * 0.42})`
+                : ltDis
+                  ? `rgba(${LIGHT_SPEC.curvePink},${(1 - p1) * 0.24})`
+                  : `rgba(240,166,198,${(1 - p1) * 0.36})`
             ctx!.fillRect(bx, by, bw, bh)
           }
         }
@@ -2966,7 +3267,8 @@ export function createHaloFluxController(
           }
         })
 
-        ctx!.globalCompositeOperation = 'lighter'
+        const ltFx = isLightStage()
+        ctx!.globalCompositeOperation = ltFx ? 'source-over' : 'lighter'
         for (const m of inMods) {
           const modRaw = clamp(
             (elapsed - scanStart - m.delay) / Math.max(0.18, totalDur - scanStart - m.delay),
@@ -2984,15 +3286,23 @@ export function createHaloFluxController(
             const lx = m.x + modP * m.w
             const trailW = Math.min(54, lx - m.x)
 
-            ctx!.strokeStyle = `rgba(152, 224, 207, ${(1 - modRaw) * 0.36})`
+            ctx!.strokeStyle = ltFx
+              ? `rgba(${LIGHT_SPEC.curveTeal}, ${(1 - modRaw) * 0.48})`
+              : `rgba(152, 224, 207, ${(1 - modRaw) * 0.36})`
             ctx!.lineWidth = 1
             ctx!.strokeRect(m.x - 2, m.y - 2, m.w + 4, m.h + 4)
 
             if (trailW > 2) {
               const grad = ctx!.createLinearGradient(lx - trailW, 0, lx, 0)
-              grad.addColorStop(0, 'rgba(152, 224, 207, 0)')
-              grad.addColorStop(0.7, 'rgba(152, 224, 207, 0.14)')
-              grad.addColorStop(1, 'rgba(152, 224, 207, 0.44)')
+              grad.addColorStop(0, ltFx ? `rgba(${LIGHT_SPEC.curveTeal}, 0)` : 'rgba(152, 224, 207, 0)')
+              grad.addColorStop(
+                0.7,
+                ltFx ? `rgba(${LIGHT_SPEC.curveTeal}, 0.13)` : 'rgba(152, 224, 207, 0.14)'
+              )
+              grad.addColorStop(
+                1,
+                ltFx ? `rgba(${LIGHT_SPEC.curveTeal}, 0.34)` : 'rgba(152, 224, 207, 0.44)'
+              )
               ctx!.fillStyle = grad
               ctx!.fillRect(lx - trailW, m.y - 1, trailW, m.h + 2)
             }
@@ -3002,15 +3312,22 @@ export function createHaloFluxController(
               const gx = lx - rr(4, 34)
               const gy = m.y + rr(4, Math.max(6, m.h - 4))
               if (gx >= m.x) {
-                ctx!.fillStyle =
-                  g === 0 ? 'rgba(240,166,198,0.8)' : 'rgba(152,224,207,0.82)'
+                ctx!.fillStyle = ltFx
+                  ? g === 0
+                    ? LIGHT_SPEC.pinkRgba
+                    : LIGHT_SPEC.tealRgba
+                  : g === 0
+                    ? 'rgba(240,166,198,0.8)'
+                    : 'rgba(152,224,207,0.82)'
                 ctx!.fillText(HACKER_GLYPHS[(rnd() * HACKER_GLYPHS.length) | 0], gx, gy)
               }
             }
 
-            ctx!.fillStyle = 'rgba(152, 224, 207, 0.58)'
+            ctx!.fillStyle = ltFx
+              ? `rgba(${LIGHT_SPEC.curveTeal}, 0.52)`
+              : 'rgba(152, 224, 207, 0.58)'
             ctx!.fillRect(lx - 2.5, m.y - 2, 5, m.h + 4)
-            ctx!.fillStyle = '#ffffff'
+            ctx!.fillStyle = ltFx ? LIGHT_SPEC.inkMain : '#ffffff'
             ctx!.fillRect(lx - 0.9, m.y - 2, 1.8, m.h + 4)
           }
         }
@@ -3143,6 +3460,25 @@ export function createHaloFluxController(
     void pollLiveTelemetry()
   }, 2000)
 
+  function refreshThemeCanvases(): void {
+    syncDesiredRgb()
+    halo.curRgb = [...halo.tgtRgb]
+    if (ready) {
+      buildWeb()
+      buildLanes()
+      buildCards()
+      buildOuterGradients()
+      trailC = mkd(2 * R + 4, 2 * R + 4, 1)
+      halo.seededSlots = false
+      advParticles = []
+      updateDynamicFocus(true)
+      if (lastSnapshot) applyTelemetrySnapshot(lastSnapshot, false)
+      drawDiff()
+      drawVal()
+      drawIdx()
+    }
+  }
+
   return {
     setRouteMode(nextRoute: 'home' | 'login', animate: boolean) {
       if (destroyed) return
@@ -3158,6 +3494,11 @@ export function createHaloFluxController(
       }
       positionV1Cabin()
       updateDynamicFocus(true)
+    },
+    setThemeMode(nextTheme: HaloThemeMode) {
+      if (destroyed || uiState.theme === nextTheme) return
+      uiState.theme = nextTheme
+      refreshThemeCanvases()
     },
     triggerAuthSuccessPulse() {
       if (destroyed) return
@@ -3188,6 +3529,7 @@ export function createHaloFluxController(
       halo.modelColor = enabled
     },
     setCustomFamilyColor(fam: HaloModelFamily, hex: string) {
+      halo.customPicked[fam] = true
       halo.modelColors[fam] = parseHexRgb(hex, DEFAULT_MODEL_RGB[fam])
       halo.modelColor = true
       halo.previewFamily = fam
