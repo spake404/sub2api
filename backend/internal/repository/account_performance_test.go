@@ -94,7 +94,7 @@ func TestAccountPerformanceEvaluatePauseAuditAtomicAndLatched(t *testing.T) {
 	mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 	mock.ExpectQuery("SELECT config,revision,paused,pause_generation.*FOR UPDATE SKIP LOCKED").WithArgs(int64(7)).WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 	mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}))
-	mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, 2, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil))
+	mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, 20, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil))
 	mock.ExpectExec("UPDATE account_performance_monitors SET paused=true").WithArgs(int64(7), now, "tps", 0).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO account_performance_events").WithArgs(int64(7), "pause", int64(0), int64(1), int64(1), sqlmock.AnyArg()).WillReturnError(errors.New("audit unavailable"))
 	mock.ExpectRollback()

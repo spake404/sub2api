@@ -4,13 +4,41 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 )
+
+// Use the financial dialog's exact boundaries, including its database clock.
+// Both checks and the aggregate share one REPEATABLE READ snapshot. If any
+// complete bucket is unconverted we return ErrAccountUsageBuilding, so the
+// list never needs the dialog's unconverted-bucket join against raw history.
+const accountListBounds = financialWindowBounds + `
+ SELECT lo, hi,
+   EXISTS(SELECT 1 FROM account_usage_financial_pending WHERE bucket >= $1 AND bucket < hi)
+   OR EXISTS(SELECT 1 FROM account_profit_legacy_buckets WHERE bucket >= lo AND bucket < hi)
+ FROM bounds`
+
+// Bind concrete ranges so the planner can use time and account statistics.
+// The leading partial bucket ends at lo. The tail starts at max(lo, hi)
+// even if the entire interval fits inside one partial bucket.
+const accountListStatsSQL = `
+ SELECT account_id,sum(requests),sum(tokens),sum(account_charge),sum(standard_charge),sum(user_charge)
+ FROM (
+   SELECT account_id,requests,tokens,account_charge,standard_charge,user_charge
+   FROM account_usage_financial_rollups
+   WHERE account_id=ANY($3::bigint[]) AND bucket >= $4 AND bucket < $5
+   UNION ALL
+   SELECT account_id,requests,tokens,account_charge,standard_charge,user_charge
+   FROM account_usage_financial_events
+   WHERE account_id=ANY($3::bigint[]) AND created_at >= $1 AND created_at < $4
+   UNION ALL
+   SELECT account_id,requests,tokens,account_charge,standard_charge,user_charge
+   FROM account_usage_financial_events
+   WHERE account_id=ANY($3::bigint[]) AND created_at >= GREATEST($4,$5) AND created_at < $2
+ ) facts GROUP BY account_id`
 
 // GetAccountListStatsBatch never falls back to a full raw-history scan. Use the
 // same charges and disjoint bucket boundaries as the financial account dialog.
@@ -27,28 +55,20 @@ func (r *usageLogRepository) GetAccountListStatsBatch(ctx context.Context, ids [
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='4000ms'`); err != nil {
+	// Even an empty legacy table can inflate estimates enough to pay for JIT
+	// on each list refresh. Keep the opt-out local to this short transaction.
+	if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='4000ms'; SET LOCAL work_mem='8MB'; SET LOCAL jit=off`); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `SET LOCAL work_mem='8MB'`); err != nil {
-		return nil, err
-	}
-	if err = accountUsageReady(ctx, tx, from, until); err != nil {
-		return nil, err
-	}
-	// Legacy conversion must also be complete: the dialog's legacy fallback may
-	// scan old events, which is unsuitable for a frequently refreshed list.
+	var lo, hi time.Time
 	var pending bool
-	if err = tx.QueryRowContext(ctx, financialWindowBounds+` SELECT EXISTS(SELECT 1 FROM account_profit_legacy_buckets,bounds WHERE bucket>=lo AND bucket<hi)`, from, until).Scan(&pending); err != nil {
+	if err = tx.QueryRowContext(ctx, accountListBounds, from, until).Scan(&lo, &hi, &pending); err != nil {
 		return nil, err
 	}
 	if pending {
 		return nil, service.ErrAccountUsageBuilding
 	}
-	query := strings.ReplaceAll(accountUsageWindow, "($3::bigint=0 OR account_id=$3)", "account_id=ANY($3::bigint[])") + `
- SELECT account_id,sum(requests),sum(tokens),sum(account_charge),sum(standard_charge),sum(user_charge)
- FROM facts GROUP BY account_id`
-	rows, err := tx.QueryContext(ctx, query, from, until, pq.Array(ids))
+	rows, err := tx.QueryContext(ctx, accountListStatsSQL, from, until, pq.Array(ids), lo, hi)
 	if err != nil {
 		return nil, err
 	}

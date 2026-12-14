@@ -9,6 +9,7 @@ export function performanceWindowMinutes(metrics?: Partial<AccountPerformance>):
 }
 
 export interface PerformanceConfig {
+ min_samples?: number
  shared_guard?: { mode: 'observe' | 'active'; window_minutes: number; min_samples: number; http_only?: boolean; count_rejected?: boolean }
  enabled: boolean
  pause_minutes?: number
@@ -63,3 +64,7 @@ export interface PerformanceEvent {
 export const emptyPerformanceConfig = (): PerformanceConfig => ({
  enabled: false, tps: {min:null,max:null}, degradation: {min:null,max:null}, ttft: {min:null,max:null}, upstream_error: {min:null,max:null}
 })
+
+export function performanceMinimumSamples(config?: PerformanceConfig): number {
+ return config?.min_samples ?? config?.shared_guard?.min_samples ?? 20
+}

@@ -21,6 +21,27 @@ async function open(locale='en',noticeUserId?:number,pinia=createPinia()){
 beforeEach(()=>{localStorage.clear();vi.resetAllMocks();api.getPerformance.mockResolvedValue({7:structuredClone(metric)});api.getPerformanceEvents.mockResolvedValue([]);api.savePerformance.mockResolvedValue(undefined);api.releasePerformance.mockResolvedValue(undefined)})
 afterEach(()=>{wrappers.forEach(w=>w.unmount());wrappers=[]})
 describe('Account performance dialog',()=>{
+ it('keeps the legacy minimum across mode changes and leaves quality ungated',async()=>{
+  api.getPerformance.mockResolvedValue({7:{...structuredClone(metric),ttft_samples:1,tps_samples:5,quality_samples:1,
+   shared_error:{ready:true,total:6,failures:1},upstream_error:{total:2,failures:1},
+   config:{...emptyPerformanceConfig(),enabled:true,shared_guard:{mode:'active',window_minutes:5,min_samples:5}}}})
+  const view=await open('zh')
+  expect(view.get('[data-testid="ttft-samples"]').text()).toContain('1/5 · 样本不足')
+  expect(view.get('[data-testid="tps-samples"]').text()).toContain('5/5 · 样本充足')
+  expect(view.get('[data-testid="upstream_error-samples"]').text()).toContain('6/5')
+  expect(view.find('[data-testid="degradation-samples"]').exists()).toBe(false)
+  for(const mode of ['observe','local']){
+   await view.get('[data-testid="guard-mode"]').setValue(mode)
+   expect(view.get('[data-testid="upstream_error-samples"]').text()).toContain('2/5')
+  }
+  await view.get('[data-testid="guard-samples"]').setValue(1)
+  await view.get('[data-testid="performance-save"]').trigger('click')
+  expect(api.savePerformance).not.toHaveBeenCalled()
+  await view.get('[data-testid="guard-samples"]').setValue(50)
+  await view.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
+  expect(api.savePerformance.mock.calls[0][1].min_samples).toBe(50)
+  expect(api.savePerformance.mock.calls[0][1].shared_guard).toBeUndefined()
+ })
  it('validates shared sampling and saves the selected guard without changing manual recovery',async()=>{
   api.getPerformance.mockResolvedValue({7:{...structuredClone(metric),config:{...emptyPerformanceConfig(),enabled:true}}})
   const view=await open('zh')
@@ -56,7 +77,7 @@ describe('Account performance dialog',()=>{
   await w.get('[data-testid="degradation-max"]').setValue('25')
   await w.get('[data-testid="ttft-max"]').setValue('5000')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{enabled:true,pause_minutes:5,tps:{min:10,max:null},degradation:{min:null,max:25},ttft:{min:null,max:5000},upstream_error:{min:null,max:null}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{min_samples:20,enabled:true,pause_minutes:5,tps:{min:10,max:null},degradation:{min:null,max:25},ttft:{min:null,max:5000},upstream_error:{min:null,max:null}},4)
   expect(w.emitted('updated')).toHaveLength(1)
  })
  it('rejects inverted or invalid percentage bounds',async()=>{
@@ -79,7 +100,7 @@ describe('Account performance dialog',()=>{
   expect(w.get('[data-testid="upstream-threshold-samples"]').text()).toContain('1 / observed responses 2')
   await w.get('[data-testid="upstream_error-max"]').setValue('12.5')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{...configured.config,pause_minutes:0,upstream_error:{min:0,max:12.5}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{...configured.config,min_samples:20,pause_minutes:0,upstream_error:{min:0,max:12.5}},4)
  })
  it('defaults older responses without upstream bounds to off and preserves their other bounds',async()=>{
   const config={enabled:true,tps:{min:5,max:50},degradation:{min:0,max:20},ttft:{min:null,max:3000}}
@@ -88,7 +109,7 @@ describe('Account performance dialog',()=>{
   expect(w.get<HTMLInputElement>('[data-testid="upstream_error-min"]').element.value).toBe('')
   expect(w.get<HTMLInputElement>('[data-testid="upstream_error-max"]').element.value).toBe('')
   await w.get('[data-testid="performance-save"]').trigger('click');await flushPromises()
-  expect(api.savePerformance).toHaveBeenCalledWith(7,{...config,pause_minutes:0,upstream_error:{min:null,max:null}},4)
+  expect(api.savePerformance).toHaveBeenCalledWith(7,{...config,min_samples:20,pause_minutes:0,upstream_error:{min:null,max:null}},4)
  })
  it.each([[-0.1,''],['',100.1],[50,40]])('rejects invalid upstream percentage bounds %s / %s',async(min,max)=>{
   const w=await open()

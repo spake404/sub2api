@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -64,25 +65,33 @@ func TestAccountPerformanceTimedResume(t *testing.T) {
 }
 
 func TestAccountPerformanceNewSampleCanPauseAgain(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer db.Close()
-	now := time.Now().UTC()
-	since := now.Add(-time.Minute)
-	minimum := 10.0
-	cfg := service.PerformanceConfig{Enabled: true, PauseMinutes: 5, TPS: service.PerformanceBounds{Min: &minimum}}
-	raw, err := json.Marshal(cfg)
-	require.NoError(t, err)
-	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
-	mock.ExpectQuery("SELECT config,revision,paused,pause_generation,resume_at.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "generation", "resume_at"}).AddRow(string(raw), 5, false, 2, nil))
-	mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("60"))
-	mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, 1, nil, 0, nil, 0, string(raw), 5, false, 2, nil, "", nil, 0, nil, since))
-	mock.ExpectExec("UPDATE account_performance_monitors SET paused=true.*resume_at=CASE").WithArgs(int64(7), now, "tps", 5).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO account_performance_events").WithArgs(int64(7), "pause", int64(0), int64(5), int64(3), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-	require.NoError(t, (&accountPerformanceRepository{db: db}).Evaluate(context.Background(), 7, now))
-	require.NoError(t, mock.ExpectationsWereMet())
+	for _, count := range []int{1, 19, 20} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			defer db.Close()
+			now := time.Now().UTC()
+			since := now.Add(-time.Minute)
+			minimum := 10.0
+			cfg := service.PerformanceConfig{Enabled: true, PauseMinutes: 5, TPS: service.PerformanceBounds{Min: &minimum}}
+			raw, err := json.Marshal(cfg)
+			require.NoError(t, err)
+			mock.ExpectBegin()
+			mock.ExpectQuery("SELECT id FROM accounts.*FOR SHARE").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+			mock.ExpectQuery("SELECT config,revision,paused,pause_generation,resume_at.*FOR UPDATE SKIP LOCKED").WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "generation", "resume_at"}).AddRow(string(raw), 5, false, 2, nil))
+			mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("60"))
+			mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, 5, count, nil, 0, nil, 0, string(raw), 5, false, 2, nil, "", nil, 0, nil, since))
+			if count < 20 {
+				mock.ExpectRollback()
+			} else {
+				mock.ExpectExec("UPDATE account_performance_monitors SET paused=true.*resume_at=CASE").WithArgs(int64(7), now, "tps", 5).WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("INSERT INTO account_performance_events").WithArgs(int64(7), "pause", int64(0), int64(5), int64(3), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
+				mock.ExpectCommit()
+			}
+			require.NoError(t, (&accountPerformanceRepository{db: db}).Evaluate(context.Background(), 7, now))
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestAccountPerformanceDisplayRejectsPreviousCycle(t *testing.T) {

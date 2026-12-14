@@ -8,13 +8,17 @@
         <p class="text-xs text-gray-500">{{ t('accountPerformance.samples',{tps:metrics.tps_samples,ttft:metrics.ttft_samples,quality:metrics.quality_samples}) }}</p>
         <p v-if="metrics.paused" class="text-sm text-amber-600">{{ t('accountPerformance.reason',{reason:metrics.reason}) }}</p>
         <label class="flex items-center gap-2 text-sm"><input v-model="config.enabled" type="checkbox" data-testid="monitor-enabled">{{ t('accountPerformance.enabled') }}</label>
+        <label class="flex items-center justify-between gap-2 text-sm">{{ t('accountPerformance.guardSamples') }}<input v-model.number="guardSamples" type="number" min="2" max="10000" class="input w-24" data-testid="guard-samples"></label>
+        <p class="text-xs text-gray-500">{{ t('accountPerformance.sampleScope') }}</p>
         <table class="w-full text-left text-sm">
           <thead><tr><th></th><th>{{ t('accountPerformance.min') }}</th><th>{{ t('accountPerformance.max') }}</th></tr></thead>
           <tbody><tr v-for="metric in metricKeys" :key="metric" :data-threshold="metric">
             <th class="py-2 pr-2"><span class="inline-flex items-center gap-1">
               {{ t('accountPerformance.' + metric, { minutes: windowMinutes }) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
               <NewFeatureBadge v-if="metric==='upstream_error' && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold" :user-id="noticeUserId" compact />
-            </span></th>
+            </span>
+              <span v-if="metric !== 'degradation'" :data-testid="metric+'-samples'" class="block text-xs font-normal text-gray-500">{{ sampleStatus(metric) }}</span>
+            </th>
             <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="t('accountPerformance.'+metric, { minutes: windowMinutes })+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
           </tr></tbody>
         </table>
@@ -29,13 +33,12 @@
           <template v-if="guardMode !== 'local'">
             <div class="grid gap-3 sm:grid-cols-2">
               <label>{{ t('accountPerformance.guardWindow') }}<input v-model.number="guardWindow" type="number" min="1" max="60" class="input mt-1" data-testid="guard-window"></label>
-              <label>{{ t('accountPerformance.guardSamples') }}<input v-model.number="guardSamples" type="number" min="2" max="10000" class="input mt-1" data-testid="guard-samples"></label>
             </div>
             <label class="flex items-center gap-2"><input v-model="streams" type="checkbox">{{ t('accountPerformance.guardStream') }}</label>
             <label class="flex items-center gap-2"><input v-model="excludeRejected" type="checkbox">{{ t('accountPerformance.guardExclude') }}</label>
             <p class="text-xs text-gray-500">{{ t('accountPerformance.guardHint') }}</p>
             <p v-if="metrics.shared_error" class="text-xs" data-testid="shared-evidence">
-              {{ t('accountPerformance.guardCounts', metrics.shared_error) }} · {{ !metrics.shared_error.ready ? t('accountPerformance.guardGap') : metrics.shared_error.total < (metrics.config.shared_guard?.min_samples ?? 20) ? t('accountPerformance.guardWaiting') : (metrics.shared_error.failures * 100 / metrics.shared_error.total).toFixed(2) + '%' }}
+              {{ t('accountPerformance.guardCounts', metrics.shared_error) }} · {{ !metrics.shared_error.ready ? t('accountPerformance.guardGap') : metrics.shared_error.total < (performanceMinimumSamples(metrics.config)) ? t('accountPerformance.guardWaiting') : (metrics.shared_error.failures * 100 / metrics.shared_error.total).toFixed(2) + '%' }}
             </p>
             <p v-else class="text-xs text-gray-500">{{ t('accountPerformance.uncollected') }}</p>
           </template>
@@ -71,7 +74,7 @@
 import { computed, onMounted, ref, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import { emptyPerformanceConfig, performanceWindowMinutes, type AccountPerformance, type PerformanceConfig, type PerformanceEvent } from '@/types/accountPerformance'
+import { emptyPerformanceConfig, performanceMinimumSamples, performanceWindowMinutes, type AccountPerformance, type PerformanceConfig, type PerformanceEvent } from '@/types/accountPerformance'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -89,6 +92,21 @@ const loading=ref(false),busy=ref(false),error=ref(''),auditError=ref(false)
 const metricKeys=['tps','degradation','ttft','upstream_error'] as const,bounds=['min','max'] as const
 const fields=reactive<Record<typeof metricKeys[number],Record<typeof bounds[number],string|number>>>({tps:{min:'',max:''},degradation:{min:'',max:''},ttft:{min:'',max:''},upstream_error:{min:'',max:''}})
 const isPercentageMetric=(metric:typeof metricKeys[number])=>metric==='degradation'||metric==='upstream_error'
+function sampleStatus(metric: 'ttft' | 'tps' | 'upstream_error') {
+ const m = metrics.value
+ if (!m) return ''
+ const shared = metric === 'upstream_error' && guardMode.value === 'active'
+ if (shared && !m.shared_error?.ready) return t('accountPerformance.guardGap')
+ if (metric !== 'upstream_error' && (m.statistics_status === 'pending' || m.statistics_status === 'unavailable')) {
+  return t(m.statistics_status === 'pending' ? 'accountPerformance.preparing' : 'accountPerformance.unavailable')
+ }
+ const count = metric === 'ttft' ? m.ttft_samples : metric === 'tps' ? m.tps_samples
+  : shared ? m.shared_error?.total : m.upstream_error?.total
+ if (count == null) return t('accountPerformance.uncollected')
+ const minimum = guardSamples.value
+ if (!Number.isInteger(minimum) || minimum < 2 || minimum > 10000) return ''
+ return `${count}/${minimum} · ${t(count < minimum ? 'accountPerformance.guardWaiting' : 'accountPerformance.samplesReady')}`
+}
 async function reload(){
  loading.value=true;error.value=''
  try{
@@ -100,7 +118,7 @@ async function reload(){
   const guard=m.config.shared_guard
   guardMode.value=guard?.mode ?? (m.revision === 0 ? 'active' : 'local')
   guardWindow.value=guard?.window_minutes ?? 5
-  guardSamples.value=guard?.min_samples ?? 20
+  guardSamples.value=performanceMinimumSamples(m.config)
   streams.value=!guard?.http_only
   excludeRejected.value=!guard?.count_rejected
   for(const key of metricKeys)for(const bound of bounds)fields[key][bound]=m.config[key]?.[bound]??''
@@ -113,8 +131,10 @@ async function save(){
  const duration=Number(pauseMinutes.value)
  if(!manual.value && (!Number.isInteger(duration)||duration<1||duration>1440)){error.value=t('accountPerformance.pauseMinutesInvalid');return}
  next.pause_minutes=manual.value ? 0 : duration
+ if(!Number.isInteger(guardSamples.value)||guardSamples.value<2||guardSamples.value>10000){error.value=t('accountPerformance.samplesInvalid');return}
+ next.min_samples=guardSamples.value
  if(guardMode.value !== 'local'){
-  if(!Number.isInteger(guardWindow.value)||guardWindow.value<1||guardWindow.value>60||!Number.isInteger(guardSamples.value)||guardSamples.value<2||guardSamples.value>10000){error.value=t('accountPerformance.guardInvalid');return}
+  if(!Number.isInteger(guardWindow.value)||guardWindow.value<1||guardWindow.value>60){error.value=t('accountPerformance.guardInvalid');return}
   next.shared_guard={mode:guardMode.value,window_minutes:guardWindow.value,min_samples:guardSamples.value,http_only:!streams.value,count_rejected:!excludeRejected.value}
  }
  for(const key of metricKeys){

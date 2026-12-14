@@ -231,7 +231,7 @@ func TestAccountPerformanceEvaluationPopulatesDisplayCache(t *testing.T) {
 			repo := &accountPerformanceRepository{db: db, display: cache}
 			now := time.Now().UTC().Truncate(time.Millisecond)
 			minimum := 10.0
-			cfg := service.PerformanceConfig{Enabled: true, TPS: service.PerformanceBounds{Min: &minimum}}
+			cfg := service.PerformanceConfig{Enabled: true, MinSamples: 9, TPS: service.PerformanceBounds{Min: &minimum}}
 			raw, err := json.Marshal(cfg)
 			require.NoError(t, err)
 			tps := 42.0

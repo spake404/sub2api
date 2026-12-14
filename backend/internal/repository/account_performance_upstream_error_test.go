@@ -62,7 +62,7 @@ func TestAccountPerformanceUpstreamErrorEvaluateUsesDisplayedEvidence(t *testing
 			upstreamstats.Default.Record(7, 200, now)
 			upstreamstats.Default.Record(7, 503, now.Add(time.Second))
 			max := 25.0
-			cfg := service.PerformanceConfig{Enabled: true, UpstreamError: service.PerformanceBounds{Max: &max}}
+			cfg := service.PerformanceConfig{Enabled: true, MinSamples: 2, UpstreamError: service.PerformanceBounds{Max: &max}}
 			raw, err := json.Marshal(cfg)
 			require.NoError(t, err)
 			repo := &accountPerformanceRepository{db: db}

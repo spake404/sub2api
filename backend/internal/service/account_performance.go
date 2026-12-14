@@ -37,6 +37,7 @@ func (b PerformanceBounds) Breached(v *float64) bool {
 }
 
 type PerformanceConfig struct {
+	MinSamples    int64             `json:"min_samples,omitempty"`
 	SharedGuard   *PerformanceGuard `json:"shared_guard,omitempty"`
 	Enabled       bool              `json:"enabled"`
 	PauseMinutes  int               `json:"pause_minutes,omitempty"`
@@ -58,7 +59,25 @@ func (c PerformanceConfig) UsesSharedGuard() bool {
 	return c.Enabled && c.SharedGuard != nil
 }
 
+// Older configurations stored the minimum only on shared_guard. Local
+// monitors without either field use the same default as the admin form.
+func (c PerformanceConfig) MinimumSamples() int64 {
+	if c.MinSamples != 0 {
+		return c.MinSamples
+	}
+	if c.SharedGuard != nil {
+		return c.SharedGuard.MinSamples
+	}
+	return 20
+}
+
 func (c PerformanceConfig) Validate() error {
+	if n := c.MinimumSamples(); n < 2 || n > 10000 {
+		return fmt.Errorf("minimum performance samples must be 2–10000")
+	}
+	if c.SharedGuard != nil && c.MinSamples != 0 && c.SharedGuard.MinSamples != c.MinSamples {
+		return fmt.Errorf("shared and performance sample limits must match")
+	}
 	if guard := c.SharedGuard; guard != nil {
 		if (guard.Mode != "observe" && guard.Mode != "active") || guard.WindowMinutes < 1 || guard.WindowMinutes > 60 || guard.MinSamples < 2 || guard.MinSamples > 10000 {
 			return fmt.Errorf("invalid shared error guard mode, window or sample count")
@@ -166,18 +185,19 @@ func performanceUpstreamErrorRate(e upstreamstats.Evidence) *float64 {
 
 func (m AccountPerformance) Breaches() []string {
 	var reasons []string
-	if m.Config.TPS.Breached(m.AvgTPS) {
+	minimum := m.Config.MinimumSamples()
+	if int64(m.TPSSamples) >= minimum && m.Config.TPS.Breached(m.AvgTPS) {
 		reasons = append(reasons, "tps")
 	}
 	if m.Config.Degradation.Breached(m.DegradationPercent) {
 		reasons = append(reasons, "degradation")
 	}
-	if m.Config.TTFT.Breached(m.AvgTTFTMs) {
+	if int64(m.TTFTSamples) >= minimum && m.Config.TTFT.Breached(m.AvgTTFTMs) {
 		reasons = append(reasons, "ttft")
 	}
 	if guard := m.Config.SharedGuard; guard != nil && guard.Mode == "active" {
 		evidence := m.SharedError
-		if evidence != nil && evidence.Ready && evidence.Total >= guard.MinSamples && evidence.Total > 0 && evidence.Failures >= 0 && evidence.Failures <= evidence.Total {
+		if evidence != nil && evidence.Ready && evidence.Total >= minimum && evidence.Failures >= 0 && evidence.Failures <= evidence.Total {
 			percent := float64(evidence.Failures) * 100 / float64(evidence.Total)
 			if m.Config.UpstreamError.Breached(&percent) {
 				reasons = append(reasons, "upstream_error")
@@ -185,7 +205,7 @@ func (m AccountPerformance) Breaches() []string {
 		}
 		return reasons
 	}
-	if p := m.UpstreamError.Percent; m.UpstreamError.Total > 0 && p != nil &&
+	if p := m.UpstreamError.Percent; m.UpstreamError.Total >= minimum && p != nil &&
 		!math.IsNaN(*p) && !math.IsInf(*p, 0) && *p >= 0 && *p <= 100 &&
 		m.Config.UpstreamError.Breached(p) {
 		reasons = append(reasons, "upstream_error")
