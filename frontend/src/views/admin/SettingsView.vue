@@ -636,6 +636,18 @@
             <AccountPerformanceSettings />
           </div>
 
+          <div class="card">
+            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+              <h2 id="settings-section-openai-websocket-ingress" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t("admin.settings.openaiWebSocketIngress.title") }}
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.openaiWebSocketIngress.description") }}
+              </p>
+            </div>
+            <OpenAIWebSocketIngressSettings />
+          </div>
+
           <!-- OpenAI Response Header Timeout -->
           <div class="card">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -9908,6 +9920,7 @@ import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import ServerlessSettings from "@/components/settings/ServerlessSettings.vue";
+import OpenAIWebSocketIngressSettings from "@/components/settings/OpenAIWebSocketIngressSettings.vue";
 import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";

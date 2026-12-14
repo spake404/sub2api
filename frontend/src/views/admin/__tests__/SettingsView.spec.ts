@@ -10,6 +10,8 @@ import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
 import { apiClient } from "@/api/client";
+import { settingsAPI } from "@/api/admin/settings";
+import OpenAIWebSocketIngressSettings from "@/components/settings/OpenAIWebSocketIngressSettings.vue";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
@@ -28,6 +30,8 @@ beforeEach(() => {
   settingsRoute.query = {};
   settingsRoute.hash = '';
   Element.prototype.scrollIntoView = vi.fn();
+  getOpenAIWebSocketIngressSettings.mockReset().mockResolvedValue({ enabled: true });
+  updateOpenAIWebSocketIngressSettings.mockReset().mockResolvedValue(undefined);
   getOpenAIResponseHeaderTimeoutSettings.mockReset().mockResolvedValue({ enabled: false, seconds: 20 });
   updateOpenAIResponseHeaderTimeoutSettings.mockReset().mockImplementation(async (payload) => payload);
   getAccountPerformanceSettings.mockReset().mockResolvedValue({ window_minutes: 60 });
@@ -47,6 +51,8 @@ const {
   updatePanelRateLimitSettings,
   getStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
+  getOpenAIWebSocketIngressSettings,
+  updateOpenAIWebSocketIngressSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
   getAccountPerformanceSettings,
   updateAccountPerformanceSettings,
@@ -86,6 +92,8 @@ const {
   updatePanelRateLimitSettings: vi.fn().mockImplementation(async (payload) => payload),
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
+  getOpenAIWebSocketIngressSettings: vi.fn(),
+  updateOpenAIWebSocketIngressSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   getAccountPerformanceSettings: vi.fn(),
   updateAccountPerformanceSettings: vi.fn().mockImplementation(async (payload) => payload),
@@ -132,6 +140,8 @@ vi.mock("@/api", () => ({
       updatePanelRateLimitSettings,
       getStreamTimeoutSettings,
       getOpenAIResponseHeaderTimeoutSettings,
+      getOpenAIWebSocketIngressSettings,
+      updateOpenAIWebSocketIngressSettings,
       updateOpenAIResponseHeaderTimeoutSettings,
       getAccountPerformanceSettings,
       updateAccountPerformanceSettings,
@@ -1635,6 +1645,98 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ compact_home_enabled: true }),
     );
+  });
+
+  it('defaults missing ingress to enabled and saves only the flag before verifying it with GET', async () => {
+    const path = '/admin/settings/openai-websocket-ingress';
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: {} });
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue({ data: {} });
+    getOpenAIWebSocketIngressSettings.mockImplementation(settingsAPI.getOpenAIWebSocketIngressSettings);
+    updateOpenAIWebSocketIngressSettings.mockImplementation(settingsAPI.updateOpenAIWebSocketIngressSettings);
+    try {
+      const wrapper = mountView();
+      await flushPromises();
+      await openGatewayTab(wrapper);
+      const card = wrapper.getComponent(OpenAIWebSocketIngressSettings);
+      const toggle = card.get<HTMLInputElement>('#openai-websocket-ingress');
+      const save = card.get('button');
+      expect(toggle.element.checked).toBe(true);
+      expect(save.attributes('disabled')).toBeDefined();
+      expect(save.attributes('type')).toBe('button');
+      await toggle.setValue(false);
+      expect(put).not.toHaveBeenCalled();
+      get.mockResolvedValueOnce({ data: { enabled: false } });
+      await save.trigger('click');
+      await flushPromises();
+      expect(put.mock.calls).toEqual([[path, { enabled: false }]]);
+      expect(get.mock.calls.filter(([url]) => url === path)).toHaveLength(2);
+      expect(card.get('[role="status"]').text()).toContain('openaiWebSocketIngress.saved');
+      expect(toggle.element.checked).toBe(false);
+      expect(updateSettings).not.toHaveBeenCalled();
+      await toggle.setValue(true);
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(put).toHaveBeenCalledTimes(1);
+    } finally {
+      get.mockRestore();
+      put.mockRestore();
+    }
+  });
+
+  it('blocks ingress writes on load failure and refreshes without overwriting false', async () => {
+    getOpenAIWebSocketIngressSettings.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ enabled: false });
+    const wrapper = mountView();
+    await flushPromises();
+    const card = wrapper.getComponent(OpenAIWebSocketIngressSettings);
+    expect(card.get('[role="alert"]').text()).toContain('openaiWebSocketIngress.loadFailed');
+    expect(card.find('input').exists()).toBe(false);
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(card.get<HTMLInputElement>('input').element.checked).toBe(false);
+    expect(card.get('button').attributes('disabled')).toBeDefined();
+    expect(updateOpenAIWebSocketIngressSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft after a failed PUT and requires refresh if verification fails', async () => {
+    updateOpenAIWebSocketIngressSettings.mockRejectedValueOnce(new Error('offline'));
+    const wrapper = mountView();
+    await flushPromises();
+    const card = wrapper.getComponent(OpenAIWebSocketIngressSettings);
+    await card.get('input').setValue(false);
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(card.get('[role="alert"]').text()).toContain('openaiWebSocketIngress.saveFailed');
+    expect(card.get<HTMLInputElement>('input').element.checked).toBe(false);
+    getOpenAIWebSocketIngressSettings.mockRejectedValueOnce(new Error('offline'));
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(card.get('[role="alert"]').text()).toContain('openaiWebSocketIngress.verifyFailed');
+    expect(card.find('input').exists()).toBe(false);
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(card.get<HTMLInputElement>('input').element.checked).toBe(true);
+    expect(updateOpenAIWebSocketIngressSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('locks ingress controls through verification and displays a conflicting server value', async () => {
+    getOpenAIWebSocketIngressSettings.mockResolvedValueOnce({ enabled: false });
+    const wrapper = mountView();
+    await flushPromises();
+    const card = wrapper.getComponent(OpenAIWebSocketIngressSettings);
+    let resolveRead!: (value: { enabled: boolean }) => void;
+    getOpenAIWebSocketIngressSettings.mockReturnValueOnce(new Promise(resolve => { resolveRead = resolve; }));
+    await card.get('input').setValue(true);
+    await card.get('button').trigger('click');
+    await flushPromises();
+    expect(card.get('input').attributes('disabled')).toBeDefined();
+    expect(card.get('button').attributes('disabled')).toBeDefined();
+    expect(updateOpenAIWebSocketIngressSettings).toHaveBeenCalledWith({ enabled: true });
+    resolveRead({ enabled: false });
+    await flushPromises();
+    expect(card.get<HTMLInputElement>('input').element.checked).toBe(false);
+    expect(card.get('[role="alert"]').text()).toContain('openaiWebSocketIngress.mismatch');
+    expect(card.find('[role="status"]').exists()).toBe(false);
   });
 
   it("starts with the OpenAI header timeout disabled and retains seconds for manual enabling", async () => {

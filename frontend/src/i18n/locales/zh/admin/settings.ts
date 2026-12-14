@@ -1340,6 +1340,16 @@ export default {
         saved: '流超时设置保存成功',
         saveFailed: '保存流超时设置失败'
       },
+      openaiWebSocketIngress: {
+        title: 'OpenAI WebSocket 入站',
+        description: '默认开启。关闭后，网关仅对新的 Responses WebSocket 握手返回 HTTP 426，兼容的客户端可回退到 HTTP/SSE。已建立的连接和正常 HTTP 请求不受影响。',
+        enabled: '允许 Responses WebSocket 连接',
+        loadFailed: '无法加载入站设置，请刷新后重试。',
+        saved: 'OpenAI WebSocket 入站设置已保存。',
+        saveFailed: '保存失败，请重试。',
+        verifyFailed: '已提交设置，但无法确认当前状态。请刷新后再操作。',
+        mismatch: '回读结果与提交值不一致，已显示服务器当前设置。'
+      },
       openaiResponseHeaderTimeout: {
         title: 'OpenAI 响应头超时',
         description:

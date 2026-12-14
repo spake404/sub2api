@@ -1346,6 +1346,16 @@ export default {
         saved: 'Stream timeout settings saved',
         saveFailed: 'Failed to save stream timeout settings'
       },
+      openaiWebSocketIngress: {
+        title: 'OpenAI WebSocket Ingress',
+        description: 'Enabled by default. When disabled, the gateway returns HTTP 426 only for new Responses WebSocket handshakes so compatible clients can fall back to HTTP/SSE. Existing connections and regular HTTP requests are unaffected.',
+        enabled: 'Allow Responses WebSocket connections',
+        loadFailed: 'Could not load ingress settings. Refresh to try again.',
+        saved: 'OpenAI WebSocket ingress settings saved.',
+        saveFailed: 'Could not save settings. Please try again.',
+        verifyFailed: 'Settings submitted, but the current state could not be verified. Refresh before making changes.',
+        mismatch: 'The saved value differs from your selection. The switch shows the current server setting.'
+      },
       openaiResponseHeaderTimeout: {
         title: 'OpenAI response header timeout',
         description:

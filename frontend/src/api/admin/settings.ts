@@ -1596,6 +1596,27 @@ export async function updateStreamTimeoutSettings(
   return data;
 }
 
+// ==================== OpenAI WebSocket Ingress ====================
+
+export interface OpenAIWebSocketIngressSettings {
+  enabled: boolean;
+}
+
+const openAIWebSocketIngressPath = "/admin/settings/openai-websocket-ingress";
+
+export async function getOpenAIWebSocketIngressSettings(): Promise<OpenAIWebSocketIngressSettings> {
+  const { data } = await apiClient.get<OpenAIWebSocketIngressSettings>(openAIWebSocketIngressPath);
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      (data.enabled !== undefined && typeof data.enabled !== "boolean")) {
+    throw new Error("Invalid OpenAI WebSocket ingress settings");
+  }
+  return { enabled: data.enabled ?? true };
+}
+
+export async function updateOpenAIWebSocketIngressSettings({ enabled }: OpenAIWebSocketIngressSettings): Promise<void> {
+  await apiClient.put(openAIWebSocketIngressPath, { enabled });
+}
+
 // ==================== OpenAI Response Header Timeout ====================
 
 export interface OpenAIResponseHeaderTimeoutSettings {
@@ -1837,6 +1858,8 @@ export const settingsAPI = {
   updatePanelRateLimitSettings,
   getStreamTimeoutSettings,
   updateStreamTimeoutSettings,
+  getOpenAIWebSocketIngressSettings,
+  updateOpenAIWebSocketIngressSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
   getAccountPerformanceSettings,
