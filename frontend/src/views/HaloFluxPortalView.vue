@@ -196,7 +196,7 @@
 
                 <div class="v1-intro-box" data-hmod>
                   <div class="hud-desc">
-                    一个密钥，一站式畅用 <strong>Claude · GPT · Gemini · Antigravity</strong> 全系旗舰模型。免去多平台重复订阅与限流、降智困扰，智能负载均衡，按量计费、即配即用。
+                    一个密钥，一站式畅用 <strong>Claude · GPT · Gemini · Deepseek</strong> 全系旗舰模型。免去多平台重复订阅与限流、降智困扰，智能负载均衡，按量计费、即配即用。
                   </div>
                 </div>
 
@@ -262,7 +262,7 @@
                     data-hacker-txt
                     @click="goDashboard"
                   >
-                    进入控制台 · DASHBOARD →
+                    {{ autoEnteringConsole ? '已识别登录状态 · 正在进入控制台 →' : '进入控制台 · DASHBOARD →' }}
                   </button>
                 </div>
 
@@ -673,8 +673,48 @@ const activePane = computed<'home' | 'login'>(() =>
 
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const dashboardPath = computed(() =>
-  authStore.isAdmin ? '/admin/dashboard' : '/dashboard'
+  authStore.isAdmin ? '/admin/dashboard' : authStore.isObserver ? '/admin/accounts' : '/dashboard'
 )
+
+const AUTO_ENTER_CONSOLE_DELAY_MS = 420
+const autoEnteringConsole = ref(false)
+let isPortalMounted = false
+let autoEnterTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearAutoEnterTimer(): void {
+  if (autoEnterTimer !== null) {
+    clearTimeout(autoEnterTimer)
+    autoEnterTimer = null
+  }
+  autoEnteringConsole.value = false
+}
+
+function canAutoEnterConsole(): boolean {
+  if (activePane.value !== 'home' || !isAuthenticated.value) return false
+  const effectiveBackendMode =
+    backendModeEnabled.value || appStore.cachedPublicSettings?.backend_mode_enabled === true
+  if (effectiveBackendMode && !authStore.isAdmin && !authStore.isObserver) {
+    return false
+  }
+  return true
+}
+
+function scheduleAutoEnterConsole(): void {
+  clearAutoEnterTimer()
+  if (!isPortalMounted || !canAutoEnterConsole()) return
+
+  autoEnteringConsole.value = true
+  controller?.triggerAuthSuccessPulse()
+  autoEnterTimer = setTimeout(() => {
+    autoEnterTimer = null
+    if (!isPortalMounted || !canAutoEnterConsole()) {
+      autoEnteringConsole.value = false
+      return
+    }
+    const redirectTo = (route.query.redirect as string) || dashboardPath.value
+    void router.replace(redirectTo)
+  }, AUTO_ENTER_CONSOLE_DELAY_MS)
+}
 
 const logoBroken = ref(false)
 function onLogoError(): void {
@@ -781,6 +821,7 @@ function goLogin(): void {
 }
 
 function goDashboard(): void {
+  clearAutoEnterTimer()
   void router.push(dashboardPath.value)
 }
 
@@ -1222,6 +1263,12 @@ watch(activePane, (next, prev) => {
   }
 })
 
+watch([activePane, isAuthenticated], () => {
+  if (isPortalMounted) {
+    scheduleAutoEnterConsole()
+  }
+})
+
 watch(portalTheme, (next) => {
   controller?.setThemeMode(next)
 })
@@ -1306,6 +1353,8 @@ onMounted(async () => {
   if (appStore.cachedPublicSettings) {
     applyPublicSettingsSnapshot(appStore.cachedPublicSettings as unknown as Record<string, unknown>)
   }
+  isPortalMounted = true
+  scheduleAutoEnterConsole()
   try {
     const settings = await getPublicSettings()
     applyPublicSettingsSnapshot(settings as unknown as Record<string, unknown>)
@@ -1319,6 +1368,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  isPortalMounted = false
+  clearAutoEnterTimer()
   controller?.destroy()
   controller = null
 })

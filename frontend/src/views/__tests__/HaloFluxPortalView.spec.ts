@@ -10,9 +10,15 @@ const plazaSettings = vi.hoisted(() => ({
   backend_mode_enabled: false,
 }))
 
-const { routeState, pushMock, loginMock, getPublicSettingsMock } = vi.hoisted(() => ({
+const { authState, routeState, pushMock, replaceMock, loginMock, getPublicSettingsMock } = vi.hoisted(() => ({
+  authState: {
+    isAuthenticated: false,
+    isAdmin: false,
+    isObserver: false,
+  },
   routeState: { path: '/home', query: {} as Record<string, string> },
   pushMock: vi.fn(),
+  replaceMock: vi.fn(),
   loginMock: vi.fn(),
   getPublicSettingsMock: vi.fn(),
 }))
@@ -21,6 +27,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => routeState,
   useRouter: () => ({
     push: pushMock,
+    replace: replaceMock,
     currentRoute: { value: routeState },
   }),
 }))
@@ -31,8 +38,15 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
-    isAuthenticated: false,
-    isAdmin: false,
+    get isAuthenticated() {
+      return authState.isAuthenticated
+    },
+    get isAdmin() {
+      return authState.isAdmin
+    },
+    get isObserver() {
+      return authState.isObserver
+    },
     login: loginMock,
     loginWithPasskey: vi.fn(),
     login2FA: vi.fn(),
@@ -70,9 +84,13 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     plazaSettings.model_plaza_require_auth = false
     plazaSettings.model_overview_allow_anonymous = true
     plazaSettings.backend_mode_enabled = false
+    authState.isAuthenticated = false
+    authState.isAdmin = false
+    authState.isObserver = false
     routeState.path = '/home'
     routeState.query = {}
     pushMock.mockReset()
+    replaceMock.mockReset()
     loginMock.mockReset()
     loginMock.mockResolvedValue({})
     getPublicSettingsMock.mockResolvedValue({
@@ -134,7 +152,7 @@ describe('HaloFluxPortalView (/home & /login)', () => {
 
     const txt = wrapper.text()
     expect(txt).toContain('SPAKE404的小站')
-    expect(txt).toContain('免去多平台重复订阅与限流、降智困扰，智能负载均衡，按量计费、即配即用。')
+    expect(txt).toContain('一个密钥，一站式畅用 Claude · GPT · Gemini · Deepseek 全系旗舰模型。免去多平台重复订阅与限流、降智困扰，智能负载均衡，按量计费、即配即用。')
     expect(txt).toContain('DEEPSEEK')
     expect(txt).not.toContain('+ 模拟请求')
     expect(txt).not.toContain('远景虚化')
@@ -235,6 +253,71 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     } finally {
       wrapper.unmount()
       siteMode.setPreference(previousMode)
+    }
+  })
+
+  it.each([
+    ['regular user', { isAdmin: false, isObserver: false }, '/dashboard'],
+    ['admin', { isAdmin: true, isObserver: false }, '/admin/dashboard'],
+    ['observer', { isAdmin: false, isObserver: true }, '/admin/accounts'],
+  ])(
+    'renders /home first and automatically redirects authenticated %s into %s without manual click',
+    async (_role, flags, expectedTarget) => {
+      vi.useFakeTimers()
+      try {
+        authState.isAuthenticated = true
+        authState.isAdmin = flags.isAdmin
+        authState.isObserver = flags.isObserver
+
+        const wrapper = mount(HaloFluxPortalView, {
+          global: {
+            stubs: {
+              RouterLink: { template: '<a><slot /></a>' },
+              LoginAgreementPrompt: true,
+              TotpLoginModal: true,
+              TurnstileWidget: true,
+            },
+          },
+        })
+        await flushPromises()
+
+        // /home renders first with auto-entering status, before timer completes
+        expect(wrapper.text()).toContain('已识别登录状态 · 正在进入控制台 →')
+        expect(replaceMock).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(450)
+        await flushPromises()
+
+        expect(replaceMock).toHaveBeenCalledTimes(1)
+        expect(replaceMock).toHaveBeenCalledWith(expectedTarget)
+        wrapper.unmount()
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it('cancels pending auto-redirect if unmounted before delay completes', async () => {
+    vi.useFakeTimers()
+    try {
+      authState.isAuthenticated = true
+      const wrapper = mount(HaloFluxPortalView, {
+        global: {
+          stubs: {
+            RouterLink: { template: '<a><slot /></a>' },
+            LoginAgreementPrompt: true,
+            TotpLoginModal: true,
+            TurnstileWidget: true,
+          },
+        },
+      })
+      await flushPromises()
+      wrapper.unmount()
+
+      vi.advanceTimersByTime(500)
+      expect(replaceMock).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
     }
   })
 })
