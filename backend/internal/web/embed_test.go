@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -1096,3 +1097,69 @@ func BenchmarkFrontendServerServeIndexHTML(b *testing.B) {
 		server.serveIndexHTML(c)
 	}
 }
+
+func TestFrontendServer_ExternalizesLargeBase64SiteLogo(t *testing.T) {
+	rawPNG := bytes.Repeat([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, 48)
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawPNG)
+
+	provider := &mockSettingsProvider{
+		settings: map[string]any{
+			"site_name": "spake404的小站",
+			"site_logo": dataURI,
+		},
+	}
+
+	server, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.Use(server.Middleware())
+
+	wHTML := httptest.NewRecorder()
+	router.ServeHTTP(wHTML, httptest.NewRequest(http.MethodGet, "/home", nil))
+	require.Equal(t, http.StatusOK, wHTML.Code)
+	body := wHTML.Body.String()
+
+	assert.NotContains(t, body, "data:image/png;base64,")
+	assert.Contains(t, body, `/site-logo.`)
+
+	idx := strings.Index(body, `/site-logo.`)
+	require.NotEqual(t, -1, idx)
+	end := strings.IndexAny(body[idx:], `"`)
+	require.NotEqual(t, -1, end)
+	logoPath := body[idx : idx+end]
+
+	// Verify cold-start server also warms and serves the hashed logo asset immutably
+	coldServer, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+	coldRouter := gin.New()
+	coldRouter.Use(coldServer.Middleware())
+
+	wLogo := httptest.NewRecorder()
+	coldRouter.ServeHTTP(wLogo, httptest.NewRequest(http.MethodGet, logoPath, nil))
+	require.Equal(t, http.StatusOK, wLogo.Code)
+	assert.Equal(t, "image/png", wLogo.Header().Get("Content-Type"))
+	assert.Equal(t, "public, max-age=31536000, immutable", wLogo.Header().Get("Cache-Control"))
+	assert.Equal(t, rawPNG, wLogo.Body.Bytes())
+}
+
+func TestFrontendServer_InjectsPortalPreloadOnlyOnPortalRoutes(t *testing.T) {
+	provider := &mockSettingsProvider{
+		settings: map[string]any{"site_name": "Portal"},
+	}
+	server, err := NewFrontendServer(provider)
+	require.NoError(t, err)
+	server.portalPreloadTags = []byte(`<link rel="modulepreload" crossorigin href="/assets/HaloFluxPortalView-test.js">`)
+
+	router := gin.New()
+	router.Use(server.Middleware())
+
+	wHome := httptest.NewRecorder()
+	router.ServeHTTP(wHome, httptest.NewRequest(http.MethodGet, "/home", nil))
+	assert.Contains(t, wHome.Body.String(), `/assets/HaloFluxPortalView-test.js`)
+
+	wDash := httptest.NewRecorder()
+	router.ServeHTTP(wDash, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	assert.NotContains(t, wDash.Body.String(), `/assets/HaloFluxPortalView-test.js`)
+}
+

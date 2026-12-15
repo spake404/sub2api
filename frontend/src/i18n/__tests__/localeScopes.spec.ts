@@ -19,6 +19,9 @@ function leaves(value: Record<string, unknown>, prefix = ''): [string, unknown][
 describe('locale scope loading', () => {
   it('keeps public boot small and covers new customer routes, observers and administrator shells', () => {
     expect(resolveRouteLocaleScopes('/login', false, false)).toEqual(['core'])
+    expect(resolveRouteLocaleScopes('/home', true, false)).toEqual(['core'])
+    expect(resolveRouteLocaleScopes('/home', true, true)).toEqual(['core'])
+    expect(resolveRouteLocaleScopes('/login', true, true)).toEqual(['core'])
     for (const path of ['/connect', '/billing', '/model-plaza', '/payment/result', '/usage']) {
       expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'console'])
     }

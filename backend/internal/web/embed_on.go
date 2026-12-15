@@ -5,7 +5,10 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	htmlpkg "html"
 	"io"
@@ -14,7 +17,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -35,14 +40,21 @@ type PublicSettingsProvider interface {
 	GetPublicSettingsForInjection(ctx context.Context) (any, error)
 }
 
+type cachedSiteLogo struct {
+	contentType string
+	data        []byte
+}
+
 // FrontendServer serves the embedded frontend with settings injection
 type FrontendServer struct {
-	distFS      fs.FS
-	fileServer  http.Handler
-	baseHTML    []byte
-	cache       *HTMLCache
-	settings    PublicSettingsProvider
-	overrideDir string // local file override directory
+	distFS            fs.FS
+	fileServer        http.Handler
+	baseHTML          []byte
+	portalPreloadTags []byte
+	cache             *HTMLCache
+	logos             sync.Map // map[string]*cachedSiteLogo
+	settings          PublicSettingsProvider
+	overrideDir       string // local file override directory
 }
 
 // NewFrontendServer creates a new frontend server with settings injection
@@ -68,12 +80,13 @@ func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer
 	cache.SetBaseHTML(baseHTML)
 
 	return &FrontendServer{
-		distFS:      distFS,
-		fileServer:  http.FileServer(http.FS(distFS)),
-		baseHTML:    baseHTML,
-		cache:       cache,
-		settings:    settingsProvider,
-		overrideDir: filepath.Join("data", "public"),
+		distFS:            distFS,
+		fileServer:        http.FileServer(http.FS(distFS)),
+		baseHTML:          baseHTML,
+		portalPreloadTags: discoverPortalPreloadTags(distFS, baseHTML),
+		cache:             cache,
+		settings:          settingsProvider,
+		overrideDir:       filepath.Join("data", "public"),
 	}, nil
 }
 
@@ -106,6 +119,15 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			if !s.tryServeOverride(c, cleanPath) {
 				c.AbortWithStatus(http.StatusNotFound)
 			}
+			return
+		}
+
+		// Serve deduplicated & immutable-cached binary site logo extracted from data:image/* settings.
+		if strings.HasPrefix(cleanPath, "site-logo.") {
+			if s.serveInlineSiteLogo(c, "/"+cleanPath) {
+				return
+			}
+			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
 
@@ -157,17 +179,19 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 	nonce := middleware.GetNonceFromContext(c)
 
 	// Check cache first
+	portalEntry := isPortalEntryPath(c.Request.URL.Path) && len(s.portalPreloadTags) > 0
 	_, tenantRequest := service.SubsiteTenantFromContext(c.Request.Context())
 	cached := s.cache.Get()
 	if tenantRequest {
 		cached = nil
 	}
 	if cached != nil {
+		etag := portalAdjustedETag(cached.ETag, portalEntry)
 		// A matching ETag is only enough for 304 when the response has no
 		// per-request nonce. Otherwise the browser would reuse HTML carrying a
 		// stale nonce that no longer matches the CSP header of this request.
 		if nonce == "" {
-			if match := c.GetHeader("If-None-Match"); match == cached.ETag {
+			if match := c.GetHeader("If-None-Match"); match == etag {
 				applyHTMLNoCacheHeaders(c.Writer.Header())
 				c.Status(http.StatusNotModified)
 				c.Abort()
@@ -175,10 +199,14 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 			}
 		}
 
+		htmlBytes := cached.Content
+		if portalEntry {
+			htmlBytes = injectPortalPreloadTags(htmlBytes, s.portalPreloadTags)
+		}
 		// Replace nonce placeholder with actual nonce before serving
-		content := replaceNoncePlaceholder(cached.Content, nonce)
+		content := replaceNoncePlaceholder(htmlBytes, nonce)
 
-		c.Header("ETag", cached.ETag)
+		c.Header("ETag", etag)
 		applyHTMLNoCacheHeaders(c.Writer.Header())
 		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 		c.Abort()
@@ -207,19 +235,24 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 		return
 	}
 
-	rendered := s.injectSettings(settingsJSON)
+	slimSettingsJSON := s.externalizeInlineSiteLogo(settingsJSON)
+	rendered := s.injectSettings(slimSettingsJSON)
 	if !tenantRequest {
-		s.cache.Set(rendered, settingsJSON)
+		s.cache.Set(rendered, slimSettingsJSON)
 	}
 
+	htmlBytes := rendered
+	if portalEntry {
+		htmlBytes = injectPortalPreloadTags(htmlBytes, s.portalPreloadTags)
+	}
 	// Replace nonce placeholder with actual nonce before serving
-	content := replaceNoncePlaceholder(rendered, nonce)
+	content := replaceNoncePlaceholder(htmlBytes, nonce)
 
 	if !tenantRequest {
 		cached = s.cache.Get()
 	}
 	if cached != nil {
-		c.Header("ETag", cached.ETag)
+		c.Header("ETag", portalAdjustedETag(cached.ETag, portalEntry))
 	}
 	applyHTMLNoCacheHeaders(c.Writer.Header())
 	c.Data(http.StatusOK, "text/html; charset=utf-8", content)
@@ -321,6 +354,192 @@ func injectSiteTitle(html, settingsJSON []byte) []byte {
 // replaceNoncePlaceholder replaces the nonce placeholder with actual nonce value
 func replaceNoncePlaceholder(html []byte, nonce string) []byte {
 	return bytes.ReplaceAll(html, []byte(NonceHTMLPlaceholder), []byte(nonce))
+}
+
+func isPortalEntryPath(requestPath string) bool {
+	return requestPath == "/" || requestPath == "/home" || requestPath == "/login"
+}
+
+func portalAdjustedETag(etag string, portalEntry bool) string {
+	if !portalEntry || etag == "" || !strings.HasSuffix(etag, `"`) {
+		return etag
+	}
+	return strings.TrimSuffix(etag, `"`) + `-p"`
+}
+
+func discoverPortalPreloadTags(distFS fs.FS, baseHTML []byte) []byte {
+	entries, err := fs.ReadDir(distFS, "assets")
+	if err != nil {
+		return nil
+	}
+	prefixes := []string{
+		"HaloFluxPortalView-",
+		"core-",
+		"siwc-",
+	}
+	var jsFiles []string
+	var cssFiles []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		matched := false
+		for _, pfx := range prefixes {
+			if strings.HasPrefix(name, pfx) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		assetHref := "/assets/" + name
+		if bytes.Contains(baseHTML, []byte(assetHref)) {
+			continue
+		}
+		if strings.HasSuffix(name, ".js") {
+			jsFiles = append(jsFiles, assetHref)
+		} else if strings.HasSuffix(name, ".css") {
+			cssFiles = append(cssFiles, assetHref)
+		}
+	}
+	sort.Strings(jsFiles)
+	sort.Strings(cssFiles)
+	var buf bytes.Buffer
+	for _, href := range cssFiles {
+		buf.WriteString(`<link rel="stylesheet" crossorigin href="`)
+		buf.WriteString(htmlpkg.EscapeString(href))
+		buf.WriteString(`">`)
+	}
+	for _, href := range jsFiles {
+		buf.WriteString(`<link rel="modulepreload" crossorigin href="`)
+		buf.WriteString(htmlpkg.EscapeString(href))
+		buf.WriteString(`">`)
+	}
+	return buf.Bytes()
+}
+
+func injectPortalPreloadTags(html, preloadTags []byte) []byte {
+	if len(preloadTags) == 0 {
+		return html
+	}
+	marker := []byte(`<script nonce="` + NonceHTMLPlaceholder + `">window.__APP_CONFIG__=`)
+	idx := bytes.Index(html, marker)
+	if idx == -1 {
+		idx = bytes.Index(html, []byte("</head>"))
+	}
+	if idx == -1 {
+		return html
+	}
+	var buf bytes.Buffer
+	buf.Write(html[:idx])
+	buf.Write(preloadTags)
+	buf.Write(html[idx:])
+	return buf.Bytes()
+}
+
+func rasterMimeAndExt(subtype string) (string, string, bool) {
+	switch strings.ToLower(strings.TrimSpace(subtype)) {
+	case "png":
+		return "image/png", ".png", true
+	case "jpeg", "jpg":
+		return "image/jpeg", ".jpg", true
+	case "webp":
+		return "image/webp", ".webp", true
+	case "gif":
+		return "image/gif", ".gif", true
+	case "x-icon", "vnd.microsoft.icon":
+		return "image/x-icon", ".ico", true
+	default:
+		return "", "", false
+	}
+}
+
+// externalizeInlineSiteLogo extracts large base64 raster data:image/* site_logo strings
+// into a content-hashed /site-logo.<hash>.<ext> endpoint so index.html does not inline
+// two copies of a multi-kilobyte base64 blob on every uncached page load.
+func (s *FrontendServer) externalizeInlineSiteLogo(settingsJSON []byte) []byte {
+	if !bytes.Contains(settingsJSON, []byte("data:image/")) {
+		return settingsJSON
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(settingsJSON, &raw); err != nil {
+		return settingsJSON
+	}
+	logoVal, ok := raw["site_logo"].(string)
+	if !ok || len(logoVal) <= 256 {
+		return settingsJSON
+	}
+	trimmed := strings.TrimSpace(logoVal)
+	if !strings.HasPrefix(strings.ToLower(trimmed), "data:image/") {
+		return settingsJSON
+	}
+	commaIdx := strings.IndexByte(trimmed, ',')
+	if commaIdx == -1 {
+		return settingsJSON
+	}
+	meta := trimmed[len("data:image/"):commaIdx]
+	semiIdx := strings.IndexByte(meta, ';')
+	if semiIdx == -1 || !strings.Contains(strings.ToLower(meta[semiIdx+1:]), "base64") {
+		return settingsJSON
+	}
+	mimeType, ext, allowed := rasterMimeAndExt(meta[:semiIdx])
+	if !allowed {
+		return settingsJSON
+	}
+	b64Payload := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, trimmed[commaIdx+1:])
+	decoded, err := base64.StdEncoding.DecodeString(b64Payload)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(b64Payload)
+		if err != nil || len(decoded) == 0 {
+			return settingsJSON
+		}
+	}
+	if len(decoded) == 0 {
+		return settingsJSON
+	}
+	sum := sha256.Sum256(decoded)
+	assetPath := "/site-logo." + hex.EncodeToString(sum[:8]) + ext
+	s.logos.Store(assetPath, &cachedSiteLogo{
+		contentType: mimeType,
+		data:        decoded,
+	})
+	raw["site_logo"] = assetPath
+	rewritten, err := json.Marshal(raw)
+	if err != nil {
+		return settingsJSON
+	}
+	return rewritten
+}
+
+func (s *FrontendServer) serveInlineSiteLogo(c *gin.Context, assetPath string) bool {
+	val, ok := s.logos.Load(assetPath)
+	if !ok && s.settings != nil {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		settings, err := s.settings.GetPublicSettingsForInjection(ctx)
+		cancel()
+		if err == nil {
+			if settingsJSON, mErr := json.Marshal(settings); mErr == nil {
+				_ = s.externalizeInlineSiteLogo(settingsJSON)
+				val, ok = s.logos.Load(assetPath)
+			}
+		}
+	}
+	if !ok {
+		return false
+	}
+	logo := val.(*cachedSiteLogo)
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, logo.contentType, logo.data)
+	c.Abort()
+	return true
 }
 
 // ServeEmbeddedFrontend returns a middleware for serving embedded frontend

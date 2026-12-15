@@ -5,7 +5,74 @@
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sub2API - AI API Gateway</title>
-    <style nonce="__CSP_NONCE_VALUE__">html, body { background: #f6f5f2; } html.dark, html.dark body { background: #18191d; }</style>
+    <style nonce="__CSP_NONCE_VALUE__">
+      html, body { margin: 0; height: 100%; background: #f6f5f2; color: #151d2c; }
+      html.dark, html.dark body { background: #101216; color: #e5e8ef; }
+      .hf-boot-shell {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+        box-sizing: border-box;
+        font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      }
+      .hf-boot-ring {
+        position: relative;
+        width: 52px;
+        height: 52px;
+      }
+      .hf-boot-ring::before,
+      .hf-boot-ring::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        box-sizing: border-box;
+      }
+      .hf-boot-ring::before {
+        border: 2px solid rgba(7, 87, 81, 0.16);
+        border-top-color: #075751;
+        border-right-color: #075751;
+        animation: hf-boot-spin 0.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+      }
+      .hf-boot-ring::after {
+        inset: 9px;
+        border: 1.5px solid rgba(150, 15, 67, 0.16);
+        border-bottom-color: #960f43;
+        animation: hf-boot-spin 1.45s linear infinite reverse;
+      }
+      html.dark .hf-boot-ring::before {
+        border-color: rgba(152, 224, 207, 0.16);
+        border-top-color: #98e0cf;
+        border-right-color: #98e0cf;
+      }
+      html.dark .hf-boot-ring::after {
+        border-color: rgba(240, 166, 198, 0.16);
+        border-bottom-color: #f0a6c6;
+      }
+      .hf-boot-title {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-align: center;
+      }
+      .hf-boot-sub {
+        font-size: 12.5px;
+        letter-spacing: 0.04em;
+        color: #475569;
+        text-align: center;
+      }
+      html.dark .hf-boot-sub {
+        color: #8b93a5;
+      }
+      @keyframes hf-boot-spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
     <script nonce="__CSP_NONCE_VALUE__">
       let theme
       try { theme = localStorage.getItem('theme') } catch {}
@@ -13,7 +80,20 @@
     </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="hf-boot-shell" role="status" aria-live="polite">
+        <div class="hf-boot-ring" aria-hidden="true"></div>
+        <div id="hf-boot-title" class="hf-boot-title">AI API GATEWAY</div>
+        <div class="hf-boot-sub">正在连接网关 · 载入界面资源...</div>
+      </div>
+    </div>
+    <script nonce="__CSP_NONCE_VALUE__">
+      (function () {
+        var el = document.getElementById('hf-boot-title')
+        var raw = (document.title || '').replace(/\s*-\s*AI API Gateway$/i, '').trim()
+        if (el && raw) el.textContent = raw
+      })()
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -11,10 +11,10 @@ const PUBLIC_CORE_PATHS = new Set([
 ])
 
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
+  if (PUBLIC_CORE_PATHS.has(path)) return ['core']
   if (authenticated && administrator) return ['core', 'console', 'admin']
   // Unknown/new routes default to the console catalogue, preserving future pages.
-  if (authenticated || !PUBLIC_CORE_PATHS.has(path)) return ['core', 'console']
-  return ['core']
+  return ['core', 'console']
 }
 
 export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: LocaleScope) => Promise<void>) {

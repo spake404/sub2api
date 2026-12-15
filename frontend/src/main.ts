@@ -44,13 +44,16 @@ async function bootstrap() {
   }
   updateFavicon(appStore.siteLogo)
 
-  await initI18n(['core'])
-
-  app.use(router)
   app.use(i18n)
+  const initialPath = typeof window !== 'undefined' ? window.location.pathname : ''
+  if (initialPath === '/' || initialPath === '/home' || initialPath === '/login') {
+    void import('@/views/HaloFluxPortalView.vue')
+  }
+  const coreI18nPromise = initI18n(['core'])
+  app.use(router)
 
-  // 等待路由器完成初始导航后再挂载，避免竞态条件导致的空白渲染
-  await router.isReady()
+  // 并行完成核心语言包与初始路由解析后再挂载，消除串行往返并避免竞态空白渲染
+  await Promise.all([coreI18nPromise, router.isReady()])
   app.mount('#app')
 }
 
