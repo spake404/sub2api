@@ -329,7 +329,13 @@ func (s *OpenAIGatewayService) ForwardDeepseekTools(ctx context.Context, c *gin.
 			}
 		}
 		if openAIFileCreateUnsupported(resp.StatusCode, rejectedBody) {
-			retainReservation = false
+			// Release this attempt before permitting another account to reserve quota.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if err := uploadStore.ReleaseDeepseekFileUpload(cleanup, r.userID, reservation); err != nil {
+				retainReservation = false // Let the deferred cleanup make one last attempt.
+				return nil, errDeepseekFileStore.WithCause(err)
+			}
 			return nil, s.mediaFailover(ctx, c, account, "", mediaUpload, resp.StatusCode, resp.Header, true)
 		}
 	}

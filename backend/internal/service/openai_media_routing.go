@@ -188,6 +188,12 @@ func mediaRejection(status int, payload []byte, required openAIMediaCapability) 
 	if !e.IsObject() {
 		e = gjson.GetBytes(payload, "response.error")
 	}
+	// Some Codex relays reject audio but still serve client-side video frames.
+	// Do not infer which part failed for a mixed or otherwise ambiguous request.
+	if e.Get("code").Str == "codex_unsupported_capability" && e.Get("type").Str == "invalid_request_error" &&
+		strings.TrimSpace(e.Get("message").Str) == "codex 暂不支持音频或视频输入" && required == mediaAudio {
+		return mediaAudio
+	}
 	switch e.Get("code").Str {
 	case "", "invalid_request_error", "unsupported_value", "unsupported_tool", "unsupported_tool_type", "unsupported_content_type":
 	default:

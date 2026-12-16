@@ -59,6 +59,15 @@ func TestOpenAIMediaRejectionRequiresProviderAndMatchingRequest(t *testing.T) {
 	}
 }
 
+func TestCodexAudioRejectionIsScopedToAudio(t *testing.T) {
+	body := []byte(`{"error":{"code":"codex_unsupported_capability","type":"invalid_request_error","message":"codex 暂不支持音频或视频输入"}}`)
+	require.Equal(t, mediaAudio, mediaRejection(400, body, mediaAudio))
+	require.Zero(t, mediaRejection(400, body, mediaClientVideo))
+	require.Zero(t, mediaRejection(400, body, mediaAudio|mediaClientVideo))
+	require.Zero(t, mediaRejection(429, body, mediaAudio))
+	require.Zero(t, mediaRejection(400, []byte(`{"error":{"code":"codex_unsupported_capability","type":"invalid_request_error","message":"other"}}`), mediaAudio))
+}
+
 func TestOpenAIFileCreateCapabilityEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		status  int
