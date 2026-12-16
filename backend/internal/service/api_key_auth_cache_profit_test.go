@@ -91,3 +91,26 @@ func TestAPIKeyAuthSnapshotOldVersionEvicted(t *testing.T) {
 	require.False(t, used, "版本不匹配的缓存条目必须淘汰并回源重建")
 	require.Nil(t, materialized)
 }
+
+func TestAPIKeyAuthSnapshotAccountAndPricingScopes(t *testing.T) {
+	svc := &APIKeyService{}
+	key := profitAuthTestAPIKey()
+	key.AllowedAccountIDs = []int64{12, 37}
+	key.Group.LongContextPricingModels = []string{"gpt-6.3-astra"}
+	payload, err := json.Marshal(&APIKeyAuthCacheEntry{Snapshot: svc.snapshotFromAPIKey(t.Context(), key)})
+	require.NoError(t, err)
+	var entry APIKeyAuthCacheEntry
+	require.NoError(t, json.Unmarshal(payload, &entry))
+	restored, hit, err := svc.applyAuthCacheEntry("fixture", &entry)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Equal(t, key.AllowedAccountIDs, restored.AllowedAccountIDs)
+	require.Equal(t, key.Group.LongContextPricingModels, restored.Group.LongContextPricingModels)
+	// Version 39 represented two incompatible snapshots on the two branches.
+	entry.Snapshot.Version = 39
+	entry.Snapshot.AllowedAccountIDs = nil
+	stale, hit, err := svc.applyAuthCacheEntry("fixture", &entry)
+	require.NoError(t, err)
+	require.False(t, hit)
+	require.Nil(t, stale)
+}
