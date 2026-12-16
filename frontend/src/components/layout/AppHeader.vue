@@ -66,7 +66,7 @@
           v-if="user"
           class="editorial-balance editorial-tabular group relative hidden items-center gap-2 rounded-full px-3 py-1.5 sm:flex"
         >
-          <span class="text-sm font-semibold">
+          <span class="text-sm font-semibold" data-testid="header-balance">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
@@ -297,8 +297,8 @@ const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
 
 const dropdownOpen = ref(false)
-// Read the same per-user summary as the sidebar. Opening this menu must never run a ranking query.
-const { stats: customerSummary } = useCustomerSummary()
+// Share the dashboard and billing snapshot so opening the menu never starts a ranking query.
+const { stats: customerSummary, refresh: refreshCustomerSummary } = useCustomerSummary()
 const beijingCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
 const yesterdaySiteRank = computed(() => {
   const entry = customerSummary.value?.yesterday_site_rank
@@ -418,6 +418,9 @@ function handleClickOutside(event: MouseEvent) {
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
+  if (user.value && !authStore.isAdmin && !authStore.isSimpleMode && !appStore.backendModeEnabled) {
+    void refreshCustomerSummary()
+  }
 })
 
 onBeforeUnmount(() => {

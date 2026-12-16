@@ -6,8 +6,14 @@
           <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-[40px] sm:leading-[1.15]">
             {{ t('usage.title') }}
           </h1>
-          <p class="mt-2 text-sm text-[var(--ed-text-secondary)]">
-            {{ t('editorial.usage.heroSubtitle') }}
+          <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ed-text-secondary)]">
+            <span>{{ t('editorial.usage.heroSubtitle') }}</span>
+            <span v-if="showUsageControls && appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" class="inline-flex items-center gap-2">
+              <RouterLink to="/teams?tab=usage" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-usage-shortcut">
+                {{ t('teams.workspace.teamUsage') }} →
+              </RouterLink>
+              <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.teamReports" :user-id="authStore.user?.id" />
+            </span>
           </p>
         </div>
 
@@ -257,6 +263,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
