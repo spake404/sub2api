@@ -624,8 +624,7 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 			// Frames preserved while a key wait held this consumer keep their
 			// original order ahead of anything still in the channel.
 			if frame, ok := c.reader.popWaitFrame(); ok {
-				c.reader.lastReadAt.Store(&frame.receivedAt)
-				c.reader.lastReadMs.Store(&frame.readMs)
+				c.reader.recordUpload(frame.upload)
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
@@ -646,9 +645,7 @@ func (c *openAIWSClientFrameConn) ReadFrame(ctx context.Context) (coderws.Messag
 				}
 				return 0, nil, c.reader.err
 			case frame := <-c.reader.frames:
-				c.reader.lastReadAt.Store(&frame.receivedAt)
-				readMs := frame.readMs
-				c.reader.lastReadMs.Store(&readMs)
+				c.reader.recordUpload(frame.upload)
 				capture := requestcapture.FromContext(ctx)
 				capture.SetProtocol("websocket")
 				capture.ClientFrame(frame.payload)
@@ -1198,8 +1195,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			acceptedTurn := false
 			if isResponseCreate {
 				if hooks != nil && hooks.TurnStarted != nil {
-					if received := clientFrameConn.reader.lastReadAt.Load(); received != nil {
-						hooks.TurnStarted(max(2, int(completedTurns.Load())+1), *received)
+					if received := clientFrameConn.reader.lastUpload.Load(); received != nil {
+						hooks.TurnStarted(max(2, int(completedTurns.Load())+1), received.arrival)
 					}
 				}
 				// Match native ingress: check the original employee frame before
@@ -1217,8 +1214,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				// Preserve the legacy baseline after payload preflight. The new
 				// observation separately retains actual socket receipt before it.
 				responseCreateAt = requesttiming.Now(ctx)
-				if received := clientFrameConn.reader.lastReadAt.Load(); received != nil {
-					responseFrameAt = *received
+				if received := clientFrameConn.reader.lastUpload.Load(); received != nil {
+					responseFrameAt = received.arrival
 				}
 				if !turnLifecycle.beginResponseCreate(clientFrameConn.markTurnStarted) {
 					err := errors.New("overlapping response.create is not supported")
@@ -1463,12 +1460,12 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				acceptedTurnStartedAt.Store(&responseCreateAtCopy)
 				responseFrameAtCopy := responseFrameAt
 				acceptedQueueArrival.Store(&responseFrameAtCopy)
-				var frameReadMs *float64
-				if readMs := clientFrameConn.reader.lastReadMs.Load(); readMs != nil {
-					v := *readMs
-					frameReadMs = &v
+				body := &openAIWSFrameBodyTiming{bytes: int64(len(clientPayload))}
+				if u := clientFrameConn.reader.lastUpload.Load(); u != nil {
+					ms := u.milliseconds()
+					body.bytes, body.readMs = u.bytes, &ms
 				}
-				acceptedFrameBody.Store(&openAIWSFrameBodyTiming{bytes: int64(len(clientPayload)), readMs: frameReadMs})
+				acceptedFrameBody.Store(body)
 				acceptedTurn = true
 			}
 			if acceptedTurn {

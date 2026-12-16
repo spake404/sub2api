@@ -28,8 +28,7 @@ const openAIWSUsageDrainTimeout = 1200 * time.Millisecond
 var errOpenAIWSUsageDrainExpired = errors.New("websocket client usage drain expired")
 
 type openAIWSClientRead struct {
-	receivedAt  time.Time
-	readMs      float64
+	upload      wsClientUpload
 	messageType coderws.MessageType
 	payload     []byte
 }
@@ -42,8 +41,7 @@ const openAIWSIngressReaderFrameLimit = 8
 // One reader belongs to the downstream connection, including upstream retries.
 // The handler closes that connection when the session ends.
 type openAIWSIngressReader struct {
-	lastReadAt atomic.Pointer[time.Time]
-	lastReadMs atomic.Pointer[float64]
+	lastUpload atomic.Pointer[wsClientUpload]
 	conn       *coderws.Conn
 	frames     chan openAIWSClientRead
 	done       chan struct{}
@@ -412,13 +410,13 @@ func openAIWSGetIngressReader(c *gin.Context, conn *coderws.Conn) *openAIWSIngre
 	go func() {
 		defer close(r.done)
 		for {
-			kind, payload, readMs, err := readOpenAIWSClientFrameTimed(context.Background(), clockCtx, conn)
+			frame, err := readOpenAIWSMediaFrame(clockCtx, conn)
 			if err != nil {
 				r.err = err
 				return
 			}
 			select {
-			case r.frames <- openAIWSClientRead{messageType: kind, payload: payload, receivedAt: requesttiming.Now(clockCtx), readMs: readMs}:
+			case r.frames <- frame:
 			default:
 				// Blocking on this queue would stop reading close frames while
 				// upstream/audit work is stalled. Bound the backlog and send an
@@ -467,13 +465,28 @@ func isOpenAIWSClientReadDisconnect(err error) bool {
 	return coderws.CloseStatus(err) != -1 || isOpenAIWSClientDisconnectError(err)
 }
 
+func (r *openAIWSIngressReader) recordUpload(upload wsClientUpload) {
+	// Store only metadata, never retain a potentially large expanded payload.
+	r.lastUpload.Store(&upload)
+}
+
+// OpenAIWSRetryUpload preserves the current turn's upload across account
+// attempts. A prefetched or unrelated frame must never supply its metrics.
+func OpenAIWSRetryUpload(c *gin.Context, arrival time.Time) (*int64, *float64) {
+	if r := openAIWSIngressReaderFromContext(c); r != nil && !arrival.IsZero() {
+		if u := r.lastUpload.Load(); u != nil && u.arrival.Equal(arrival) {
+			n, ms := u.bytes, u.milliseconds()
+			return &n, &ms
+		}
+	}
+	return nil, nil
+}
+
 func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, []byte, error) {
 	for {
 		// Frames preserved during a key wait keep their original order.
 		if frame, ok := r.popWaitFrame(); ok {
-			r.lastReadAt.Store(&frame.receivedAt)
-			readMs := frame.readMs
-			r.lastReadMs.Store(&readMs)
+			r.recordUpload(frame.upload)
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
@@ -490,9 +503,7 @@ func (r *openAIWSIngressReader) read(ctx context.Context) (coderws.MessageType, 
 		case <-r.done:
 			return 0, nil, r.err
 		case frame := <-r.frames:
-			r.lastReadAt.Store(&frame.receivedAt)
-			readMs := frame.readMs
-			r.lastReadMs.Store(&readMs)
+			r.recordUpload(frame.upload)
 			capture := requestcapture.FromContext(ctx)
 			capture.SetProtocol("websocket")
 			capture.ClientFrame(frame.payload)
@@ -1335,14 +1346,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			)
 		}
 		turnArrivedAt = time.Time{}
-		if received := clientReader.lastReadAt.Load(); received != nil {
-			turnArrivedAt = *received
-		}
-		turnBodyBytes = int64(len(payload))
-		turnBodyReadMs = nil
-		if readMs := clientReader.lastReadMs.Load(); readMs != nil {
-			v := *readMs
-			turnBodyReadMs = &v
+		turnBodyBytes, turnBodyReadMs = int64(len(payload)), nil
+		if u := clientReader.lastUpload.Load(); u != nil {
+			turnArrivedAt = u.arrival
+			ms := u.milliseconds()
+			turnBodyBytes, turnBodyReadMs = u.bytes, &ms
 		}
 		if hooks != nil && hooks.TurnStarted != nil {
 			hooks.TurnStarted(nextTurn, turnArrivedAt)

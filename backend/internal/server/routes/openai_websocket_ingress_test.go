@@ -26,7 +26,7 @@ import (
 
 const ingressTestAuth = "Bearer fixture-key"
 
-func newOpenAIWebSocketIngressRouter(t *testing.T, enabled bool) (*gin.Engine, *serverlessAdmissionStore) {
+func newOpenAIWebSocketIngressRouter(t *testing.T, enabled bool) (*gin.Engine, *serverlessAdmissionStore, *issue1081RoutingUpstream) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{RunMode: config.RunModeSimple, Gateway: config.GatewayConfig{MaxBodySize: 1 << 20, TextMaxBodySize: 1 << 20}}
@@ -52,8 +52,9 @@ func newOpenAIWebSocketIngressRouter(t *testing.T, enabled bool) (*gin.Engine, *
 	}
 	accounts := &issue1081SchedulingAccounts{groups: map[int64][]service.Account{1: {account}}}
 	schedulerCfg := &config.Config{RunMode: config.RunModeStandard, Gateway: cfg.Gateway}
+	upstream := &issue1081RoutingUpstream{}
 	openAI := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, nil, nil, nil, schedulerCfg,
-		nil, nil, nil, nil, nil, &issue1081RoutingUpstream{}, nil, nil, nil, nil, nil, nil, nil, nil)
+		nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
 	t.Cleanup(openAI.CloseOpenAIWSPool)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
@@ -63,7 +64,7 @@ func newOpenAIWebSocketIngressRouter(t *testing.T, enabled bool) (*gin.Engine, *
 		OpenAIGateway: handler.NewOpenAIGatewayHandler(openAI, service.NewConcurrencyService(nil), billing, keys, nil, nil, nil, nil, cfg),
 		AsyncImage:    handler.NewAsyncImageHandler(nil, nil),
 	}, middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg), keys, nil, nil, settings, nil, cfg)
-	return r, store
+	return r, store, upstream
 }
 
 func checkIngressHandshake(t *testing.T, router http.Handler, path, auth string, wantStatus int) gjson.Result {
@@ -98,11 +99,11 @@ func checkIngressHandshake(t *testing.T, router http.Handler, path, auth string,
 func TestOpenAIWebSocketIngress(t *testing.T) {
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
 		t.Run("enabled"+path, func(t *testing.T) {
-			r, _ := newOpenAIWebSocketIngressRouter(t, true)
+			r, _, _ := newOpenAIWebSocketIngressRouter(t, true)
 			checkIngressHandshake(t, r, path, ingressTestAuth, http.StatusSwitchingProtocols)
 		})
 		t.Run("disabled"+path, func(t *testing.T) {
-			r, store := newOpenAIWebSocketIngressRouter(t, false)
+			r, store, upstream := newOpenAIWebSocketIngressRouter(t, false)
 			unauth := checkIngressHandshake(t, r, path, "", http.StatusUnauthorized)
 			require.Equal(t, "API_KEY_REQUIRED", unauth.Get("code").String())
 
@@ -124,6 +125,8 @@ func TestOpenAIWebSocketIngress(t *testing.T) {
 			require.Contains(t, stages, "api_key_auth")
 			require.NotContains(t, stages, "composite_routing")
 
+			require.Empty(t, upstream.accounts, "rejected upgrade must never reach upstream")
+
 			// Retry the same endpoint over HTTP with the gate still disabled.
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"fixture-model","input":"fixture","stream":false}`))
 			req.Header.Set("Authorization", ingressTestAuth)
@@ -132,6 +135,7 @@ func TestOpenAIWebSocketIngress(t *testing.T) {
 			r.ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			require.Equal(t, "fixture", gjson.GetBytes(w.Body.Bytes(), "id").String())
+			require.Equal(t, []int64{101}, upstream.accounts, "one upload after HTTP fallback")
 			require.Positive(t, store.reads, "HTTP fallback should reach Pod routing")
 
 			// A plain GET has its own 426 from the WebSocket handler.
@@ -147,7 +151,7 @@ func TestOpenAIWebSocketIngress(t *testing.T) {
 }
 
 func TestOpenAIWebSocketIngressLeavesOtherUpgradesAlone(t *testing.T) {
-	r, _ := newOpenAIWebSocketIngressRouter(t, false)
+	r, _, _ := newOpenAIWebSocketIngressRouter(t, false)
 	// An OpenAI group still gets the Grok routes' own platform rejection.
 	for _, path := range []string{"/v1/realtime", "/realtime", "/v1/tts"} {
 		t.Run(strings.TrimPrefix(path, "/"), func(t *testing.T) {

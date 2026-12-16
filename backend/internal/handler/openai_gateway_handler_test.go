@@ -2061,7 +2061,46 @@ func newOpenAIWSHandlerTestServer(t *testing.T, h *OpenAIGatewayHandler, subject
 	return httptest.NewServer(router)
 }
 
+func TestOpenAIResponsesWebSocket_BufferedAudioUsage(t *testing.T) {
+	const create = `{"type":"content_part_buffer.create","buffer_id":"demo","content":{"type":"input_audio","format":{"type":"audio/pcm","sample_rate":16000}}}`
+	const appendChunk = `{"type":"content_part_buffer.append","buffer_id":"demo","data":"AQI="}`
+	const turn = `{"type":"response.create","model":"gpt-6.3-astra","input":[{"role":"user","content":[{"type":"content_part_buffer_reference","buffer_id":"demo"}]}]}`
+	for _, mode := range []string{service.OpenAIWSIngressModeCtxPool, service.OpenAIWSIngressModePassthrough} {
+		t.Run(mode, func(t *testing.T) {
+			got := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
+				ingressMode: mode, firstPayload: turn, secondPayload: turn,
+				beforeUpload: func(c *coderws.Conn, index int) {
+					ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+					defer cancel()
+					for i := 0; i <= index; i++ {
+						msg, ack := appendChunk, "content_part_buffer.appended"
+						if i == 0 {
+							msg, ack = create, "content_part_buffer.created"
+						}
+						require.NoError(t, c.Write(ctx, coderws.MessageText, []byte(msg)))
+						_, raw, err := c.Read(ctx)
+						require.NoError(t, err)
+						require.Equal(t, ack, gjson.GetBytes(raw, "type").Str, string(raw))
+					}
+				},
+			})
+			require.Len(t, got.upstreamPayloads, 2)
+			require.Len(t, got.logs, 2)
+			for i, log := range got.logs {
+				require.Contains(t, string(got.upstreamPayloads[i]), "data:audio/pcm;base64,")
+				require.NotContains(t, string(got.upstreamPayloads[i]), "content_part_buffer_reference")
+				require.NotNil(t, log.QueueTiming)
+				require.NotNil(t, log.QueueTiming.RequestBodyBytes)
+				require.NotNil(t, log.QueueTiming.RequestBodyReadMs)
+				require.Equal(t, int64(len(create)+len(turn)+(i+1)*len(appendChunk)), *log.QueueTiming.RequestBodyBytes)
+				require.GreaterOrEqual(t, *log.QueueTiming.RequestBodyReadMs, 0.0)
+			}
+		})
+	}
+}
+
 type openAIResponsesWSUsageLogCase struct {
+	beforeUpload           func(*coderws.Conn, int)
 	timing                 *pr610TimingScenario
 	authSetup              func(*service.APIKey, *config.Config) *service.APIKeyService
 	afterAccountSlot       func()
@@ -3464,6 +3503,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 	if tc.timing != nil {
 		tc.timing.prepareTurn()
 	}
+	if tc.beforeUpload != nil {
+		tc.beforeUpload(clientConn, 1)
+	}
 	writeCtx, cancelWrite := context.WithTimeout(context.Background(), 3*time.Second)
 	err = clientConn.Write(writeCtx, coderws.MessageText, []byte(tc.firstPayload))
 	cancelWrite()
@@ -3544,6 +3586,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 	if strings.TrimSpace(tc.secondPayload) != "" && (turnCount >= 2) {
 		if tc.timing != nil {
 			tc.timing.prepareTurn()
+		}
+		if tc.beforeUpload != nil {
+			tc.beforeUpload(clientConn, 2)
 		}
 		writeCtx, cancelWrite = context.WithTimeout(context.Background(), 3*time.Second)
 		err = clientConn.Write(writeCtx, coderws.MessageText, []byte(tc.secondPayload))
