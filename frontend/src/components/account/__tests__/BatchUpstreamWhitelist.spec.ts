@@ -133,6 +133,18 @@ describe('batch upstream whitelist', () => {
     expect(savedMappings.get(73)).toEqual({ untouched: 'untouched' })
   })
 
+  it('does not authorize a replacement draft from a stale clear confirmation', async () => {
+    const w = fixture([41], async id => applied(id))
+    await w.get('#bulk-edit-model-restriction-enabled').setValue(true)
+    await w.get('#bulk-edit-account-form').trigger('submit.prevent')
+    expect(clearDialog(w).props('show')).toBe(true)
+    w.getComponent(ModelWhitelistSelector).vm.$emit('update:modelValue', ['gpt-6.3-astra'])
+    await flushPromises()
+    clearDialog(w).vm.$emit('confirm')
+    await flushPromises()
+    expect(bulkWrites).toEqual([])
+  })
+
   it('invalidates empty-draft approval when the target, form or administrator changes', async () => {
     const w = fixture([41, 42], async id => applied(id))
     await w.get('#bulk-edit-model-restriction-enabled').setValue(true)
@@ -326,6 +338,29 @@ describe('batch upstream whitelist', () => {
     await flushPromises()
     expect(calls).toEqual([41, 42, 43, 82])
     expect(w.get(row(82)).text()).toContain('Saved')
+  })
+
+  it('does not let a retired administrator lock or unlock the next batch', async () => {
+    const releases: (() => void)[] = []
+    const w = fixture([41], async id => {
+      await new Promise<void>(done => releases.push(done))
+      return applied(id)
+    })
+    await w.get(start).trigger('click')
+    await flushPromises()
+    const auth = useAuthStore()
+    auth.user = { id: 18, role: 'admin' } as typeof auth.user
+    await w.setProps({ show: false })
+    await w.setProps({ show: true, accountIds: [42] })
+    await flushPromises()
+    await w.get(start).trigger('click')
+    await flushPromises()
+    expect(calls).toEqual([41, 42])
+    releases[0]()
+    await flushPromises()
+    expect(w.get('[type="submit"]').attributes('disabled')).toBeDefined()
+    releases[1]()
+    await flushPromises()
   })
 
   it('does not launch queued accounts or publish results after the admin changes', async () => {

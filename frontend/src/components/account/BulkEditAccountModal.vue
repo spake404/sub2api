@@ -2725,6 +2725,8 @@ const handleSubmit = async (approvedClearContext?: string) => {
     return
   }
 
+  // An empty-list confirmation cannot authorize a replacement draft.
+  if (approvedClearContext !== undefined && !clearsModelMapping(built)) return
   if (clearsModelMapping(built)) {
     const context = modelClearContext(built)
     if (approvedClearContext !== context) {

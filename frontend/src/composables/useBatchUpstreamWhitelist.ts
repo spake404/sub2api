@@ -33,6 +33,7 @@ export function useBatchUpstreamWhitelist(
   function retire() {
     stop()
     session++
+    busy.value = false
     rows.value = []
     ids.value = []
   }
@@ -108,8 +109,8 @@ export function useBatchUpstreamWhitelist(
     try {
       await Promise.all([worker(), worker()])
     } finally {
-      busy.value = false
       if (current === session && scope() === adminId) {
+        busy.value = false
         const summary: Summary = { saved: 0, unchanged: 0, failed: 0, stopped: 0 }
         for (const row of rows.value) {
           if (row.state !== 'pending' && row.state !== 'submitted') summary[row.state]++
