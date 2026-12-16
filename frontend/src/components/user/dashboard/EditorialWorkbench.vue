@@ -91,8 +91,11 @@
         <div class="min-w-0 lg:col-span-8">
           <UserDashboardRecentUsage class="h-full" :data="recentUsage" :loading="loadingUsage" />
         </div>
-        <div class="min-w-0 self-start lg:col-span-4">
-          <UserDashboardQuickActions />
+        <div class="min-w-0 self-start space-y-3 lg:col-span-4">
+          <UserDashboardQuickActions :has-yesterday-rank="yesterdayRanks.length > 0" :rank-expanded="rankExpanded" @toggle-yesterday-rank="rankExpanded = !rankExpanded" />
+          <section v-if="yesterdayRanks.length" v-show="rankExpanded" id="dashboard-yesterday-rank" :aria-label="t('usageDiscount.viewYesterday')" class="space-y-2">
+            <PrivateUsageRankStrip v-for="rank in yesterdayRanks" :key="`${rank.group_id ?? 0}:${rank.day}`" :snapshot="rank" />
+          </section>
         </div>
       </div>
     </div>
@@ -100,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMutationObserver } from '@vueuse/core'
 import { ArcElement, BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip, type ChartOptions } from 'chart.js'
@@ -110,8 +113,10 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import CheckinJournalCard from './CheckinJournalCard.vue'
 import EditorialPromoRow from './EditorialPromoRow.vue'
+import PrivateUsageRankStrip from './PrivateUsageRankStrip.vue'
 import UserDashboardQuickActions from './UserDashboardQuickActions.vue'
 import UserDashboardRecentUsage from './UserDashboardRecentUsage.vue'
+import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { formatTokensK as formatTokens } from '@/utils/format'
@@ -148,6 +153,10 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const { prefs } = useWorkbenchPreferences()
+const { stats: summaryStats } = useCustomerSummary()
+const rankExpanded = ref(false)
+const yesterdayRanks = computed(() => (summaryStats.value?.usage_discount_ranks ?? []).filter(rank => Number.isSafeInteger(rank.rank) && rank.rank > 0))
+watch(() => props.user?.id, () => { rankExpanded.value = false }, { flush: 'sync' })
 const paymentEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.payment))
 const subscriptionEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
 const rechargeLink = computed(() => paymentEnabled.value ? '/purchase' : props.isSimple ? null : '/redeem')
