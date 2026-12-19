@@ -85,7 +85,8 @@
                   <router-link
                     :to="child.path"
                     class="sidebar-link mb-0.5 py-1.5 text-sm"
-                    :class="{ 'sidebar-link-active': route.path === child.path }"
+                    :aria-current="activeChildPath === child.path ? 'page' : undefined"
+                    :class="{ 'sidebar-link-active': activeChildPath === child.path }"
                     :style="child.noticeId ? { paddingRight: '3.5rem' } : undefined"
                     @click="handleMenuItemClick(child.path)"
                   >
@@ -128,6 +129,13 @@
             <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
               </router-link>
+              <NewFeatureBadge
+                v-if="item.path === '/admin/announcements'"
+                :notice-id="NEW_FEATURE_NOTICES.announcementHeader"
+                :user-id="authStore.user?.id"
+                :compact="sidebarCollapsed"
+                :class="sidebarCollapsed ? 'absolute right-2 top-2 z-10' : 'absolute right-2 top-1/2 z-10 -translate-y-1/2'"
+              />
               <NewFeatureBadge
                 v-if="item.path === '/admin/settings' && !sidebarCollapsed"
                 :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches"
@@ -276,7 +284,7 @@ import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { getCustomMenuLabel } from '@/utils/customMenu'
-import { filterSmartOpsSidebar } from '@/utils/smartOpsSidebar'
+import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
 
@@ -875,6 +883,7 @@ const userNavSections = computed(() => {
       title: t('editorial.sidebar.billing'),
       items: finalizeNav([
         ...(router.getRoutes().some(record => record.path === '/billing') ? [{ path: '/billing', label: t('nav.customerBilling'), icon: CreditCardIcon, hideInSimpleMode: true }] : []),
+        { path: '/catfk', label: t('billing.catfk.title'), icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },
         { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
         { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
         { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
@@ -959,6 +968,7 @@ const adminNavItems = computed((): NavItem[] => {
       hideInSimpleMode: true,
       expandOnly: true,
       children: [
+        { path: '/admin/price-catalog', label: t('priceCatalog.title'), icon: PriceTagIcon, noticeId: NEW_FEATURE_NOTICES.globalPriceCatalog },
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
@@ -1128,9 +1138,11 @@ function isActive(path: string): boolean {
   return route.path === targetPath || route.path.startsWith(targetPath + '/')
 }
 
+const activeChildPath = computed(() => smartOpsMenuPath(route.path))
+
 function isGroupActive(item: NavItem): boolean {
   if (!item.children) return false
-  return item.children.some(child => route.path === child.path)
+  return item.children.some(child => activeChildPath.value === child.path)
 }
 
 function isGroupExpanded(item: NavItem): boolean {

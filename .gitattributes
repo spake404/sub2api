@@ -20,3 +20,6 @@ backend/migrations/*.sql text eol=lf
 
 # Dockerfile
 Dockerfile text eol=lf
+
+# Preserve SSE fixture frame delimiters on Windows
+backend/internal/service/testdata/**/*.sse text eol=lf

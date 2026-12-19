@@ -195,6 +195,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPurchaseSubscriptionURL,
 		SettingKeyTableDefaultPageSize,
 		SettingKeyTablePageSizeOptions,
+		SettingKeyCatfkEnabled,
+		SettingKeyCatfkShopURL,
 		SettingKeyCustomMenuItems,
 		SettingKeyCustomEndpoints,
 		SettingKeyLinuxDoConnectEnabled,
@@ -242,6 +244,8 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		SettingKeyPelicanShowcaseEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyAPIKeyMultiGroupEnabled,
+		SettingKeyPublicTransitEnabled,
+		SettingKeyPublicTransitPageEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
 		SettingKeyModelOverviewAllowAnonymous,
@@ -316,6 +320,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		balanceLowNotifyThreshold = v
 	}
 
+	catfkShopURL := enabledCatfkShopURL(settings)
 	return &PublicSettings{
 		TeamsEnabled:                        settings[SettingKeyTeamsEnabled] == "true",
 		SubsitesEnabled:                     settings["subsites_enabled"] == "true",
@@ -356,6 +361,7 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		PurchaseSubscriptionURL:             strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
 		TableDefaultPageSize:                tableDefaultPageSize,
 		TablePageSizeOptions:                tablePageSizeOptions,
+		CatfkEnabled:                        catfkShopURL != "",
 		CustomMenuItems:                     settings[SettingKeyCustomMenuItems],
 		CustomEndpoints:                     settings[SettingKeyCustomEndpoints],
 		LinuxDoOAuthEnabled:                 linuxDoEnabled,
@@ -390,8 +396,10 @@ func (s *SettingService) getBasePublicSettings(ctx context.Context) (*PublicSett
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
 		PelicanShowcaseEnabled:   settings[SettingKeyPelicanShowcaseEnabled] == "true",
 
-		SubscriptionEnabled:     !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
-		APIKeyMultiGroupEnabled: !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled]),
+		SubscriptionEnabled:      !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
+		APIKeyMultiGroupEnabled:  !isFalseSettingValue(settings[SettingKeyAPIKeyMultiGroupEnabled]),
+		PublicTransitEnabled:     settings[SettingKeyPublicTransitEnabled] == "true",
+		PublicTransitPageEnabled: publicTransitPageEnabledFromSettings(settings),
 
 		ModelPlazaEnabled:           settings[SettingKeyModelPlazaEnabled] == "true",
 		ModelPlazaRequireAuth:       settings[SettingKeyModelPlazaRequireAuth] == "true",
@@ -712,6 +720,7 @@ type PublicSettingsInjectionPayload struct {
 	PurchaseSubscriptionURL             string                   `json:"purchase_subscription_url"`
 	TableDefaultPageSize                int                      `json:"table_default_page_size"`
 	TablePageSizeOptions                []int                    `json:"table_page_size_options"`
+	CatfkEnabled                        bool                     `json:"catfk_enabled"`
 	CustomMenuItems                     json.RawMessage          `json:"custom_menu_items"`
 	CustomEndpoints                     json.RawMessage          `json:"custom_endpoints"`
 	LinuxDoOAuthEnabled                 bool                     `json:"linuxdo_oauth_enabled"`
@@ -774,11 +783,13 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRateToUsers             bool `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool `json:"usage_show_upstream_response_model_to_users"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
-	ThemePrimary     string  `json:"theme_primary"`
-	ThemeNeutral     string  `json:"theme_neutral"`
-	ThemeRadius      float64 `json:"theme_radius"`
-	ThemeFont        string  `json:"theme_font"`
-	ThemeDefaultMode string  `json:"theme_default_mode"`
+	ThemePrimary             string  `json:"theme_primary"`
+	ThemeNeutral             string  `json:"theme_neutral"`
+	ThemeRadius              float64 `json:"theme_radius"`
+	ThemeFont                string  `json:"theme_font"`
+	ThemeDefaultMode         string  `json:"theme_default_mode"`
+	PublicTransitEnabled     bool    `json:"public_transit_enabled"`
+	PublicTransitPageEnabled bool    `json:"public_transit_page_enabled"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -827,6 +838,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		PurchaseSubscriptionURL:             settings.PurchaseSubscriptionURL,
 		TableDefaultPageSize:                settings.TableDefaultPageSize,
 		TablePageSizeOptions:                settings.TablePageSizeOptions,
+		CatfkEnabled:                        settings.CatfkEnabled,
 		CustomMenuItems:                     filterUserVisibleMenuItems(settings.CustomMenuItems),
 		CustomEndpoints:                     safeRawJSONArray(settings.CustomEndpoints),
 		LinuxDoOAuthEnabled:                 settings.LinuxDoOAuthEnabled,
@@ -883,6 +895,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ThemeRadius:                           settings.SiteTheme.Radius,
 		ThemeFont:                             settings.SiteTheme.Font,
 		ThemeDefaultMode:                      settings.SiteTheme.DefaultMode,
+		PublicTransitEnabled:                  settings.PublicTransitEnabled,
+		PublicTransitPageEnabled:              settings.PublicTransitPageEnabled,
 	}, nil
 }
 
