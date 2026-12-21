@@ -34,7 +34,7 @@ async function setup(hubs = false, video = false, appGrants = false) {
   const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
   await router.push('/dashboard')
   await router.isReady()
-  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
+  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { CustomerSidebarSummary: true, VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
   await flushPromises()
   return router
 }
@@ -73,25 +73,25 @@ describe('customer navigation rendered behavior', () => {
   })
   it('groups visible routes and does not mistake catch-all routes for optional hubs', async () => {
     await setup()
-    expect(wrapper!.findAll('[data-customer-section]').map(section => section.attributes('data-customer-section'))).toEqual(['workspace', 'account', 'support'])
+    expect(wrapper!.findAll('[data-customer-section]').map(section => section.attributes('data-customer-section'))).toEqual(['space', 'billing', 'archive'])
     expect(paths()).toContain('/keys')
     expect(paths()).not.toContain('/connect')
     expect(paths()).not.toContain('/settings/app-grants')
     expect(paths()).not.toContain('/billing')
-    expect(wrapper!.get('[data-customer-section="support"]').text()).toContain('99+')
+    expect(wrapper!.get('[data-customer-section="archive"]').text()).toContain('99+')
   })
-  it('shows authorized apps in tools when its route exists without the connect hub', async () => {
+  it('shows authorized apps in the archive when its route exists without the connect hub', async () => {
     await setup(false, false, true)
-    expect(wrapper!.get('[data-customer-section="connect"] a[href="/settings/app-grants"]').text()).toContain('已授权应用')
+    expect(wrapper!.get('[data-customer-section="archive"] a[href="/settings/app-grants"]').text()).toContain('已授权应用')
     expect(paths()).not.toContain('/connect')
     Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: true })
     await flushPromises()
     expect(paths().filter(path => path === '/settings/app-grants')).toHaveLength(1)
   })
-  it('uses one billing entry for balance, orders and redemption', async () => {
+  it('keeps dedicated purchase, order and redemption links alongside billing', async () => {
     await setup(true)
     expect(paths()).toContain('/billing')
-    expect(paths()).not.toContain('/redeem')
+    for (const path of ['/purchase', '/orders', '/redeem']) expect(paths()).toContain(path)
     expect(wrapper!.get('a[href="/billing"]').text()).toContain('账单与兑换')
   })
   it('filters payment, subscription, tickets and batch images before grouping and searching', async () => {
@@ -107,7 +107,7 @@ describe('customer navigation rendered behavior', () => {
   })
   it('reveals the active nested route after search/deep navigation and supports icon mode', async () => {
     const router = await setup(true)
-    const toggle = wrapper!.get('[data-customer-section="support"] button')
+    const toggle = wrapper!.get('[data-customer-section="archive"] button')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     await router.push('/support-tickets/42')
@@ -122,7 +122,7 @@ describe('customer navigation rendered behavior', () => {
   })
   it('reopens the current section when search selects the same route', async () => {
     await setup()
-    const toggle = wrapper!.get('[data-customer-section="workspace"] button')
+    const toggle = wrapper!.get('[data-customer-section="space"] button')
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
@@ -210,7 +210,7 @@ describe('customer navigation rendered behavior', () => {
     await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
     await flushPromises()
     const options = document.querySelector('[role=listbox]')!.textContent!
-    for (const label of ['账号管理', 'API 密钥', '使用记录', '个人资料']) expect(options).toContain(label)
+    for (const label of ['账号管理', 'API 密钥', '消费与用量', '个人资料']) expect(options).toContain(label)
     for (const label of ['我的订单', '我的订阅', '工单', '系统设置', '用户管理']) expect(options).not.toContain(label)
   })
   it('keeps observer usage reachable in simple icon mode and closes mobile navigation on selection', async () => {
@@ -219,7 +219,7 @@ describe('customer navigation rendered behavior', () => {
     Object.assign(fixture.app, { sidebarCollapsed: true, mobileOpen: true })
     await flushPromises()
     for (const path of ['/keys', '/usage', '/profile']) expect(wrapper!.get(`nav a[href="${path}"]`).isVisible()).toBe(true)
-    expect(wrapper!.get('nav a[href="/usage"]').attributes('aria-label')).toBe('使用记录')
+    expect(wrapper!.get('nav a[href="/usage"]').attributes('aria-label')).toBe('消费与用量')
     await wrapper!.get('nav a[href="/usage"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/usage')

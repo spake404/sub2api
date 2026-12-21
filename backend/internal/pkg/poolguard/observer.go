@@ -108,7 +108,14 @@ func (b *Body) observe(data []byte) {
 		return
 	}
 	if bytes.Equal(data, []byte("[DONE]")) {
-		if b.Shared && (b.protocol == "responses" || b.protocol == "chat") {
+		// [DONE] is the standard SSE terminator for OpenAI-compatible
+		// streams. Some upstreams end a successful stream with [DONE]
+		// but no protocol-specific terminal event (no finish_reason,
+		// response.completed or message_stop); without this, the guard
+		// records those streams as missing-terminal failures. Only the
+		// streaming path is affected: a non-stream body is never an SSE
+		// sentinel. An earlier failure event still wins in finish().
+		if b.stream || (b.Shared && (b.protocol == "responses" || b.protocol == "chat")) {
 			b.terminal = true
 		}
 		return

@@ -400,14 +400,16 @@ type UpdateSettingsRequest struct {
 	APIKeyGroupQualityRoutingEnabled *bool `json:"api_key_group_quality_routing_enabled"`
 
 	// Model Plaza feature switches + description
-	ModelPlazaEnabled           *bool                               `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth       *bool                               `json:"model_plaza_require_auth"`
-	ModelOverviewAllowAnonymous *bool                               `json:"model_overview_allow_anonymous"`
-	ModelPlazaDescription       *string                             `json:"model_plaza_description"`
-	ModelPlazaUSDToCNYRate      *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
-	ModelPlazaCurrency          *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
-	RechargeEstimatorGroupIDs   *[]int64                            `json:"recharge_estimator_group_ids"`
-	RechargeEstimatorModels     *map[int64][]string                 `json:"recharge_estimator_models"`
+	ModelPlazaEnabled            *bool                               `json:"model_plaza_enabled"`
+	ModelPlazaMode               string                              `json:"model_plaza_mode"`
+	ModelPlazaRequireAuth        *bool                               `json:"model_plaza_require_auth"`
+	ModelPlazaPerformanceEnabled bool                                `json:"model_plaza_performance_enabled"`
+	ModelPlazaDescription        *string                             `json:"model_plaza_description"`
+	ModelPlazaUSDToCNYRate       *float64                            `json:"model_plaza_usd_to_cny_rate" binding:"omitempty,gt=0"`
+	ModelPlazaCurrency           *service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
+	ModelOverviewAllowAnonymous  *bool                               `json:"model_overview_allow_anonymous"`
+	RechargeEstimatorGroupIDs    *[]int64                            `json:"recharge_estimator_group_ids"`
+	RechargeEstimatorModels      *map[int64][]string                 `json:"recharge_estimator_models"`
 
 	// Plugin management menu visibility switch; plugin runtime is unaffected.
 	PluginManagementEnabled *bool `json:"plugin_management_enabled"`
@@ -677,6 +679,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	previousSettings, err := h.settingService.GetAllSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+	if _, skip := omitted[service.SettingKeyModelPlazaPerformanceEnabled]; skip {
+		req.ModelPlazaPerformanceEnabled = previousSettings.ModelPlazaPerformanceEnabled
+	} else if string(sentFields[service.SettingKeyModelPlazaPerformanceEnabled]) == "null" {
+		response.BadRequest(c, "model_plaza_performance_enabled must be a boolean")
+		return
+	}
+	if _, skip := omitted[service.SettingKeyModelPlazaMode]; skip {
+		req.ModelPlazaMode = previousSettings.ModelPlazaMode
+	} else if req.ModelPlazaMode != service.ModelPlazaModeV1 && req.ModelPlazaMode != service.ModelPlazaModeV2 {
+		response.BadRequest(c, "model_plaza_mode must be v1 or v2")
 		return
 	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
@@ -2565,7 +2579,9 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.ModelPlazaEnabled
 		}(),
-		ModelOverviewAllowAnonymous: boolValueOrDefault(req.ModelOverviewAllowAnonymous, previousSettings.ModelOverviewAllowAnonymous),
+		ModelPlazaMode:               req.ModelPlazaMode,
+		ModelPlazaPerformanceEnabled: req.ModelPlazaPerformanceEnabled,
+		ModelOverviewAllowAnonymous:  boolValueOrDefault(req.ModelOverviewAllowAnonymous, previousSettings.ModelOverviewAllowAnonymous),
 		ModelPlazaRequireAuth: func() bool {
 			if req.ModelPlazaRequireAuth != nil {
 				return *req.ModelPlazaRequireAuth
@@ -3106,16 +3122,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PublicTransitEnabled:             updatedSettings.PublicTransitEnabled,
 		PublicTransitPageEnabled:         updatedSettings.PublicTransitPageEnabled,
 
-		ModelPlazaEnabled:           updatedSettings.ModelPlazaEnabled,
-		ModelPlazaRequireAuth:       updatedSettings.ModelPlazaRequireAuth,
-		ModelOverviewAllowAnonymous: updatedSettings.ModelOverviewAllowAnonymous,
-		ModelPlazaDescription:       updatedSettings.ModelPlazaDescription,
-		ModelPlazaUSDToCNYRate:      updatedSettings.ModelPlazaUSDToCNYRate,
-		ModelPlazaCurrency:          updatedSettings.ModelPlazaCurrency,
-		RechargeEstimatorGroupIDs:   updatedSettings.RechargeEstimatorGroupIDs,
-		RechargeEstimatorModels:     updatedSettings.RechargeEstimatorModels,
-		ModelOverview:               updatedSettings.ModelOverview,
-		PluginManagementEnabled:     updatedSettings.PluginManagementEnabled,
+		ModelPlazaEnabled:            updatedSettings.ModelPlazaEnabled,
+		ModelPlazaMode:               updatedSettings.ModelPlazaMode,
+		ModelPlazaRequireAuth:        updatedSettings.ModelPlazaRequireAuth,
+		ModelPlazaPerformanceEnabled: updatedSettings.ModelPlazaPerformanceEnabled,
+		ModelPlazaDescription:        updatedSettings.ModelPlazaDescription,
+		ModelPlazaUSDToCNYRate:       updatedSettings.ModelPlazaUSDToCNYRate,
+		ModelPlazaCurrency:           updatedSettings.ModelPlazaCurrency,
+		PluginManagementEnabled:      updatedSettings.PluginManagementEnabled,
+		ModelOverviewAllowAnonymous:  updatedSettings.ModelOverviewAllowAnonymous,
+		RechargeEstimatorGroupIDs:    updatedSettings.RechargeEstimatorGroupIDs,
+		RechargeEstimatorModels:      updatedSettings.RechargeEstimatorModels,
+		ModelOverview:                updatedSettings.ModelOverview,
 
 		SupportTicketEnabled: updatedSettings.SupportTicketEnabled,
 		SupportTicket:        updatedSettings.SupportTicket,

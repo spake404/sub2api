@@ -76,12 +76,26 @@ func (overviewGroups) ListActive(context.Context) ([]service.Group, error) {
 	}, nil
 }
 
+type overviewAccounts struct{ service.AccountRepository }
+
+func (overviewAccounts) ListSchedulableModelCatalogByGroupIDs(_ context.Context, ids []int64) (map[int64][]service.Account, error) {
+	out := make(map[int64][]service.Account)
+	for _, id := range ids {
+		out[id] = []service.Account{{
+			ID: id, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Schedulable: true, Status: service.StatusActive,
+			Credentials: map[string]any{"model_mapping": map[string]any{"gpt-5": "gpt-5"}},
+		}}
+	}
+	return out, nil
+}
+
 type overviewChannels struct{ service.ChannelRepository }
 
 func (overviewChannels) ListAll(context.Context) ([]service.Channel, error) {
+	inputPrice := 1e-6
 	return []service.Channel{{
 		ID: 1, Status: service.StatusActive, GroupIDs: []int64{7, 8},
-		ModelPricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"gpt-5"}}},
+		ModelPricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"gpt-5"}, BillingMode: service.BillingModeToken, InputPrice: &inputPrice}},
 	}}, nil
 }
 
@@ -102,10 +116,13 @@ func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
 	require.NoError(t, err)
 
 	apiKeys := service.NewAPIKeyService(nil, users, nil, overviewSubscriptions{}, nil, nil, cfg)
-	plaza := service.NewModelPlazaService(overviewChannels{}, overviewGroups{}, nil, nil, nil, nil)
+	gateway := service.NewGatewayService(overviewAccounts{},
+		nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	plaza := service.NewModelPlazaService(overviewChannels{}, overviewGroups{}, nil, service.NewBillingService(cfg, nil), nil, gateway)
 	handlers := &handler.Handlers{
 		Admin:      &handler.AdminHandlers{Setting: adminhandler.NewSettingHandler(settings, nil, nil, nil, nil, nil, nil)},
-		ModelPlaza: handler.NewModelPlazaHandler(plaza, apiKeys, settings),
+		ModelPlaza: handler.NewModelPlazaHandler(plaza, apiKeys, settings, service.NewModelPlazaPerformanceService(plaza, nil, nil)),
 	}
 	router := gin.New()
 	v1 := router.Group("/api/v1")

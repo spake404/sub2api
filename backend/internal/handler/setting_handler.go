@@ -126,9 +126,10 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		PublicTransitPageEnabled: settings.PublicTransitPageEnabled,
 
 		ModelPlazaEnabled:           settings.ModelPlazaEnabled,
+		ModelPlazaMode:              settings.ModelPlazaMode,
 		ModelPlazaRequireAuth:       settings.ModelPlazaRequireAuth,
-		ModelOverviewAllowAnonymous: settings.ModelOverviewAllowAnonymous,
 		PluginManagementEnabled:     settings.PluginManagementEnabled,
+		ModelOverviewAllowAnonymous: settings.ModelOverviewAllowAnonymous,
 
 		SupportTicketEnabled: settings.SupportTicketEnabled,
 		LotteryEnabled:       settings.LotteryEnabled,

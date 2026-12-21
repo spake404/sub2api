@@ -21,6 +21,7 @@
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('admin.dashboard.timeRange') }}:</span>
             <DateRangePicker
+              rolling24-hours
               v-model:start-date="startDate"
               v-model:end-date="endDate"
               @change="onDateRangeChange"
@@ -387,16 +388,14 @@ let chartReqSeq = 0
 let statsReqSeq = 0
 let modelStatsReqSeq = 0
 
-const formatLocalDate = (date: Date): string =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-
 const getLast24HoursRangeDates = () => {
   const end = new Date()
   const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return { start: formatLocalDate(start), end: formatLocalDate(end) }
+  return { start: start.toISOString(), end: end.toISOString() }
 }
 
 const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
+  if (start.includes('T')) return 'hour'
   const startTime = new Date(`${start}T00:00:00`).getTime()
   const endTime = new Date(`${end}T00:00:00`).getTime()
   return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
@@ -419,8 +418,6 @@ const includeCacheRate = computed(() => showUsageCacheRate(appStore.cachedPublic
 const includeUpstreamResponseModel = computed(() => showUpstreamResponseModelToUsers(appStore.cachedPublicSettings))
 
 const filters = ref<UsageQueryParams>({
-  start_date: startDate.value,
-  end_date: endDate.value,
   request_type: undefined,
   native_compaction_v2: null,
   billing_type: null,
@@ -616,6 +613,16 @@ const applyFilters = () => {
 }
 
 const refreshData = () => {
+  if (startDate.value.includes('T')) {
+    const range = getLast24HoursRangeDates()
+    startDate.value = range.start
+    endDate.value = range.end
+    invalidateErrorRows()
+  }
+  loadData()
+}
+
+const loadData = () => {
   void loadLogs()
   void loadStats()
   void loadModelStats()
@@ -628,26 +635,21 @@ const resetFilters = () => {
   startDate.value = range.start
   endDate.value = range.end
   filters.value = {
-    start_date: range.start,
-    end_date: range.end,
     request_type: undefined,
     native_compaction_v2: null,
     billing_type: null,
     billing_mode: null,
   }
   granularity.value = getGranularityForRange(range.start, range.end)
-  applyFilters()
   if (activeTab.value === 'errors') {
     errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
-    applyErrorFilters()
   }
+  applyFilters()
 }
 
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
   startDate.value = range.startDate
   endDate.value = range.endDate
-  filters.value.start_date = range.startDate
-  filters.value.end_date = range.endDate
   granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
@@ -780,7 +782,7 @@ const exportToCSV = async () => {
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
+    link.download = `usage_${exportParams.start_date?.replace(/:/g, '-')}_to_${exportParams.end_date?.replace(/:/g, '-')}.csv`
     link.click()
     window.URL.revokeObjectURL(url)
     appStore.showSuccess(t('usage.exportSuccess'))
@@ -1033,7 +1035,7 @@ watch(activeTab, (tab, previous) => {
   } else if (usageRefreshPending && (tab === 'usage' || tab === 'errors')) {
     usageRefreshPending = false
     void loadFilterOptions()
-    refreshData()
+    loadData()
   }
 }, { flush: 'sync' })
 
@@ -1046,7 +1048,7 @@ onMounted(() => {
   loadSavedErrColumns()
   document.addEventListener('click', handleColumnClickOutside)
   void loadFilterOptions()
-  refreshData()
+  loadData()
 })
 
 onUnmounted(() => {

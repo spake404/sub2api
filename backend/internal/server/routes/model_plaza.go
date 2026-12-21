@@ -27,5 +27,7 @@ func RegisterModelPlazaRoutes(
 	{
 		plaza.GET("/model-plaza", h.ModelPlaza.Get)
 		plaza.GET("/model-overview", h.ModelPlaza.GetOverview)
+		// Heavy applies only to authenticated viewers. PublicIP still covers guests.
+		plaza.GET("/model-plaza/performance", panelRateLimiter.Heavy(), h.ModelPlaza.Performance)
 	}
 }
