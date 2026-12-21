@@ -1,5 +1,5 @@
 <template>
-  <div class="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
+  <div class="catalog-layout grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
     <aside
       v-if="desktop" ref="sidebar"
       class="self-start rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800"
@@ -97,7 +97,7 @@ import PlazaCatalogResults from './PlazaCatalogResults.vue'
 import PlazaModelDetails from './PlazaModelDetails.vue'
 import { offerMode, type CatalogEntry, type CatalogFilters } from './plazaCatalog'
 
-const props = defineProps<{ entries: CatalogEntry[]; priceDisplay?: PlazaPriceDisplay; performanceEnabled?: boolean }>()
+const props = defineProps<{ entries: CatalogEntry[]; routeGroup?: string; priceDisplay?: PlazaPriceDisplay; performanceEnabled?: boolean }>()
 const search = defineModel<string>('search', { required: true })
 const { t } = useI18n()
 const units = ['1K', '1M'] as const
@@ -129,6 +129,14 @@ const pageSize = 21
 const page = ref(1)
 const defaults: CatalogFilters = { platform: '', group: '', billing: '' }
 const filters = ref({ ...defaults })
+// Use only a visible group with actual offers. Clearing or changing the filter remains local.
+const routeGroup = computed(() => {
+  const id = props.routeGroup
+  return id && props.entries.some(entry => entry.offers.some(({ group }) => String(group.id) === id)) ? id : ''
+})
+watch(routeGroup, group => {
+  filters.value = { ...defaults, group }
+}, { immediate: true })
 const filterCount = computed(() => Object.values(filters.value).filter(Boolean).length)
 const active = computed(() => filterCount.value > 0 || !!search.value.trim())
 
@@ -179,6 +187,14 @@ function changePage(next: number) {
 </script>
 
 <style scoped>
+/* Extend the grid into the left gutter without moving the centered model column.
+   With less room, use only the available gutter. Phones use the filter drawer. */
+@media (min-width: 1024px) {
+  .catalog-layout {
+    margin-left: clamp(-17.25rem, 50% - 50cqw, 0px);
+  }
+}
+
 .switcher {
   @apply inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 dark:border-dark-700 dark:bg-dark-900;
 }

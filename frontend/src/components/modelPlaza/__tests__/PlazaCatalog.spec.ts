@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { routeLocationKey, START_LOCATION } from 'vue-router'
+import { reactive } from 'vue'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
@@ -72,6 +73,28 @@ describe('Model Plaza group performance', () => {
   const pricesTab = '[role="tab"][data-plaza-tab="prices"]'
   const statusTab = '[role="tab"][data-plaza-tab="status"]'
   const activePanel = '[role="tabpanel"]:not([hidden])'
+
+  it('selects the overview group, allows manual changes and follows new group links', async () => {
+    const route = reactive({ ...START_LOCATION, query: { group_id: '22' } })
+    const global = plazaGlobal()
+    const groups = [group(11, [model('first')]), group(22, [model('second')])]
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v2', loading: false, response: { description: '', groups } },
+      global: { ...global, provide: { [routeLocationKey]: route } }
+    })
+    await flushPromises()
+    const cards = () => wrapper.findAll('[data-model-card] h2').map(card => card.text())
+    expect(cards()).toEqual(['second'])
+    expect(wrapper.get('aside [data-filter="group"][aria-pressed="true"]').text()).toContain('Group 22')
+    await wrapper.get('aside [data-filter="group"]').trigger('click')
+    expect(cards()).toHaveLength(2)
+    route.query.group_id = '11'
+    await flushPromises()
+    expect(cards()).toEqual(['first'])
+    route.query.group_id = '999'
+    await flushPromises()
+    expect(cards()).toHaveLength(2)
+  })
 
   it('keeps V1 unchanged even if a stale response advertises performance', async () => {
     const response = { description: '', groups: [group(7, [model('first'), model('second')])] }

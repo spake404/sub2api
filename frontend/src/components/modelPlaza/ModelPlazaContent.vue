@@ -1,5 +1,6 @@
 <template>
-  <div class="space-y-5">
+  <!-- Match ModelOverviewView's 80rem shell, including its standalone horizontal padding. -->
+  <div class="space-y-5" :class="isCatalog ? (embedded ? 'mx-auto max-w-7xl' : 'mx-auto max-w-[76rem]') : ''">
     <RouterLink
       v-if="showOverview"
       :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
@@ -75,7 +76,7 @@
     </div>
     <PlazaCatalog
       v-else-if="isCatalog" v-model:search="searchQuery"
-      :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
+      :entries="catalog" :route-group="selectedGroupId === 'all' ? '' : String(selectedGroupId)" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
     />
     <template v-else>
       <!-- 筛选区:平台 → 大分组卡片 → 模型搜索 -->
