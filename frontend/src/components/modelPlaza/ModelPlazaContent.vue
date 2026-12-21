@@ -1,13 +1,6 @@
 <template>
   <!-- Match ModelOverviewView's 80rem shell, including its standalone horizontal padding. -->
   <div class="space-y-5" :class="isCatalog ? (embedded ? 'mx-auto max-w-7xl' : 'mx-auto max-w-[76rem]') : ''">
-    <RouterLink
-      v-if="showOverview"
-      :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
-      class="btn btn-secondary inline-flex text-sm"
-    >
-      ← {{ t('modelOverview.backToOverview') }}
-    </RouterLink>
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
     <header v-if="isCatalog" class="catalog-header text-center" :class="{ 'pt-4 sm:pt-7': !embedded }">
       <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-5xl">
@@ -54,15 +47,23 @@
       v-html="descriptionHtml"
     ></div>
 
-    <!-- 未登录提示 -->
-    <p
-      v-if="!isAuthenticated"
-      :class="{ 'justify-center': isCatalog }"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
-    >
-      <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
-      {{ t('modelPlaza.anonymousHint') }}
-    </p>
+    <div v-if="showOverview || !isAuthenticated" class="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <RouterLink
+        v-if="showOverview"
+        :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
+        class="btn btn-secondary inline-flex text-sm"
+      >
+        ← {{ t('modelOverview.backToOverview') }}
+      </RouterLink>
+      <!-- 未登录提示 -->
+      <p
+        v-if="!isAuthenticated"
+        class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+      >
+        <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
+        {{ t('modelPlaza.anonymousHint') }}
+      </p>
+    </div>
 
     <!-- 加载/错误/空 -->
     <div v-if="loading" class="flex min-h-[240px] items-center justify-center">

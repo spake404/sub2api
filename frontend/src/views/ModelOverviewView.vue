@@ -3,21 +3,21 @@
     <PlazaNavBar v-if="!isEmbedded" />
     <section class="mx-auto max-w-7xl space-y-6 bg-[var(--ed-bg)] text-[var(--ed-text)]" :class="{ 'min-h-screen px-4 py-6 sm:px-6 lg:px-8 lg:py-8': !isEmbedded }">
       <header class="space-y-4 border-b border-[var(--ed-border-strong)] pb-5">
-        <div v-if="data?.can_view_prices || authStore.isAdmin" class="flex flex-wrap items-center gap-2">
-          <RouterLink v-if="data?.can_view_prices" :to="{ path: '/model-plaza', query: embeddedQuery }" class="btn btn-secondary inline-flex text-sm">
-            {{ t('modelOverview.openPlaza') }} →
-          </RouterLink>
+        <div class="flex items-center justify-between gap-3">
+          <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelOverview.title') }}</h1>
           <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary ml-auto text-sm" :disabled="!data" @click="showSettings = true">
             {{ t('modelOverview.settings') }}
           </button>
         </div>
         <div class="max-w-3xl">
-          <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelOverview.title') }}</h1>
-          <p class="mt-3 text-sm leading-6 text-[var(--ed-text-secondary)]">{{ t(data?.can_view_prices ? 'modelOverview.subtitle' : 'modelOverview.summaryOnly') }}</p>
+          <p class="text-sm leading-6 text-[var(--ed-text-secondary)]">{{ t(data?.can_view_prices ? 'modelOverview.subtitle' : 'modelOverview.summaryOnly') }}</p>
           <p class="mt-2 whitespace-pre-line break-words text-sm leading-6 text-[var(--ed-text-secondary)]">
             {{ data?.model_overview?.rate_description || t('modelOverview.defaultRateDescription') }}
           </p>
         </div>
+        <RouterLink v-if="data?.can_view_prices" :to="{ path: '/model-plaza', query: embeddedQuery }" class="btn btn-secondary inline-flex text-sm">
+          {{ t('modelOverview.openPlaza') }} →
+        </RouterLink>
       </header>
 
       <p v-if="loading" class="py-12 text-center text-sm text-[var(--ed-text-secondary)]" role="status">{{ t('common.loading') }}</p>
