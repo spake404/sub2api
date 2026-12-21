@@ -556,10 +556,43 @@ export function createHaloFluxController(
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK_LIGHT, 0.45)),
-        rim: halo.modelColor ? csv(inkCore) : '5,8,15',
+        rim: csv(mixRgb(rgb, BLK_LIGHT, 0.84)),
       }
     }
     const BLK: [number, number, number] = [0, 0, 0]
+    if (!halo.modelColor) {
+      const core = mixRgb(rgb, WHT, 0.72)
+      const core2 = mixRgb(rgb, WHT, 0.56)
+      const mid = mixRgb(rgb, WHT, 0.28)
+      const mid2 = mixRgb(rgb, WHT, 0.16)
+      const deep = mixRgb(rgb, BLK, 0.22)
+      return {
+        s0: [
+          [0, c(core, 1)],
+          [0.35, c(mid, 0.88)],
+          [1, c(rgb, 0.34)],
+        ] as Array<[number, string]>,
+        s1: [
+          [0, c(core2, 1)],
+          [0.3, c(mid2, 0.84)],
+          [1, c(deep, 0.32)],
+        ] as Array<[number, string]>,
+        s2: [
+          [0, c(core, 1)],
+          [0.3, c(mid, 0.8)],
+          [1, c(rgb, 0.3)],
+        ] as Array<[number, string]>,
+        chroma: 0,
+        burstAlphaScale: 1,
+        dash: '#fff',
+        tip: '#fff',
+        lane: '210,205,235',
+        atmos0: csv(mid2),
+        atmos1: csv(deep),
+        comet: csv(mixRgb(rgb, WHT, 0.42)),
+        rim: csv(mixRgb(rgb, WHT, 0.58)),
+      }
+    }
     const core = mixRgb(rgb, WHT, 0.3)
     const core2 = mixRgb(rgb, WHT, 0.16)
     const mid = mixRgb(rgb, WHT, 0.06)
@@ -637,7 +670,9 @@ export function createHaloFluxController(
       return g
     }
     const { s0, s1, s2, h0, h1, h2, f0, f1 } = curPal
-    const rows = [s0, s1, s2, h0 ?? s0, h1 ?? s1, h2 ?? s2, f0 ?? s0, f1 ?? s1]
+    const rows = halo.modelColor
+      ? [s0, s1, s2, h0 ?? s0, h1 ?? s1, h2 ?? s2, f0 ?? s0, f1 ?? s1]
+      : [s0, s1, s2, s0, s1, s2, s0, s1]
     rows.forEach((row, i) => {
       GR[i] = mkG(row, RMAX * 0.95)
     })

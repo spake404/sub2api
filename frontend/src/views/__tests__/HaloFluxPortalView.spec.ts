@@ -171,7 +171,9 @@ describe('HaloFluxPortalView (/home & /login)', () => {
         const count = (w: number, h: number) => surfaces.filter(c => c.width === w && c.height === h).length
         // Four 1x web surfaces and one 1x trail. The original lane uses the 1.5x stage scale.
         expect(count(940, 940)).toBe(5)
-        expect(count(1500, 900)).toBe(1)
+        const stage = wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element
+        const lanes = surfaces.filter(c => c !== stage && c.width === 1500 && c.height === 900)
+        expect(lanes).toHaveLength(1)
         expect(count(1880, 1880)).toBe(0)
       }
       expect(wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element.width).toBe(1500)
@@ -499,6 +501,7 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       expect(connect).toHaveBeenCalledTimes(1)
       expect(connect).toHaveBeenCalledWith(fft)
       audio.update(0.1)
+      expect(audio.beatPulse).toBeGreaterThan(0)
       expect(audio.sampleRim(1)).toBeGreaterThan(0)
       fft.getByteFrequencyData = (data) => data.fill(0)
       audio.update(2)
