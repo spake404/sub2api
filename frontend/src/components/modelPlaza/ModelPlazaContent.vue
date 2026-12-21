@@ -2,19 +2,19 @@
   <!-- Match ModelOverviewView's 80rem shell, including its standalone horizontal padding. -->
   <div class="space-y-5" :class="isCatalog ? (embedded ? 'mx-auto max-w-7xl' : 'mx-auto max-w-[76rem]') : ''">
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <header v-if="isCatalog" class="catalog-header text-center" :class="{ 'pt-4 sm:pt-7': !embedded }">
-      <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-5xl">
+    <header v-if="isCatalog" class="catalog-header text-center" :style="headerStyle">
+      <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-4xl">
         {{ t('modelPlaza.title') }}
       </h1>
-      <p v-if="!loading && !error" class="text-sm text-gray-600 dark:text-dark-300" :class="{ 'mt-3': !embedded }">
+      <p v-if="!loading && !error" class="text-sm text-gray-600 dark:text-dark-300" :class="{ 'mt-1': !embedded }">
         {{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}
       </p>
-      <label v-if="!loading && !error" class="relative mx-auto mt-5 block max-w-2xl">
+      <label v-if="!loading && !error" class="relative mx-auto mt-1.5 block w-full max-w-2xl">
         <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           v-model="searchQuery" type="search"
           :placeholder="t('modelPlaza.catalog.search')" :aria-label="t('modelPlaza.catalog.search')"
-          class="w-full rounded-2xl border border-gray-200 bg-white py-3.5 pl-12 pr-4 shadow-sm transition focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-dark-600 dark:bg-dark-800 dark:text-white"
+          class="w-full rounded-2xl border border-gray-200 bg-white py-2.5 pl-12 pr-4 shadow-sm transition focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-dark-600 dark:bg-dark-800 dark:text-white"
         />
       </label>
     </header>
@@ -25,10 +25,10 @@
 
     <component
       :is="isCatalog ? 'details' : 'div'" v-if="!loading && !error && response"
-      :class="isCatalog ? 'mx-auto max-w-3xl text-center text-xs text-gray-500 dark:text-dark-300' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
+      :class="isCatalog ? 'plaza-currency-summary mx-auto max-w-3xl text-center text-xs text-gray-500 dark:text-dark-300' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
       data-testid="plaza-currency"
     >
-      <summary v-if="isCatalog" class="mb-2 cursor-pointer hover:text-primary-600">
+      <summary v-if="isCatalog" class="cursor-pointer hover:text-primary-600">
         {{ t('modelPlaza.catalog.pricing', { currency: priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits') }) }}
       </summary>
       <div v-if="priceDisplay" class="flex flex-wrap items-center justify-between gap-3">
@@ -113,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { useWindowSize } from '@vueuse/core'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
@@ -141,6 +142,13 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 const route = useRoute()
 const authStore = useAuthStore()
+const { width: viewportWidth } = useWindowSize()
+const headerStyle = computed(() => {
+  const state = window.history.state
+  const height = state?.overviewTextHeight
+  if (state?.overviewWidth !== viewportWidth.value || !Number.isFinite(height) || height <= 0) return
+  return { '--overview-text-height': height + 'px' }
+})
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
 const priceDisplay = computed<PlazaPriceDisplay | undefined>(() => {
@@ -247,9 +255,31 @@ const filteredGroups = computed(() => {
 </script>
 
 <style scoped>
+/* Overview has two 1rem gaps. Reserve 8 + 16 + 12px for the closed
+   currency summary and its margins. Let expanded content grow normally. */
 .catalog-header {
+  min-height: calc(var(--overview-text-height, 7.5rem) + 2rem - 36px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   position: relative;
   isolation: isolate;
+}
+
+@media (max-width: 639px) {
+  .catalog-header { --overview-text-height: 11.75rem; }
+}
+.catalog-header + .plaza-currency-summary {
+  margin-top: 8px;
+}
+.catalog-header + .plaza-currency-summary > summary {
+  line-height: 16px;
+}
+.catalog-header + .plaza-currency-summary[open] > summary {
+  margin-bottom: 8px;
+}
+.catalog-header + .plaza-currency-summary + div {
+  margin-top: 12px;
 }
 
 .catalog-header::before {

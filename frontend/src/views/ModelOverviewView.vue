@@ -3,19 +3,19 @@
     <PlazaNavBar v-if="!isEmbedded" />
     <section class="mx-auto max-w-7xl space-y-6 bg-[var(--ed-bg)] text-[var(--ed-text)]" :class="{ 'min-h-screen px-4 py-6 sm:px-6 lg:px-8 lg:py-8': !isEmbedded }">
       <header class="space-y-4 border-b border-[var(--ed-border-strong)] pb-5">
-        <div class="flex items-center justify-between gap-3">
+        <div ref="titleRow" class="flex items-center justify-between gap-3">
           <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelOverview.title') }}</h1>
           <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary ml-auto text-sm" :disabled="!data" @click="showSettings = true">
             {{ t('modelOverview.settings') }}
           </button>
         </div>
-        <div class="max-w-3xl">
+        <div ref="descriptionRow" class="max-w-3xl">
           <p class="text-sm leading-6 text-[var(--ed-text-secondary)]">{{ t(data?.can_view_prices ? 'modelOverview.subtitle' : 'modelOverview.summaryOnly') }}</p>
           <p class="mt-2 whitespace-pre-line break-words text-sm leading-6 text-[var(--ed-text-secondary)]">
             {{ data?.model_overview?.rate_description || t('modelOverview.defaultRateDescription') }}
           </p>
         </div>
-        <RouterLink v-if="data?.can_view_prices" :to="{ path: '/model-plaza', query: embeddedQuery }" class="btn btn-secondary inline-flex text-sm">
+        <RouterLink v-if="data?.can_view_prices" :to="{ path: '/model-plaza', state: plazaState, query: embeddedQuery }" class="btn btn-secondary inline-flex text-sm">
           {{ t('modelOverview.openPlaza') }} →
         </RouterLink>
       </header>
@@ -97,7 +97,7 @@
             </div>
 
             <div class="mt-auto flex flex-wrap gap-2 pt-5">
-              <RouterLink v-if="data.can_view_prices" :to="{ path: '/model-plaza', query: { ...embeddedQuery, group_id: String(card.group.id) } }" class="btn btn-secondary flex-1 whitespace-nowrap text-sm">
+              <RouterLink v-if="data.can_view_prices" :to="{ path: '/model-plaza', state: plazaState, query: { ...embeddedQuery, group_id: String(card.group.id) } }" class="btn btn-secondary flex-1 whitespace-nowrap text-sm">
                 {{ t('modelOverview.viewPrices') }}
               </RouterLink>
               <button type="button" class="btn btn-primary flex-1 whitespace-nowrap text-sm" @click="useGroup(card.group)">
@@ -123,6 +123,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useElementSize, useWindowSize } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -185,6 +186,16 @@ const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
+// Keep the button at the same height even when the configured rate note wraps.
+const titleRow = ref<HTMLElement>()
+const descriptionRow = ref<HTMLElement>()
+const { height: titleHeight } = useElementSize(titleRow)
+const { height: descriptionHeight } = useElementSize(descriptionRow)
+const { width: overviewWidth } = useWindowSize()
+const plazaState = computed(() => ({
+  overviewWidth: overviewWidth.value,
+  overviewTextHeight: titleHeight.value + descriptionHeight.value
+}))
 const embeddedQuery = computed(() => isEmbedded.value ? { embedded: '1' } : {})
 
 const data = ref<ModelOverviewResponse | null>(null)
