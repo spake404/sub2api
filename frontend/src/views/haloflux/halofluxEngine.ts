@@ -339,7 +339,7 @@ export function createHaloFluxController(
     pendingTimeouts.add(id)
   }
 
-  let DPR = Math.min(window.devicePixelRatio || 1, 2)
+  let DPR = Math.min(window.devicePixelRatio || 1, 1.5)
   const FONT = '"JetBrains Mono",Consolas,monospace'
   const RING_CJK_FONT = `${FONT}, "Microsoft YaHei", "PingFang SC", sans-serif`
 
@@ -797,9 +797,8 @@ export function createHaloFluxController(
 
   function buildWeb(): void {
     const size = 2 * R + 4
-    const webDpr = Math.min(DPR, 4096 / size)
-    webBase = mkd(size, size, webDpr)
-    webLayers = [0, 1, 2].map(() => mkd(size, size, webDpr))
+    webBase = mkd(size, size, 1)
+    webLayers = [0, 1, 2].map(() => mkd(size, size, 1))
     const all = [webBase, ...webLayers]
     all.forEach((c) => c.x.translate(R + 2, R + 2))
     const b = webBase.x
@@ -1948,7 +1947,7 @@ export function createHaloFluxController(
         renderSlot(s)
         slotBudget--
       }
-      const img = effScale >= 1.35 || !s.cLo ? s.c! : s.cLo
+      const img = effScale >= 2.15 || !s.cLo ? s.c! : s.cLo
       S.save()
       S.rotate(A)
       const hh = s.hpx + 2
@@ -3599,7 +3598,7 @@ export function createHaloFluxController(
     if (destroyed) return
     const r = dom.stageWrap.getBoundingClientRect()
     if (r.width < 20 || r.height < 20) return
-    DPR = Math.min(window.devicePixelRatio || 1, 2)
+    DPR = Math.min(window.devicePixelRatio || 1, 1.5)
     resizeStage()
     resizePanels()
     ready = true

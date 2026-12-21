@@ -169,12 +169,12 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       await flushPromises()
       const checkCaches = () => {
         const count = (w: number, h: number) => surfaces.filter(c => c.width === w && c.height === h).length
-        // Radius 468, four web surfaces, a 180px lane margin and a 1x trail.
-        expect(count(1880, 1880)).toBe(4)
-        expect(count(2720, 1920)).toBe(1)
-        expect(count(940, 940)).toBe(1)
+        // Four 1x web surfaces and one 1x trail. The padded lane uses the 1.5x stage scale.
+        expect(count(940, 940)).toBe(5)
+        expect(count(2040, 1440)).toBe(1)
+        expect(count(1880, 1880)).toBe(0)
       }
-      expect(wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element.width).toBe(2000)
+      expect(wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element.width).toBe(1500)
       checkCaches()
       surfaces.length = 0
       const controller = factory.mock.results[0].value
