@@ -1,6 +1,3 @@
-import { createManualCam, type CameraMode } from './halofluxManualCam'
-import { createHaloAudio, type AudioSource, type CaptureResult } from './halofluxAudio'
-
 /* =========================================================================
    SUB2 × HALOFLUX NATIVE STAGE, TELEMETRY & HACKER TRANSITION ENGINE
    ========================================================================= */
@@ -65,8 +62,6 @@ export interface HaloFluxStatsSnapshot {
 }
 
 export interface HaloFluxDomRefs {
-  cameraChanged?: (mode: CameraMode, zoom: number) => void
-  audioStopped?: () => void
   root: HTMLElement
   stageWrap: HTMLElement
   stageCanvas: HTMLCanvasElement
@@ -97,10 +92,6 @@ export interface HaloFluxDomRefs {
 }
 
 export interface HaloFluxController {
-  setCamera: (mode: CameraMode, zoom?: number) => void
-  startAudio: (source: AudioSource) => Promise<CaptureResult>
-  stopAudio: () => void
-  setAudioSensitivity: (value: number) => void
   setRouteMode: (route: 'home' | 'login', animate: boolean) => void
   setThemeMode: (theme: HaloThemeMode) => void
   triggerAuthSuccessPulse: () => void
@@ -263,7 +254,7 @@ const rr = (a: number, b: number): number => a + rnd() * (b - a)
 const pick = <T>(a: readonly T[]): T => a[(rnd() * a.length) | 0]
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
 const gauss = (): number => (rnd() + rnd() + rnd() - 1.5) / 1.5
-const normA = (a: number): number => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI
+const normA = (a: number): number => (((a + Math.PI) % TAU) + TAU) % TAU - Math.PI
 const easeIO = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const easeO = (t: number): number => 1 - Math.pow(1 - t, 3)
 const easeOX = (t: number): number => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t))
@@ -277,7 +268,7 @@ export const DEFAULT_MODEL_RGB: Record<HaloModelFamily, [number, number, number]
   gemini: [66, 133, 244],
   claude: [217, 119, 87],
   deepseek: [77, 107, 254],
-  grok: [245, 158, 11],
+  grok: [240, 166, 198],
 }
 
 export const EYECARE_MODEL_RGB: Record<HaloModelFamily, [number, number, number]> = {
@@ -285,17 +276,17 @@ export const EYECARE_MODEL_RGB: Record<HaloModelFamily, [number, number, number]
   gemini: [14, 54, 152],
   claude: [136, 42, 16],
   deepseek: [26, 46, 164],
-  grok: [145, 83, 6],
+  grok: [136, 14, 62],
 }
 
 const LIGHT_SPEC = {
   stageStops: ['#f6f5f2', '#f1f0ec', '#e7e6e1'] as const,
   webStops: ['#faf9f6', '#f4f3ef', '#ebeae5'] as const,
   lightRingStops: ['#eae8e2', '#f3f2ee', '#e6e4dd'] as const,
-  laneRgb: '15,23,38',
   curveInk: '6,10,18',
   curveTeal: '7,87,81',
   curvePink: '150,15,67',
+  laneRgb: '15,23,38',
   panelFade: 'rgba(250,249,246,0.34)',
   panelBurstFade: 'rgba(246,245,242,0.26)',
   panelGridDot: 'rgba(45,55,72,0.36)',
@@ -315,15 +306,6 @@ export function createHaloFluxController(
   initialRoute: 'home' | 'login',
   initialTheme: HaloThemeMode = 'dark'
 ): HaloFluxController {
-  const htmlCache = new WeakMap<Element, string>()
-  function setHtml(el: Element, html: string) {
-    if (htmlCache.get(el) === html) return
-    el.innerHTML = html
-    htmlCache.set(el, html)
-  }
-  function setText(el: Element, text: string) {
-    if (el.textContent !== text) el.textContent = text
-  }
   let destroyed = false
   let mainRaf = 0
   let hackerRaf = 0
@@ -371,12 +353,6 @@ export function createHaloFluxController(
         dom.paneHome.classList.toggle('is-active', nextRoute === 'home')
         dom.paneLogin.classList.toggle('is-active', nextRoute === 'login')
       },
-      setCamera() {},
-      async startAudio() {
-        return 'unsupported'
-      },
-      stopAudio() {},
-      setAudioSensitivity() {},
       setThemeMode() {},
       triggerAuthSuccessPulse() {},
       triggerAuthErrorShake() {},
@@ -389,7 +365,6 @@ export function createHaloFluxController(
     }
   }
   const S = maybeS
-  const audio = createHaloAudio(() => dom.audioStopped?.())
   let W = 0
   let H = 0
   let cx = 0
@@ -417,7 +392,7 @@ export function createHaloFluxController(
   let flares: Flare[] = []
   let flyers: Flyer[] = []
   let flyBands: FlyBand[] = []
-  const GR: CanvasGradient[] = []
+  const GR: Record<string, CanvasGradient> = {}
   let webRot = 0
   let ringRot = 0
   let T = 0
@@ -531,7 +506,6 @@ export function createHaloFluxController(
   }
 
   function buildPaletteFromRgb(rgb: readonly [number, number, number]) {
-    const chroma = halo.modelColor ? (Math.max(...rgb) - Math.min(...rgb)) / 255 : 0
     const WHT: [number, number, number] = [255, 255, 255]
     const BLK_LIGHT: [number, number, number] = [4, 7, 14]
     const c = (arr: readonly [number, number, number], a: number) =>
@@ -557,104 +531,58 @@ export function createHaloFluxController(
           [0.34, c(rgb, 0.38)],
           [1, c(rgb, 0.06)],
         ] as Array<[number, string]>,
-        chroma,
-        burstAlphaScale: 1 - 0.45 * chroma,
-        dash: halo.modelColor ? c(inkCore2, 1) : LIGHT_SPEC.inkMain,
-        tip: halo.modelColor ? c(inkCore, 1) : LIGHT_SPEC.tealHex,
-        lane: halo.modelColor ? csv(inkCore2) : LIGHT_SPEC.laneRgb,
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK_LIGHT, 0.45)),
-        rim: halo.modelColor ? csv(inkCore) : '5,8,15',
+        rim: csv(mixRgb(rgb, BLK_LIGHT, 0.84)),
       }
     }
     const BLK: [number, number, number] = [0, 0, 0]
-    const core = mixRgb(rgb, WHT, 0.3)
-    const core2 = mixRgb(rgb, WHT, 0.16)
-    const mid = mixRgb(rgb, WHT, 0.06)
-    const mid2 = rgb
-    const out = mixRgb(rgb, BLK, 0.08),
-      rim = mixRgb(rgb, WHT, 0.58)
-    const deep = mixRgb(rgb, BLK, 0.28)
-    const fade = mixRgb(rgb, BLK, 0.45)
-    const dashRgb = mixRgb(rgb, WHT, 0.24)
+    const core = mixRgb(rgb, WHT, 0.72)
+    const core2 = mixRgb(rgb, WHT, 0.56)
+    const mid = mixRgb(rgb, WHT, 0.28)
+    const mid2 = mixRgb(rgb, WHT, 0.16)
+    const deep = mixRgb(rgb, BLK, 0.22)
     return {
       s0: [
         [0, c(core, 1)],
         [0.35, c(mid, 0.88)],
-        [1, c(out, 0.36)],
+        [1, c(rgb, 0.34)],
       ] as Array<[number, string]>,
       s1: [
         [0, c(core2, 1)],
-        [0.3, c(mid2, 0.85)],
-        [1, c(deep, 0.34)],
+        [0.3, c(mid2, 0.84)],
+        [1, c(deep, 0.32)],
       ] as Array<[number, string]>,
       s2: [
         [0, c(core, 1)],
-        [0.3, c(mid, 0.82)],
-        [1, c(out, 0.32)],
+        [0.3, c(mid, 0.8)],
+        [1, c(rgb, 0.3)],
       ] as Array<[number, string]>,
-      h0: [
-        [0, c(mid, 0.94)],
-        [0.25, c(out, 0.7)],
-        [0.7, c(deep, 0.26)],
-        [1, c(fade, 0)],
-      ] as Array<[number, string]>,
-      h1: [
-        [0, c(core, 1)],
-        [0.2, c(mid, 0.68)],
-        [0.65, c(out, 0.24)],
-        [1, c(deep, 0)],
-      ] as Array<[number, string]>,
-      h2: [
-        [0, c(core2, 0.9)],
-        [0.25, c(mid2, 0.62)],
-        [0.7, c(deep, 0.22)],
-        [1, c(fade, 0)],
-      ] as Array<[number, string]>,
-      f0: [
-        [0, c(mixRgb(rgb, WHT, 0.14), 0.95)],
-        [0.32, c(rgb, 0.85)],
-        [1, c(deep, 0.42)],
-      ] as Array<[number, string]>,
-      f1: [
-        [0, c(rgb, 0.92)],
-        [0.35, c(mixRgb(rgb, BLK, 0.14), 0.8)],
-        [1, c(fade, 0.36)],
-      ] as Array<[number, string]>,
-      chroma,
-      burstAlphaScale: 1 - 0.45 * chroma,
-      dash: c(dashRgb, 1),
-      tip: c(core, 1),
-      lane: csv(core2),
       atmos0: csv(mid2),
       atmos1: csv(deep),
       comet: csv(mixRgb(rgb, WHT, 0.42)),
-      rim: csv(rim),
+      rim: csv(mixRgb(rgb, WHT, 0.58)),
     }
   }
 
-  let paletteModelColor = halo.modelColor
   let curPal = buildPaletteFromRgb(halo.curRgb)
   function buildOuterGradients(): void {
     if (!RMAX) return
-    paletteModelColor = halo.modelColor
     curPal = buildPaletteFromRgb(halo.curRgb)
     const mkG = (stops: Array<[number, string]>, r1: number) => {
       const g = S.createRadialGradient(cx, cy, RO, cx, cy, r1)
       stops.forEach((s) => g.addColorStop(s[0], s[1]))
       return g
     }
-    const { s0, s1, s2, h0, h1, h2, f0, f1 } = curPal
-    const rows = [s0, s1, s2, h0 ?? s0, h1 ?? s1, h2 ?? s2, f0 ?? s0, f1 ?? s1]
-    rows.forEach((row, i) => {
-      GR[i] = mkG(row, RMAX * 0.95)
-    })
+    GR.s0 = mkG(curPal.s0, RMAX * 0.95)
+    GR.s1 = mkG(curPal.s1, RMAX * 0.95)
+    GR.s2 = mkG(curPal.s2, RMAX * 0.95)
   }
 
   function syncDesiredRgb(): void {
     if (!halo.modelColor) {
-      halo.tgtRgb = isLightStage() ? [8, 12, 20] : [255, 255, 255]
+      halo.tgtRgb = isLightStage() ? [8, 12, 20] : [235, 238, 248]
       return
     }
     const fam = halo.previewFamily !== 'auto' ? halo.previewFamily : halo.modelFamily
@@ -662,19 +590,14 @@ export function createHaloFluxController(
     const picked = halo.customPicked[fam] ? halo.modelColors[fam] : baseMap[fam] || baseMap.gpt
     halo.tgtRgb = [...picked]
     if (dom.cpActiveFam) {
-      setText(
-        dom.cpActiveFam,
+      dom.cpActiveFam.textContent =
         (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase()
-      )
     }
   }
 
   /* ---------- Original HaloFlux 7-Shot Automatic Push-In / Pull-Out Camera ---------- */
   const zf = (z: number) => 1 + (z - 1) * C.camZoom
   const cam = { x: 0, y: 0, z: 1 }
-  const manualCam = createManualCam(stage, cam, (mode, zoom) => dom.cameraChanged?.(mode, zoom))
-  let returnMargin = 0
-  let lanePad = 0
   let shots: CameraShot[] = []
   let shotI = 0
   let shotT = 0
@@ -699,35 +622,22 @@ export function createHaloFluxController(
     cam.x = shots[0].x
     cam.y = shots[0].y
     cam.z = shots[0].z
-    returnMargin = 0
   }
 
-  function clampCam(manual = false): void {
+  function clampCam(): void {
     const hw = W / (2 * cam.z)
     const hh = H / (2 * cam.z)
-    const margin = (manual ? 1 : returnMargin) / Math.max(1, cam.z)
-    const mx = W * 0.16 * margin
-    const my = H * 0.11 * margin
-    cam.x = clamp(cam.x, hw - mx, W - hw + mx)
-    cam.y = clamp(cam.y, hh - my, H - hh + my)
+    cam.x = Math.max(hw, Math.min(W - hw, cam.x))
+    cam.y = Math.max(hh, Math.min(H - hh, cam.y))
   }
 
-  function updateCam(dt: number, elapsed: number): void {
+  function updateCam(dt: number): void {
     uiState.smX += (uiState.mouseX - uiState.smX) * (1 - Math.exp(-dt * 4.2))
     uiState.smY += (uiState.mouseY - uiState.smY) * (1 - Math.exp(-dt * 4.2))
     if (!C.camera || !shots.length) {
       cam.x = W / 2
       cam.y = H / 2
       cam.z = 1
-      return
-    }
-    const state = manualCam.step(dt, elapsed)
-    if (state === 'manual') return clampCam(true)
-    if (state === 'return_to_auto') {
-      camPhase = 'move'
-      shotT = 0
-      camFrom = { ...cam }
-      returnMargin = 1
       return
     }
     const cur = shots[shotI]
@@ -753,7 +663,6 @@ export function createHaloFluxController(
     } else {
       const dur = 2.15
       const e = easeIO(Math.min(1, shotT / dur))
-      if (returnMargin) returnMargin = 1 - e
       const nz = zf(nxt.z)
       const lz =
         Math.log(Math.max(1, camFrom.z)) +
@@ -1143,19 +1052,14 @@ export function createHaloFluxController(
     )
   }
 
-  let laneKey = ''
   function buildLanes(): void {
-    laneKey = [halo.modelColor, ...halo.tgtRgb].join()
-    const lane = buildPaletteFromRgb(halo.tgtRgb).lane
-    lanePad = Math.ceil(Math.max(W, H) * 0.18)
-    laneC = mkd(W + 2 * lanePad, H + 2 * lanePad, DPR)
+    laneC = mkd(W, H, DPR)
     const x = laneC.x
-    x.translate(lanePad, lanePad)
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS)
       x.strokeStyle = isLightStage()
-        ? `rgba(${lane},${rr(0.075, 0.16)})`
-        : `rgba(${lane},${rr(0.01, 0.034)})`
+        ? `rgba(${LIGHT_SPEC.laneRgb},${rr(0.075, 0.16)})`
+        : `rgba(210,205,235,${rr(0.01, 0.034)})`
       x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.5, 1)
       const r0 = RO + 4
       const r1 = rr(RO + 60, RMAX * 0.8)
@@ -1740,10 +1644,7 @@ export function createHaloFluxController(
     r0: number,
     L: number,
     seed: number,
-    lo: number,
-    row: number,
-    width: number,
-    alpha: number
+    lo: number
   ): void {
     S.beginPath()
     let k = 0
@@ -1754,10 +1655,6 @@ export function createHaloFluxController(
       S.moveTo(cx + ca * r0, cy + sa * r0)
       S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l))
     }
-    S.strokeStyle = GR[row]
-    S.globalAlpha = alpha
-    S.lineWidth = width
-    S.stroke()
   }
 
   function drawStrands(
@@ -1794,12 +1691,8 @@ export function createHaloFluxController(
         const l =
           L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]))
         const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK))
-        const x = cx + ca * r0,
-          y = cy + sa * r0
-        const x1 = x + ca * solid,
-          y1 = y + sa * solid
-        paths[b].moveTo(x, y)
-        paths[b].lineTo(x1, y1)
+        paths[b].moveTo(cx + ca * r0, cy + sa * r0)
+        paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid))
         if (!collect) continue
         const tail = l - solid
         const da = alpha * EDGE_A[b]
@@ -1811,7 +1704,7 @@ export function createHaloFluxController(
         }
         if ((k + ((T * 12) | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da)
       }
-      S.strokeStyle = GR[w.tint % 3]
+      S.strokeStyle = GR['s' + (w.tint % 3)]
       S.lineWidth = lwW
       for (let b = 0; b < 3; b++) {
         S.globalAlpha = alpha * EDGE_A[b]
@@ -1826,8 +1719,6 @@ export function createHaloFluxController(
   }
 
   function drawFlyers(bursts: boolean): void {
-    const scale = bursts ? curPal.burstAlphaScale : 1
-    const brightness = (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
     const buckets: Record<number, Array<{ f: Flyer; a: number }>> = {}
     for (const f of flyers) {
       if (f.burst !== bursts) continue
@@ -1841,9 +1732,13 @@ export function createHaloFluxController(
       const key = Number(kStr)
       const arr = buckets[key]
       const f0 = arr[0].f
-      S.strokeStyle = GR[f0.tint ? 7 : 6]
-      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * brightness) * scale
-      S.lineWidth = (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
+      S.strokeStyle = f0.tint ? GR.s1 : GR.s0
+      S.globalAlpha = Math.min(
+        1,
+        FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
+      )
+      S.lineWidth =
+        (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
       S.beginPath()
       for (const item of arr) {
         const r0 = Math.max(RO + 3, item.f.r - item.f.len)
@@ -1889,51 +1784,6 @@ export function createHaloFluxController(
       S.fillStyle = '#040506'
       S.fill('evenodd')
     }
-    const tick = (step: number, fn: (ca: number, sa: number, n: number, angle: number) => void) => {
-      const n0 = Math.floor((-thV - 0.05 - ringRot) / step)
-      const n1 = Math.ceil((thV + 0.05 - ringRot) / step)
-      for (let n = n0; n <= n1; n++) {
-        const a = n * step + ringRot
-        fn(Math.cos(a), Math.sin(a), n, a)
-      }
-    }
-    const RB = rimW()
-    const minRimStep = 2.2 / Math.max(200, R)
-    const rimStep = Math.max(minRimStep, ((0.24 / C.rimDensity) * Math.PI) / 180)
-    const rimRgb = curPal.rim
-    const width = ltRg ? 1.25 : 0.85
-    const alpha = ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)
-    const maxTick = Math.min(band * 0.145, RB * 1.55)
-    const segment = (ca: number, sa: number, start: number, end: number) => {
-      S.moveTo(ca * start, sa * start)
-      S.lineTo(ca * end, sa * end)
-    }
-    S.beginPath()
-    tick(rimStep, (ca, sa, n, a) => {
-      const major = n % 6 === 0
-      const sample = audio.activity ? audio.sampleRim(Math.abs(a) / Math.max(0.01, thV)) ** 0.88 : 0
-      const length = (noise: number) => {
-        const base = major ? RB : RB * (0.5 + 0.35 * noise)
-        const dynamic = Math.min(
-          maxTick,
-          RB * ((major ? 0.24 : 0.14) + 1.11 * sample * (0.88 + 0.12 * noise))
-        )
-        return base + (dynamic - base) * audio.activity
-      }
-      segment(ca, sa, R + 1.5, R + 1.5 + length(hash(n)))
-      segment(ca, sa, RO - 1.5, RO - 1.5 - length(hash(n + 77)))
-    })
-    if (!ltRg) {
-      S.globalCompositeOperation = 'lighter'
-      S.strokeStyle = `rgba(${rimRgb},${Math.min(1, 0.07 * C.rimBright)})`
-      S.lineWidth = 2.4
-      S.stroke()
-    }
-    S.globalCompositeOperation = 'source-over'
-    S.strokeStyle = `rgba(${rimRgb},${alpha})`
-    S.lineWidth = width
-    S.stroke()
-    // Spectrum stays behind the original full-width card textures.
     const effScale = cam.z * DPR
     let slotBudget = 2
     for (const s of slots) {
@@ -1966,17 +1816,50 @@ export function createHaloFluxController(
       }
       S.restore()
     }
+    const tick = (step: number, fn: (ca: number, sa: number, n: number) => void) => {
+      const n0 = Math.floor((-thV - 0.05 - ringRot) / step)
+      const n1 = Math.ceil((thV + 0.05 - ringRot) / step)
+      for (let n = n0; n <= n1; n++) {
+        const a = n * step + ringRot
+        fn(Math.cos(a), Math.sin(a), n)
+      }
+    }
+    const RB = rimW()
+    const rimCol = curPal.rim
+    const minRimStep = 2.2 / Math.max(200, R)
+    const rimStep = Math.max(minRimStep, ((0.24 / C.rimDensity) * Math.PI) / 180)
+    S.beginPath()
+    tick(rimStep, (ca, sa, n) => {
+      const m = ((n % 6) + 6) % 6
+      const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n))
+      const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77))
+      S.moveTo(ca * (R + 1.5), sa * (R + 1.5))
+      S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li))
+      S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5))
+      S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo))
+    })
+    if (!ltRg) {
+      S.globalCompositeOperation = 'lighter'
+      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.07 * C.rimBright)})`
+      S.lineWidth = 2.4
+      S.stroke()
+    }
+    S.globalCompositeOperation = 'source-over'
+    const rimRgb = ltRg ? '5,8,15' : rimCol
+    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)})`
+    S.lineWidth = ltRg ? 1.25 : 0.85
+    S.stroke()
     const arc = (r: number, lw: number, a: number) => {
-      S.strokeStyle = `rgba(${rimRgb},${a})`
-      S.lineWidth = lw
+      S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a})`
+      S.lineWidth = ltRg ? lw * 1.28 : lw
       S.beginPath()
       S.arc(0, 0, r, -thV, thV)
       S.stroke()
     }
     arc(R, 1.5, 1)
-    arc(R + RB + 3, 0.75, 0.72)
-    arc(RO - RB - 3, 0.75, 0.7)
-    arc(RO, 1.45, 0.98)
+    arc(R + RB + 3, ltRg ? 0.75 : 0.6, ltRg ? 0.72 : 0.58)
+    arc(RO - RB - 3, ltRg ? 0.75 : 0.6, ltRg ? 0.7 : 0.55)
+    arc(RO, ltRg ? 1.45 : 1.3, ltRg ? 0.98 : 0.95)
     S.restore()
   }
 
@@ -1987,7 +1870,7 @@ export function createHaloFluxController(
   function positionV1Cabin(): void {
     if (W > 1020) {
       const dockW = dom.cabinDock.getBoundingClientRect().width
-      const dyW = Math.min(R * 0.82, (185 * dockW) / 564)
+      const dyW = Math.min(R * 0.82, 185 * dockW / 564)
       const dxW = Math.sqrt(Math.max(0, R * R - dyW * dyW))
       const restingRimX = cx + dxW
       const sphereCenterX = restingRimX * 0.5
@@ -1996,7 +1879,7 @@ export function createHaloFluxController(
         dockW * 0.5 + 18,
         Math.max(dockW * 0.5 + 18, restingRimX - dockW * 0.5 - 22)
       )
-      const left = `${(100 * Math.round(safeX)) / W}%`
+      const left = `${100 * Math.round(safeX) / W}%`
       dom.cabinDock.style.left = left
       dom.focusVeil.style.left = left
       v1CabinRightPx = safeX + dockW * 0.5
@@ -2061,24 +1944,17 @@ export function createHaloFluxController(
     }
   }
 
-  function drawStage(dt: number, elapsed: number): void {
+  function drawStage(dt: number): void {
     syncDesiredRgb()
-    audio.update(elapsed)
-    let dirtyGrad = paletteModelColor !== halo.modelColor
-    let settled = true
+    let dirtyGrad = false
     const ck = 1 - Math.exp(-dt * 5.5)
     for (let i = 0; i < 3; i++) {
       if (Math.abs(halo.tgtRgb[i] - halo.curRgb[i]) > 0.35) {
         halo.curRgb[i] += (halo.tgtRgb[i] - halo.curRgb[i]) * ck
-        settled = false
-        dirtyGrad = true
-      } else if (halo.curRgb[i] !== halo.tgtRgb[i]) {
-        halo.curRgb[i] = halo.tgtRgb[i]
         dirtyGrad = true
       }
     }
     if (dirtyGrad) buildOuterGradients()
-    if (settled && laneKey !== [halo.modelColor, ...halo.tgtRgb].join()) buildLanes()
 
     halo.load += (halo.targetLoad - halo.load) * (1 - Math.exp(-dt * 1.6))
     halo.burst *= Math.exp(-dt * 0.72)
@@ -2097,7 +1973,7 @@ export function createHaloFluxController(
     }
     env = Math.exp(-sinceBeat * 4.5)
 
-    updateCam(dt, elapsed)
+    updateCam(dt)
     updateDynamicFocus(false)
 
     for (let i = pulses.length - 1; i >= 0; i--) {
@@ -2324,8 +2200,8 @@ export function createHaloFluxController(
     G.restore()
     S.restore()
 
-    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter'
-    S.drawImage(laneC.canvas, -lanePad, -lanePad, W + 2 * lanePad, H + 2 * lanePad)
+    S.globalCompositeOperation = beamOp
+    S.drawImage(laneC.canvas, 0, 0, W, H)
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
       ag.addColorStop(0, `rgba(${curPal.atmos0},${0.07 * C.atmos})`)
@@ -2351,11 +2227,12 @@ export function createHaloFluxController(
         r0,
         h.cur * span,
         h.seed,
-        0.45,
-        3 + (h.tint % 3),
-        0.55,
-        Math.min(1, h.alpha * e * 0.55 * C.hazeBright)
+        0.45
       )
+      S.strokeStyle = GR['s' + (h.tint % 3)]
+      S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright)
+      S.lineWidth = 0.55
+      S.stroke()
     }
     drawStrands(strandLayers[0], null)
     drawStrands(strandLayers[1], null)
@@ -2365,7 +2242,7 @@ export function createHaloFluxController(
     drawStrands(strandLayers[2], col)
     drawStrands(strandLayers[4], col)
     drawStrands(strandLayers[3], null)
-    S.strokeStyle = curPal.dash
+    S.strokeStyle = ltStage ? LIGHT_SPEC.inkMain : '#fff'
     S.lineWidth = ltStage ? 1.35 : 1.05
     for (const lv of [0.35, 0.65, 1]) {
       S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1))
@@ -2374,24 +2251,19 @@ export function createHaloFluxController(
       for (let i = 0; i < dp.length; i += 5) {
         const a = dp[i + 4]
         if (a > lv || a <= lv - 0.35) continue
-        const x = cx + dp[i] * (r0 + dp[i + 2]),
-          y = cy + dp[i + 1] * (r0 + dp[i + 2])
-        const x1 = cx + dp[i] * (r0 + dp[i + 3]),
-          y1 = cy + dp[i + 1] * (r0 + dp[i + 3])
-        S.moveTo(x, y)
-        S.lineTo(x1, y1)
+        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]))
+        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]))
       }
       S.stroke()
     }
-    S.fillStyle = curPal.tip
+    S.fillStyle = ltStage ? LIGHT_SPEC.tealHex : '#fff'
     for (let i = 0; i < col.tip.length; i += 4) {
       S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2))
       const r = r0 + col.tip[i + 2]
-      const x = cx + col.tip[i] * r,
-        y = cy + col.tip[i + 1] * r
-      S.fillRect(x - 0.8, y - 0.8, 1.6, 1.6)
+      S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6)
     }
     drawFlyers(true)
+    S.strokeStyle = GR.s0
     for (const f of flares) {
       const t = f.age / f.life
       const e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha
@@ -2403,11 +2275,11 @@ export function createHaloFluxController(
         r0,
         L,
         f.seed,
-        0.4,
-        0,
-        ltStage ? 1.15 : 0.8,
-        Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1))
+        0.4
       )
+      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1))
+      S.lineWidth = ltStage ? 1.15 : 0.8
+      S.stroke()
     }
     S.globalAlpha = 1
 
@@ -2530,15 +2402,12 @@ export function createHaloFluxController(
       ['兼容生态', 'Claude / Codex / Antigravity / Hermes / DSH'],
     ]
 
-    setHtml(
-      dom.codeEl,
-      lines
-        .map(
-          (p, idx) =>
-            `<div><span class="ln">${String(idx + 1).padStart(3, '0')}</span><span class="op">${esc(p[0])} = </span><span class="fn">${esc(p[1])}</span></div>`
-        )
-        .join('')
-    )
+    dom.codeEl.innerHTML = lines
+      .map(
+        (p, idx) =>
+          `<div><span class="ln">${String(idx + 1).padStart(3, '0')}</span><span class="op">${esc(p[0])} = </span><span class="fn">${esc(p[1])}</span></div>`
+      )
+      .join('')
   }
 
   function fireHaloPulse(latest: HaloFluxCallItem): void {
@@ -2577,8 +2446,6 @@ export function createHaloFluxController(
 
   function applyTelemetrySnapshot(data: HaloFluxStatsSnapshot, triggerPulse: boolean): void {
     if (!data || !data.today) return
-    if (lastSnapshot?.minuteSeries !== data.minuteSeries) diffDirty = true
-    idxScan = -1
     lastSnapshot = data
     halo.active = true
     halo.snap = data
@@ -2612,11 +2479,11 @@ export function createHaloFluxController(
           : 99.8
     const hitPct = today.cacheHitRatio != null ? today.cacheHitRatio : 90.3
 
-    setText(dom.kpis[0], okRateNum.toFixed(1) + '%')
-    setText(dom.kpis[1], avgTps + ' t/s')
-    setText(dom.kpis[2], peakTps + ' t/s')
-    setText(dom.kpis[3], hitPct + '%')
-    setText(dom.kpis[4], '全线正常')
+    dom.kpis[0].textContent = okRateNum.toFixed(1) + '%'
+    dom.kpis[1].textContent = avgTps + ' t/s'
+    dom.kpis[2].textContent = peakTps + ' t/s'
+    dom.kpis[3].textContent = hitPct + '%'
+    dom.kpis[4].textContent = '全线正常'
 
     const widths = [
       clamp(okRateNum, 20, 100),
@@ -2629,32 +2496,29 @@ export function createHaloFluxController(
       if (widths[idx] != null) seg.style.width = Math.round(widths[idx]) + '%'
     })
 
-    setText(dom.stBig, `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`)
-    setText(dom.stSm, `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`)
+    dom.stBig.textContent = `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`
+    dom.stSm.textContent = `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`
 
     if (latest) {
       const stOk = (latest.status || 200) < 400
-      setText(
-        dom.chkK,
-        `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`
-      )
-      setText(dom.chkV, `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`)
+      dom.chkK.textContent = `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`
+      dom.chkV.textContent = `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`
       halo.modelFamily = detectFamily(latest.model)
     }
 
-    const rowPx = Math.max(17, (parseFloat(getComputedStyle(dom.feedEl).fontSize) || 13) * 1.44 + 2)
-    const maxRows = clamp(Math.floor((dom.feedEl.clientHeight || 152) / rowPx), 5, 11)
-    setHtml(
-      dom.feedEl,
-      feedPool
-        .slice(-maxRows)
-        .map((item) => {
-          const st = item.status || 200
-          const ok = st >= 200 && st < 300
-          return `<div><span class="n">${esc(item.timeStr)}</span><span class="vb ${ok ? 'read' : 'qa'}">${esc(st)}</span>${esc(shortModel(item.model))} · 输入 ${fmtTokens(item.in)} / 输出 ${fmtTokens(item.out)}</div>`
-        })
-        .join('')
+    const rowPx = Math.max(
+      17,
+      (parseFloat(getComputedStyle(dom.feedEl).fontSize) || 13) * 1.44 + 2
     )
+    const maxRows = clamp(Math.floor((dom.feedEl.clientHeight || 152) / rowPx), 5, 11)
+    dom.feedEl.innerHTML = feedPool
+      .slice(-maxRows)
+      .map((item) => {
+        const st = item.status || 200
+        const ok = st >= 200 && st < 300
+        return `<div><span class="n">${esc(item.timeStr)}</span><span class="vb ${ok ? 'read' : 'qa'}">${esc(st)}</span>${esc(shortModel(item.model))} · 输入 ${fmtTokens(item.in)} / 输出 ${fmtTokens(item.out)}</div>`
+      })
+      .join('')
 
     renderPanel3Desensitized(data)
 
@@ -2665,7 +2529,7 @@ export function createHaloFluxController(
       const active = m.active !== false && (Number(m.share) > 0 || Number(m.requests) > 0 || idx < 4)
       rHtml += `<span class="nm">${esc(shortModel(m.name))}</span><span><span class="chip ${active ? 'on' : 'done'}">${active ? 'ONLINE' : 'STANDBY'}</span></span><span><span class="chip done">READY</span></span><span><span class="chip ${cls}">${m.share}%</span></span>`
     })
-    setHtml(dom.routesEl, rHtml)
+    dom.routesEl.innerHTML = rHtml
 
     const recent12 = feedPool.slice(-12).reverse()
     Array.from(dom.agentsEl.children).forEach((row, idx) => {
@@ -2687,16 +2551,14 @@ export function createHaloFluxController(
           : ltP
             ? LIGHT_SPEC.tealHex
             : '#98e0cf'
-      setText(row.children[0], String(item.timeStr || '00:00:00').slice(3))
-      setText(row.children[1], String(item.agent || 'api').slice(0, 6))
+      row.children[0].textContent = String(item.timeStr || '00:00:00').slice(3)
+      row.children[1].textContent = String(item.agent || 'api').slice(0, 6)
       for (let k = 0; k < 6; k++) {
         const cell = cells[k] as HTMLElement
         cell.style.background = k < lv ? col : emptyCell
       }
-      setText(
-        row.children[3],
+      row.children[3].textContent =
         item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms)
-      )
       row.children[3].className = 'st' + (idx === 0 ? ' w' : '')
     })
 
@@ -2773,15 +2635,10 @@ export function createHaloFluxController(
         ? 'rgba(14,15,18,0.17)'
         : 'rgba(14,15,18,0.23)'
     ctx.fillRect(0, 0, w, h)
-    if (!advGrid) {
-      const grid = mkd(w, h, DPR)
-      grid.x.fillStyle = ltAdv ? LIGHT_SPEC.panelGridDot : 'rgba(120,125,135,0.22)'
-      for (let gx = 6; gx < w; gx += 14) {
-        for (let gy = 6; gy < h; gy += 14) grid.x.fillRect(gx, gy, 1, 1)
-      }
-      advGrid = grid.canvas
+    ctx.fillStyle = ltAdv ? LIGHT_SPEC.panelGridDot : 'rgba(120,125,135,0.22)'
+    for (let gx = 6; gx < w; gx += 14) {
+      for (let gy = 6; gy < h; gy += 14) ctx.fillRect(gx, gy, 1, 1)
     }
-    ctx.drawImage(advGrid, 0, 0, w, h)
 
     const groups: Record<'cache' | 'in' | 'out', number[]> = { cache: [], in: [], out: [] }
     const step = 22 * spMult * dt
@@ -2826,7 +2683,7 @@ export function createHaloFluxController(
     })
 
     const idx = isBurst ? 2 : isActive ? 1 : 0
-    if (dom.advBtns[2]) setText(dom.advBtns[2], isErr ? '异常 ERR' : '高峰 BURST')
+    if (dom.advBtns[2]) dom.advBtns[2].textContent = isErr ? '异常 ERR' : '高峰 BURST'
     dom.advBtns.forEach((b, i) => {
       b.classList.toggle('on', i === idx)
       b.classList.toggle('active', i === 1 && idx === 1)
@@ -3095,7 +2952,7 @@ export function createHaloFluxController(
      3. SAME-ORIGIN DESENSITIZED TELEMETRY POLLER
      ========================================================================= */
   let lastSeq: number | null = null
-  let telemetryRequest: AbortController | undefined
+  let inFlight = false
 
   function createFallbackSnapshot(): HaloFluxStatsSnapshot {
     const now = new Date()
@@ -3172,16 +3029,17 @@ export function createHaloFluxController(
   }
 
   async function pollLiveTelemetry(): Promise<void> {
-    if (destroyed || telemetryRequest || document.hidden) return
-    const ctrl = new AbortController()
-    telemetryRequest = ctrl
-    const tid = window.setTimeout(() => ctrl.abort(), 2200)
+    if (destroyed || inFlight || document.hidden) return
+    inFlight = true
     let fetched: HaloFluxStatsSnapshot | null = null
     try {
+      const ctrl = new AbortController()
+      const tid = window.setTimeout(() => ctrl.abort(), 2200)
       const res = await fetch('/api/v1/public/haloflux/stats?trafficMin=30&matrixHours=24', {
         cache: 'no-store',
         signal: ctrl.signal,
       })
+      window.clearTimeout(tid)
       if (res.ok) {
         const json = (await res.json()) as HaloFluxStatsSnapshot
         if (json && json.ok && json.today) {
@@ -3190,24 +3048,25 @@ export function createHaloFluxController(
       }
     } catch {
       // Fallback handled below
-    } finally {
-      window.clearTimeout(tid)
-      telemetryRequest = undefined
     }
 
-    if (destroyed) return
+    if (destroyed) {
+      inFlight = false
+      return
+    }
 
     if (fetched) {
       dom.liveDot.classList.remove('sim')
-      setText(dom.liveSubTxt, '全线服务正常 · 实时状态同步中')
+      dom.liveSubTxt.textContent = '全线服务正常 · 实时状态同步中'
       const isNewCall = lastSeq !== null && fetched.seq > lastSeq
       lastSeq = fetched.seq
       applyTelemetrySnapshot(fetched, isNewCall)
     } else if (!lastSnapshot) {
       dom.liveDot.classList.add('sim')
-      setText(dom.liveSubTxt, '全线服务正常 · 实时监控在线')
+      dom.liveSubTxt.textContent = '全线服务正常 · 实时监控在线'
       applyTelemetrySnapshot(createFallbackSnapshot(), false)
     }
+    inFlight = false
   }
 
   /* =========================================================================
@@ -3499,12 +3358,7 @@ export function createHaloFluxController(
   /* =========================================================================
      5. RESIZE, ANIMATION LOOP & LIFECYCLE
      ========================================================================= */
-  let lastAdv = 0
-  let advTime = 0
-  let panelTime = 0
-  let diffDirty = true
-  let idxScan = -1
-  let advGrid: HTMLCanvasElement | undefined
+  let panelTick = 0
   let started = false
   let ready = false
   let lastFrame = performance.now()
@@ -3521,15 +3375,9 @@ export function createHaloFluxController(
     cy = H * 0.5
     R = Math.max(H * 0.78, designWidth * 0.305)
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.3, W * 0.132)) * C.ringWidth
-    // Keep the ring anchor reachable from either side on portrait screens.
-    cx = Math.min(cx, W * 0.68 - (R + RO) / 2)
-    manualCam.setGeometry({ W, H, cx, cy, R, RO })
-    const padY = Math.max(80, H * 0.16)
-    RMAX = Math.hypot(W * 1.16 - cx, H / 2 + padY) + 60
-    thV = Math.asin(Math.min(1, (H / 2 + padY) / R))
-    thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO))
-    syncDesiredRgb()
-    halo.curRgb = [...halo.tgtRgb]
+    RMAX = Math.hypot(W - cx, H / 2) + 60
+    thV = Math.asin(Math.min(1, (H / 2 + 60) / R))
+    thS = Math.asin(Math.min(1, (H / 2 + 40) / RO))
     buildWeb()
     buildLanes()
     buildCards()
@@ -3551,9 +3399,6 @@ export function createHaloFluxController(
   }
 
   function resizePanels(): void {
-    advGrid = undefined
-    diffDirty = true
-    idxScan = -1
     cAdvBox = fitCanvas(dom.cAdv)
     cDiffBox = fitCanvas(dom.cDiff)
     cValBox = fitCanvas(dom.cVal)
@@ -3564,31 +3409,16 @@ export function createHaloFluxController(
 
   function frame(now: number): void {
     if (destroyed) return
-    const elapsed = Math.max(0, (now - lastFrame) / 1000)
-    const dt = Math.min(0.05, elapsed)
+    const dt = Math.min(0.05, (now - lastFrame) / 1000)
     lastFrame = now
     T += dt
     if (ready && !document.hidden) {
-      drawStage(dt, elapsed)
-      advTime += elapsed
-      panelTime += elapsed
-      if (advTime >= 1 / 60) {
-        drawAdv(Math.min(0.05, (now - lastAdv) / 1000))
-        lastAdv = now
-        advTime %= 1 / 60
-      }
-      if (panelTime >= 0.05) {
-        panelTime %= 0.05
-        if (diffDirty) {
-          drawDiff()
-          diffDirty = false
-        }
+      drawStage(dt)
+      drawAdv(dt)
+      if (panelTick++ % 3 === 0) {
+        drawDiff()
         drawVal()
-        const scan = Math.floor(T * 4)
-        if (idxScan !== scan) {
-          drawIdx()
-          idxScan = scan
-        }
+        drawIdx()
       }
     }
     mainRaf = requestAnimationFrame(frame)
@@ -3613,7 +3443,7 @@ export function createHaloFluxController(
     uiState.mouseX = e.clientX / Math.max(1, window.innerWidth) - 0.5
     uiState.mouseY = e.clientY / Math.max(1, window.innerHeight) - 0.5
   }
-  stage.addEventListener('pointermove', onPointerMove, { passive: true })
+  window.addEventListener('pointermove', onPointerMove, { passive: true })
 
   let resizeObs: ResizeObserver | null = null
   if (typeof ResizeObserver !== 'undefined') {
@@ -3621,7 +3451,7 @@ export function createHaloFluxController(
       const callout = dom.chkEl.getBoundingClientRect()
       calloutWidth = callout.width
       calloutHeight = callout.height
-      if (!entries.some((entry) => entry.target === dom.stageWrap)) return
+      if (!entries.some(entry => entry.target === dom.stageWrap)) return
       if (rzTimer !== null) window.clearTimeout(rzTimer)
       rzTimer = window.setTimeout(resizeAll, 100)
     })
@@ -3648,7 +3478,6 @@ export function createHaloFluxController(
       buildOuterGradients()
       trailC = mkd(2 * R + 4, 2 * R + 4, 1)
       halo.seededSlots = false
-      advGrid = undefined
       advParticles = []
       updateDynamicFocus(true)
       if (lastSnapshot) applyTelemetrySnapshot(lastSnapshot, false)
@@ -3659,10 +3488,6 @@ export function createHaloFluxController(
   }
 
   return {
-    setCamera: manualCam.configure,
-    startAudio: (source) => destroyed ? Promise.resolve('cancelled') : audio.start(source),
-    stopAudio: audio.stopCapture,
-    setAudioSensitivity: audio.setSensitivity,
     setRouteMode(nextRoute: 'home' | 'login', animate: boolean) {
       if (destroyed) return
       const changed = uiState.route !== nextRoute
@@ -3718,11 +3543,7 @@ export function createHaloFluxController(
       halo.previewFamily = fam
     },
     destroy() {
-      if (destroyed) return
       destroyed = true
-      telemetryRequest?.abort()
-      manualCam.destroy()
-      audio.destroy()
       if (mainRaf) cancelAnimationFrame(mainRaf)
       if (hackerRaf) cancelAnimationFrame(hackerRaf)
       if (pollTimer !== null) window.clearInterval(pollTimer)
@@ -3730,7 +3551,7 @@ export function createHaloFluxController(
       pendingTimeouts.forEach((id) => window.clearTimeout(id))
       pendingTimeouts.clear()
       if (resizeObs) resizeObs.disconnect()
-      stage.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointermove', onPointerMove)
     },
   }
 }

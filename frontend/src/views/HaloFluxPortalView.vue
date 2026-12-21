@@ -88,7 +88,7 @@
               <span aria-hidden="true">☾</span> {{ t('nav.darkMode') }}
             </button>
           </div>
-          <button type="button" class="hbtn hf-color-trigger" :aria-expanded="colorPopOpen" @click.stop="colorPopOpen = !colorPopOpen">
+          <button v-if="!isPhone" type="button" class="hbtn hf-color-trigger" @click.stop="colorPopOpen = !colorPopOpen">
             ◎ 光环配色
           </button>
         </div>
@@ -100,7 +100,7 @@
         <div ref="focusVeilRef" class="hf-focus-veil" aria-hidden="true"></div>
 
         <!-- 5-Model Halo Color Customizer Popover -->
-        <div v-show="colorPopOpen" class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
+        <div v-show="!isPhone && colorPopOpen" class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
           <div class="cp-head">
             <label style="cursor: pointer; display: flex; align-items: center; gap: 6px">
               <input v-model="modelColorEnabled" type="checkbox" @change="onToggleModelColor" />
@@ -125,37 +125,13 @@
             <input type="color" value="#4d6bfe" @input="onColorPick('deepseek', $event)" />
           </div>
           <div class="cp-row">
-            <button type="button" @click="pinFamily('grok')">Grok / Antigravity</button>
-            <input type="color" value="#f59e0b" @input="onColorPick('grok', $event)" />
+            <button type="button" @click="pinFamily('grok')">Antigravity / Sakura</button>
+            <input type="color" value="#f0a6c6" @input="onColorPick('grok', $event)" />
           </div>
           <div style="display: flex; gap: 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line)">
             <button type="button" class="hbtn" style="flex: 1; justify-content: center; padding: 5px" @click="followLiveColor">
               跟随实时调用
             </button>
-          </div>
-          <div class="hf-control-group">
-            <label>
-              运镜
-              <select v-model="cameraMode" @change="controller?.setCamera(cameraMode)">
-                <option value="hybrid">自动+手动</option>
-                <option value="auto_only">自动运镜</option>
-                <option value="manual">手动运镜（不会自动恢复）</option>
-              </select>
-            </label>
-            <label v-if="cameraMode === 'manual'">
-              缩放 {{ manualZoom.toFixed(1) }}×
-              <input v-model.number="manualZoom" type="range" min="1" max="3" step="0.1"
-                @input="controller?.setCamera('manual', manualZoom)" />
-            </label>
-            <label>
-              灵敏度
-              <input v-model.number="sensitivity" type="range" min="0.2" max="2.5" step="0.1"
-                @input="controller?.setAudioSensitivity(sensitivity)" />
-            </label>
-            <button type="button" class="hbtn" :disabled="audioPending" @click="toggleAudio">
-              {{ audioActive ? '关闭律动' : audioLabel }}
-            </button>
-            <span v-if="audioHint" role="status">{{ audioHint }}</span>
           </div>
         </div>
 
@@ -170,18 +146,6 @@
           <div ref="stBigRef" class="big">网关在线 · 同步中...</div>
           <div ref="stSmRef" class="sm">多模型统一接入 · 原生流式低延迟直连</div>
         </div>
-
-        <section v-if="showAudioPrompt && !colorPopOpen" class="hf-audio-prompt"
-          aria-label="实时音乐律动" @click.stop>
-          <strong>开启实时音乐律动？</strong>
-          <p role="status">{{ audioHint || (useMic ? '仅在本机分析麦克风声音' : '共享时请勾选系统或标签页音频') }}</p>
-          <div>
-            <button type="button" class="hbtn teal-act" :disabled="audioPending" @click="toggleAudio">
-              {{ audioLabel }}
-            </button>
-            <button type="button" class="hbtn" @click="dismissAudio">暂不开启</button>
-          </div>
-        </section>
 
         <!-- LEFT SPHERE CORE CABIN (Equal-Height CSS Grid Stack -> 0.00px Shift + Hacker Dissolve/Rebuild) -->
         <aside ref="cabinDockRef" class="hf-cabin">
@@ -642,7 +606,6 @@ import {
   type HaloModelFamily,
   type HaloThemeMode,
 } from './haloflux/halofluxEngine'
-import type { CameraMode } from './haloflux/halofluxManualCam'
 import './haloflux/halofluxPortal.css'
 
 const FALLBACK_LOGO_SVG =
@@ -812,57 +775,6 @@ watch(isPhone, (phone) => {
   if (phone) colorPopOpen.value = false
 })
 const modelColorEnabled = ref(true)
-const cameraMode = ref<CameraMode>('hybrid')
-const manualZoom = ref(1)
-const sensitivity = ref(1)
-const coarsePointer = useMediaQuery('(pointer: coarse)')
-const useMic = computed(() => isPhone.value || coarsePointer.value)
-const showAudioPrompt = ref(true)
-const audioActive = ref(false)
-const audioPending = ref(false)
-const audioHint = ref('')
-let audioRequest = 0
-const audioLabel = computed(() => {
-  if (audioPending.value) return '等待授权…'
-  if (audioHint.value) return '重试'
-  return useMic.value ? '开启麦克风律动' : '开启律动'
-})
-
-function dismissAudio() {
-  audioRequest++
-  showAudioPrompt.value = false
-  audioHint.value = ''
-  audioPending.value = false
-  controller?.stopAudio()
-}
-
-function onEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  if (colorPopOpen.value) colorPopOpen.value = false
-  else if (showAudioPrompt.value) dismissAudio()
-}
-
-async function toggleAudio() {
-  if (!controller || audioPending.value) return
-  if (audioActive.value) return dismissAudio()
-  const id = ++audioRequest
-  audioPending.value = true
-  const mic = useMic.value
-  const result = await controller.startAudio(mic ? 'mic' : 'system')
-  if (!controller || id !== audioRequest) return
-  audioPending.value = false
-  audioActive.value = result === 'ok'
-  if (audioActive.value) {
-    showAudioPrompt.value = false
-    audioHint.value = ''
-  } else if (result === 'unsupported') {
-    audioHint.value = '当前浏览器不支持此音频来源'
-  } else if (result === 'missing') {
-    audioHint.value = mic ? '未检测到麦克风音频' : '未收到音频，请勾选共享音频后重试'
-  } else {
-    audioHint.value = mic ? '请允许麦克风访问后重试' : '共享未开启，请重试并勾选音频'
-  }
-}
 
 function hoverFamily(fam: HaloModelFamily): void {
   modelColorEnabled.value = true
@@ -1217,7 +1129,6 @@ async function handleLogin(): Promise<void> {
       return
     }
 
-    dismissAudio()
     authSuccessGranted.value = true
     controller?.triggerAuthSuccessPulse()
     clearAllAffiliateReferralCodes()
@@ -1304,7 +1215,6 @@ async function handlePasskeyLogin(): Promise<void> {
         : { turnstile_token: result.token }
     }
     await authStore.loginWithPasskey(proof)
-    dismissAudio()
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
     const redirectTo = (router.currentRoute.value.query.redirect as string) || dashboardPath.value
@@ -1326,7 +1236,6 @@ async function handle2FAVerify(code: string): Promise<void> {
   totpModalRef.value?.setVerifying(true)
   try {
     await authStore.login2FA(totpTempToken.value, code)
-    dismissAudio()
     show2FAModal.value = false
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
@@ -1365,7 +1274,6 @@ watch(portalTheme, (next) => {
 })
 
 onMounted(async () => {
-  document.addEventListener('keydown', onEscape)
   // Check session expiry banner
   const expiredFlag = sessionStorage.getItem('auth_expired')
   if (expiredFlag) {
@@ -1435,13 +1343,6 @@ onMounted(async () => {
         agentsEl: agentsElRef.value,
         cIdx: cIdxRef.value,
         cpActiveFam: cpActiveFamRef.value,
-        cameraChanged(mode, zoom) {
-          cameraMode.value = mode
-          manualZoom.value = zoom
-        },
-        audioStopped() {
-          audioActive.value = false
-        },
       },
       activePane.value,
       portalTheme.value
@@ -1467,7 +1368,6 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onEscape)
   isPortalMounted = false
   clearAutoEnterTimer()
   controller?.destroy()
