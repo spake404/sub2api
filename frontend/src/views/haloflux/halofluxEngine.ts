@@ -392,7 +392,7 @@ export function createHaloFluxController(
   let flares: Flare[] = []
   let flyers: Flyer[] = []
   let flyBands: FlyBand[] = []
-  const GR: Record<string, CanvasGradient> = {}
+  const GR: CanvasGradient[] = []
   let webRot = 0
   let ringRot = 0
   let T = 0
@@ -506,6 +506,7 @@ export function createHaloFluxController(
   }
 
   function buildPaletteFromRgb(rgb: readonly [number, number, number]) {
+    const chroma = halo.modelColor ? (Math.max(...rgb) - Math.min(...rgb)) / 255 : 0
     const WHT: [number, number, number] = [255, 255, 255]
     const BLK_LIGHT: [number, number, number] = [4, 7, 14]
     const c = (arr: readonly [number, number, number], a: number) =>
@@ -531,53 +532,99 @@ export function createHaloFluxController(
           [0.34, c(rgb, 0.38)],
           [1, c(rgb, 0.06)],
         ] as Array<[number, string]>,
+        chroma,
+        burstAlphaScale: 1 - 0.45 * chroma,
+        dash: halo.modelColor ? c(inkCore2, 1) : LIGHT_SPEC.inkMain,
+        tip: halo.modelColor ? c(inkCore, 1) : LIGHT_SPEC.tealHex,
+        lane: halo.modelColor ? csv(inkCore2) : LIGHT_SPEC.laneRgb,
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK_LIGHT, 0.45)),
-        rim: csv(mixRgb(rgb, BLK_LIGHT, 0.84)),
+        rim: halo.modelColor ? csv(inkCore) : '5,8,15',
       }
     }
     const BLK: [number, number, number] = [0, 0, 0]
-    const core = mixRgb(rgb, WHT, 0.72)
-    const core2 = mixRgb(rgb, WHT, 0.56)
-    const mid = mixRgb(rgb, WHT, 0.28)
-    const mid2 = mixRgb(rgb, WHT, 0.16)
-    const deep = mixRgb(rgb, BLK, 0.22)
+    const core = mixRgb(rgb, WHT, 0.3)
+    const core2 = mixRgb(rgb, WHT, 0.16)
+    const mid = mixRgb(rgb, WHT, 0.06)
+    const mid2 = rgb
+    const out = mixRgb(rgb, BLK, 0.08),
+      rim = mixRgb(rgb, WHT, 0.58)
+    const deep = mixRgb(rgb, BLK, 0.28)
+    const fade = mixRgb(rgb, BLK, 0.45)
+    const dashRgb = mixRgb(rgb, WHT, 0.24)
     return {
       s0: [
         [0, c(core, 1)],
         [0.35, c(mid, 0.88)],
-        [1, c(rgb, 0.34)],
+        [1, c(out, 0.36)],
       ] as Array<[number, string]>,
       s1: [
         [0, c(core2, 1)],
-        [0.3, c(mid2, 0.84)],
-        [1, c(deep, 0.32)],
+        [0.3, c(mid2, 0.85)],
+        [1, c(deep, 0.34)],
       ] as Array<[number, string]>,
       s2: [
         [0, c(core, 1)],
-        [0.3, c(mid, 0.8)],
-        [1, c(rgb, 0.3)],
+        [0.3, c(mid, 0.82)],
+        [1, c(out, 0.32)],
       ] as Array<[number, string]>,
+      h0: [
+        [0, c(mid, 0.94)],
+        [0.25, c(out, 0.7)],
+        [0.7, c(deep, 0.26)],
+        [1, c(fade, 0)],
+      ] as Array<[number, string]>,
+      h1: [
+        [0, c(core, 1)],
+        [0.2, c(mid, 0.68)],
+        [0.65, c(out, 0.24)],
+        [1, c(deep, 0)],
+      ] as Array<[number, string]>,
+      h2: [
+        [0, c(core2, 0.9)],
+        [0.25, c(mid2, 0.62)],
+        [0.7, c(deep, 0.22)],
+        [1, c(fade, 0)],
+      ] as Array<[number, string]>,
+      f0: [
+        [0, c(mixRgb(rgb, WHT, 0.14), 0.95)],
+        [0.32, c(rgb, 0.85)],
+        [1, c(deep, 0.42)],
+      ] as Array<[number, string]>,
+      f1: [
+        [0, c(rgb, 0.92)],
+        [0.35, c(mixRgb(rgb, BLK, 0.14), 0.8)],
+        [1, c(fade, 0.36)],
+      ] as Array<[number, string]>,
+      chroma,
+      burstAlphaScale: 1 - 0.45 * chroma,
+      dash: c(dashRgb, 1),
+      tip: c(core, 1),
+      lane: csv(core2),
       atmos0: csv(mid2),
       atmos1: csv(deep),
       comet: csv(mixRgb(rgb, WHT, 0.42)),
-      rim: csv(mixRgb(rgb, WHT, 0.58)),
+      rim: csv(rim),
     }
   }
 
+  let paletteModelColor = halo.modelColor
   let curPal = buildPaletteFromRgb(halo.curRgb)
   function buildOuterGradients(): void {
     if (!RMAX) return
+    paletteModelColor = halo.modelColor
     curPal = buildPaletteFromRgb(halo.curRgb)
     const mkG = (stops: Array<[number, string]>, r1: number) => {
       const g = S.createRadialGradient(cx, cy, RO, cx, cy, r1)
       stops.forEach((s) => g.addColorStop(s[0], s[1]))
       return g
     }
-    GR.s0 = mkG(curPal.s0, RMAX * 0.95)
-    GR.s1 = mkG(curPal.s1, RMAX * 0.95)
-    GR.s2 = mkG(curPal.s2, RMAX * 0.95)
+    const { s0, s1, s2, h0, h1, h2, f0, f1 } = curPal
+    const rows = [s0, s1, s2, h0 ?? s0, h1 ?? s1, h2 ?? s2, f0 ?? s0, f1 ?? s1]
+    rows.forEach((row, i) => {
+      GR[i] = mkG(row, RMAX * 0.95)
+    })
   }
 
   function syncDesiredRgb(): void {
@@ -1052,14 +1099,17 @@ export function createHaloFluxController(
     )
   }
 
+  let laneKey = ''
   function buildLanes(): void {
+    laneKey = [halo.modelColor, ...halo.tgtRgb].join()
+    const lane = buildPaletteFromRgb(halo.tgtRgb).lane
     laneC = mkd(W, H, DPR)
     const x = laneC.x
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS)
       x.strokeStyle = isLightStage()
-        ? `rgba(${LIGHT_SPEC.laneRgb},${rr(0.075, 0.16)})`
-        : `rgba(210,205,235,${rr(0.01, 0.034)})`
+        ? `rgba(${lane},${rr(0.075, 0.16)})`
+        : `rgba(${lane},${rr(0.01, 0.034)})`
       x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.5, 1)
       const r0 = RO + 4
       const r1 = rr(RO + 60, RMAX * 0.8)
@@ -1644,7 +1694,10 @@ export function createHaloFluxController(
     r0: number,
     L: number,
     seed: number,
-    lo: number
+    lo: number,
+    row: number,
+    width: number,
+    alpha: number
   ): void {
     S.beginPath()
     let k = 0
@@ -1655,6 +1708,10 @@ export function createHaloFluxController(
       S.moveTo(cx + ca * r0, cy + sa * r0)
       S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l))
     }
+    S.strokeStyle = GR[row]
+    S.globalAlpha = alpha
+    S.lineWidth = width
+    S.stroke()
   }
 
   function drawStrands(
@@ -1704,7 +1761,7 @@ export function createHaloFluxController(
         }
         if ((k + ((T * 12) | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da)
       }
-      S.strokeStyle = GR['s' + (w.tint % 3)]
+      S.strokeStyle = GR[w.tint % 3]
       S.lineWidth = lwW
       for (let b = 0; b < 3; b++) {
         S.globalAlpha = alpha * EDGE_A[b]
@@ -1719,6 +1776,8 @@ export function createHaloFluxController(
   }
 
   function drawFlyers(bursts: boolean): void {
+    const scale = bursts ? curPal.burstAlphaScale : 1
+    const brightness = (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
     const buckets: Record<number, Array<{ f: Flyer; a: number }>> = {}
     for (const f of flyers) {
       if (f.burst !== bursts) continue
@@ -1732,13 +1791,9 @@ export function createHaloFluxController(
       const key = Number(kStr)
       const arr = buckets[key]
       const f0 = arr[0].f
-      S.strokeStyle = f0.tint ? GR.s1 : GR.s0
-      S.globalAlpha = Math.min(
-        1,
-        FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
-      )
-      S.lineWidth =
-        (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
+      S.strokeStyle = GR[f0.tint ? 7 : 6]
+      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * brightness) * scale
+      S.lineWidth = (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
       S.beginPath()
       for (const item of arr) {
         const r0 = Math.max(RO + 3, item.f.r - item.f.len)
@@ -1946,15 +2001,21 @@ export function createHaloFluxController(
 
   function drawStage(dt: number): void {
     syncDesiredRgb()
-    let dirtyGrad = false
+    let dirtyGrad = paletteModelColor !== halo.modelColor
+    let settled = true
     const ck = 1 - Math.exp(-dt * 5.5)
     for (let i = 0; i < 3; i++) {
       if (Math.abs(halo.tgtRgb[i] - halo.curRgb[i]) > 0.35) {
         halo.curRgb[i] += (halo.tgtRgb[i] - halo.curRgb[i]) * ck
+        settled = false
+        dirtyGrad = true
+      } else if (halo.curRgb[i] !== halo.tgtRgb[i]) {
+        halo.curRgb[i] = halo.tgtRgb[i]
         dirtyGrad = true
       }
     }
     if (dirtyGrad) buildOuterGradients()
+    if (settled && laneKey !== [halo.modelColor, ...halo.tgtRgb].join()) buildLanes()
 
     halo.load += (halo.targetLoad - halo.load) * (1 - Math.exp(-dt * 1.6))
     halo.burst *= Math.exp(-dt * 0.72)
@@ -2200,7 +2261,7 @@ export function createHaloFluxController(
     G.restore()
     S.restore()
 
-    S.globalCompositeOperation = beamOp
+    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter'
     S.drawImage(laneC.canvas, 0, 0, W, H)
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
@@ -2227,12 +2288,11 @@ export function createHaloFluxController(
         r0,
         h.cur * span,
         h.seed,
-        0.45
+        0.45,
+        3 + (h.tint % 3),
+        0.55,
+        Math.min(1, h.alpha * e * 0.55 * C.hazeBright)
       )
-      S.strokeStyle = GR['s' + (h.tint % 3)]
-      S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright)
-      S.lineWidth = 0.55
-      S.stroke()
     }
     drawStrands(strandLayers[0], null)
     drawStrands(strandLayers[1], null)
@@ -2242,7 +2302,7 @@ export function createHaloFluxController(
     drawStrands(strandLayers[2], col)
     drawStrands(strandLayers[4], col)
     drawStrands(strandLayers[3], null)
-    S.strokeStyle = ltStage ? LIGHT_SPEC.inkMain : '#fff'
+    S.strokeStyle = curPal.dash
     S.lineWidth = ltStage ? 1.35 : 1.05
     for (const lv of [0.35, 0.65, 1]) {
       S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1))
@@ -2256,14 +2316,13 @@ export function createHaloFluxController(
       }
       S.stroke()
     }
-    S.fillStyle = ltStage ? LIGHT_SPEC.tealHex : '#fff'
+    S.fillStyle = curPal.tip
     for (let i = 0; i < col.tip.length; i += 4) {
       S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2))
       const r = r0 + col.tip[i + 2]
       S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6)
     }
     drawFlyers(true)
-    S.strokeStyle = GR.s0
     for (const f of flares) {
       const t = f.age / f.life
       const e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha
@@ -2275,11 +2334,11 @@ export function createHaloFluxController(
         r0,
         L,
         f.seed,
-        0.4
+        0.4,
+        0,
+        ltStage ? 1.15 : 0.8,
+        Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1))
       )
-      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1))
-      S.lineWidth = ltStage ? 1.15 : 0.8
-      S.stroke()
     }
     S.globalAlpha = 1
 
