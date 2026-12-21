@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lib/pq"
 	"golang.org/x/sync/singleflight"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -192,6 +193,9 @@ func (service *CatfkService) savePayment(ctx context.Context, userID int64, shop
 	if (input.Coupon != "" || service.liandong) && normalizeCatfkAmount(payment.Total.String()) != normalizeCatfkAmount(input.ExpectedTotal.String()) {
 		return nil, errCatfkPriceChanged
 	}
+	if _, err := service.redeem.entClient.ExecContext(saveCtx, `UPDATE catfk_orders SET receipt_paid_amount=COALESCE($1,receipt_paid_amount) WHERE trade_no=$2 AND user_id=$3 AND status='pending'`, catfkReceiptAmount(payment.Total), payment.TradeNo, userID); err != nil {
+		return nil, errCatfkUpstream
+	}
 	return &payment, nil
 }
 
@@ -362,6 +366,7 @@ func (service *CatfkService) creditExpected(ctx context.Context, userID int64, s
 		return nil
 	}
 	codes := make([]*RedeemCode, 0, len(cards))
+	codeIDs := make([]int64, 0, len(cards))
 	var amount float64
 	for _, card := range cards {
 		code, err := service.redeem.redeemRepo.GetByCode(txCtx, strings.TrimSpace(card))
@@ -373,8 +378,9 @@ func (service *CatfkService) creditExpected(ctx context.Context, userID int64, s
 		}
 		amount += code.Value
 		codes = append(codes, code)
+		codeIDs = append(codeIDs, code.ID)
 	}
-	if _, err := tx.Client().ExecContext(txCtx, `UPDATE catfk_orders SET amount=$1 WHERE trade_no=$2`, amount, trade); err != nil {
+	if _, err := tx.Client().ExecContext(txCtx, `UPDATE catfk_orders SET amount=$1,receipt_redeem_ids=$3 WHERE trade_no=$2`, amount, trade, pq.Array(codeIDs)); err != nil {
 		return errCatfkUpstream
 	}
 	if err := tx.Commit(); err != nil {
@@ -384,4 +390,12 @@ func (service *CatfkService) creditExpected(ctx context.Context, userID int64, s
 		service.redeem.afterRedeem(ctx, userID, code)
 	}
 	return nil
+}
+
+// A missing or malformed quote is unknown, never a fabricated zero payment.
+func catfkReceiptAmount(total json.Number) any {
+	if !catfkCheckoutAmount.MatchString(total.String()) {
+		return nil
+	}
+	return total.String()
 }
