@@ -40,29 +40,31 @@
       </p>
     </component>
 
-    <!-- 全局价格说明(管理员配置,Markdown) -->
-    <div
-      v-if="descriptionHtml"
-      class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
-      v-html="descriptionHtml"
-    ></div>
+    <div v-if="showOverview || !isAuthenticated || descriptionHtml" class="space-y-3">
+      <div v-if="showOverview || !isAuthenticated" class="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <RouterLink
+          v-if="showOverview"
+          :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
+          class="btn btn-secondary inline-flex text-sm"
+        >
+          ← {{ t('modelOverview.backToOverview') }}
+        </RouterLink>
+        <!-- 未登录提示 -->
+        <p
+          v-if="!isAuthenticated"
+          class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+        >
+          <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
+          {{ t('modelPlaza.anonymousHint') }}
+        </p>
+      </div>
 
-    <div v-if="showOverview || !isAuthenticated" class="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <RouterLink
-        v-if="showOverview"
-        :to="{ path: '/model-overview', query: embedded ? { embedded: '1' } : {} }"
-        class="btn btn-secondary inline-flex text-sm"
-      >
-        ← {{ t('modelOverview.backToOverview') }}
-      </RouterLink>
-      <!-- 未登录提示 -->
-      <p
-        v-if="!isAuthenticated"
-        class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
-      >
-        <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
-        {{ t('modelPlaza.anonymousHint') }}
-      </p>
+      <!-- 全局价格说明(管理员配置,Markdown) -->
+      <div
+        v-if="descriptionHtml"
+        class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
+        v-html="descriptionHtml"
+      ></div>
     </div>
 
     <!-- 加载/错误/空 -->
