@@ -1,3 +1,5 @@
+import { createManualCam, type CameraMode } from './halofluxManualCam'
+
 /* =========================================================================
    SUB2 × HALOFLUX NATIVE STAGE, TELEMETRY & HACKER TRANSITION ENGINE
    ========================================================================= */
@@ -62,6 +64,7 @@ export interface HaloFluxStatsSnapshot {
 }
 
 export interface HaloFluxDomRefs {
+  cameraChanged?: (mode: CameraMode) => void
   root: HTMLElement
   stageWrap: HTMLElement
   stageCanvas: HTMLCanvasElement
@@ -92,6 +95,7 @@ export interface HaloFluxDomRefs {
 }
 
 export interface HaloFluxController {
+  setCamera: (mode: CameraMode, zoom?: number) => void
   setRouteMode: (route: 'home' | 'login', animate: boolean) => void
   setThemeMode: (theme: HaloThemeMode) => void
   triggerAuthSuccessPulse: () => void
@@ -353,6 +357,7 @@ export function createHaloFluxController(
         dom.paneHome.classList.toggle('is-active', nextRoute === 'home')
         dom.paneLogin.classList.toggle('is-active', nextRoute === 'login')
       },
+      setCamera() {},
       setThemeMode() {},
       triggerAuthSuccessPulse() {},
       triggerAuthErrorShake() {},
@@ -645,6 +650,8 @@ export function createHaloFluxController(
   /* ---------- Original HaloFlux 7-Shot Automatic Push-In / Pull-Out Camera ---------- */
   const zf = (z: number) => 1 + (z - 1) * C.camZoom
   const cam = { x: 0, y: 0, z: 1 }
+  const manualCam = createManualCam(stage, cam, (mode) => dom.cameraChanged?.(mode))
+  let returnMargin = 0
   let shots: CameraShot[] = []
   let shotI = 0
   let shotT = 0
@@ -669,22 +676,35 @@ export function createHaloFluxController(
     cam.x = shots[0].x
     cam.y = shots[0].y
     cam.z = shots[0].z
+    returnMargin = 0
   }
 
-  function clampCam(): void {
+  function clampCam(manual = false): void {
     const hw = W / (2 * cam.z)
     const hh = H / (2 * cam.z)
-    cam.x = Math.max(hw, Math.min(W - hw, cam.x))
-    cam.y = Math.max(hh, Math.min(H - hh, cam.y))
+    const margin = (manual ? 1 : returnMargin) / Math.max(1, cam.z)
+    const mx = W * 0.16 * margin
+    const my = H * 0.11 * margin
+    cam.x = clamp(cam.x, hw - mx, W - hw + mx)
+    cam.y = clamp(cam.y, hh - my, H - hh + my)
   }
 
-  function updateCam(dt: number): void {
+  function updateCam(dt: number, elapsed: number): void {
     uiState.smX += (uiState.mouseX - uiState.smX) * (1 - Math.exp(-dt * 4.2))
     uiState.smY += (uiState.mouseY - uiState.smY) * (1 - Math.exp(-dt * 4.2))
     if (!C.camera || !shots.length) {
       cam.x = W / 2
       cam.y = H / 2
       cam.z = 1
+      return
+    }
+    const state = manualCam.step(dt, elapsed)
+    if (state === 'manual') return clampCam(true)
+    if (state === 'return_to_auto') {
+      camPhase = 'move'
+      shotT = 0
+      camFrom = { ...cam }
+      returnMargin = 1
       return
     }
     const cur = shots[shotI]
@@ -710,6 +730,7 @@ export function createHaloFluxController(
     } else {
       const dur = 2.15
       const e = easeIO(Math.min(1, shotT / dur))
+      if (returnMargin) returnMargin = 1 - e
       const nz = zf(nxt.z)
       const lz =
         Math.log(Math.max(1, camFrom.z)) +
@@ -1999,7 +2020,7 @@ export function createHaloFluxController(
     }
   }
 
-  function drawStage(dt: number): void {
+  function drawStage(dt: number, elapsed: number): void {
     syncDesiredRgb()
     let dirtyGrad = paletteModelColor !== halo.modelColor
     let settled = true
@@ -2034,7 +2055,7 @@ export function createHaloFluxController(
     }
     env = Math.exp(-sinceBeat * 4.5)
 
-    updateCam(dt)
+    updateCam(dt, elapsed)
     updateDynamicFocus(false)
 
     for (let i = pulses.length - 1; i >= 0; i--) {
@@ -3434,6 +3455,7 @@ export function createHaloFluxController(
     cy = H * 0.5
     R = Math.max(H * 0.78, designWidth * 0.305)
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.3, W * 0.132)) * C.ringWidth
+    manualCam.setGeometry({ W, H, cx, cy, R, RO })
     RMAX = Math.hypot(W - cx, H / 2) + 60
     thV = Math.asin(Math.min(1, (H / 2 + 60) / R))
     thS = Math.asin(Math.min(1, (H / 2 + 40) / RO))
@@ -3468,11 +3490,12 @@ export function createHaloFluxController(
 
   function frame(now: number): void {
     if (destroyed) return
-    const dt = Math.min(0.05, (now - lastFrame) / 1000)
+    const elapsed = Math.max(0, (now - lastFrame) / 1000)
+    const dt = Math.min(0.05, elapsed)
     lastFrame = now
     T += dt
     if (ready && !document.hidden) {
-      drawStage(dt)
+      drawStage(dt, elapsed)
       drawAdv(dt)
       if (panelTick++ % 3 === 0) {
         drawDiff()
@@ -3502,7 +3525,7 @@ export function createHaloFluxController(
     uiState.mouseX = e.clientX / Math.max(1, window.innerWidth) - 0.5
     uiState.mouseY = e.clientY / Math.max(1, window.innerHeight) - 0.5
   }
-  window.addEventListener('pointermove', onPointerMove, { passive: true })
+  stage.addEventListener('pointermove', onPointerMove, { passive: true })
 
   let resizeObs: ResizeObserver | null = null
   if (typeof ResizeObserver !== 'undefined') {
@@ -3547,6 +3570,7 @@ export function createHaloFluxController(
   }
 
   return {
+    setCamera: manualCam.configure,
     setRouteMode(nextRoute: 'home' | 'login', animate: boolean) {
       if (destroyed) return
       const changed = uiState.route !== nextRoute
@@ -3603,6 +3627,7 @@ export function createHaloFluxController(
     },
     destroy() {
       destroyed = true
+      manualCam.destroy()
       if (mainRaf) cancelAnimationFrame(mainRaf)
       if (hackerRaf) cancelAnimationFrame(hackerRaf)
       if (pollTimer !== null) window.clearInterval(pollTimer)
@@ -3610,7 +3635,7 @@ export function createHaloFluxController(
       pendingTimeouts.forEach((id) => window.clearTimeout(id))
       pendingTimeouts.clear()
       if (resizeObs) resizeObs.disconnect()
-      window.removeEventListener('pointermove', onPointerMove)
+      stage.removeEventListener('pointermove', onPointerMove)
     },
   }
 }

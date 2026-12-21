@@ -88,7 +88,7 @@
               <span aria-hidden="true">☾</span> {{ t('nav.darkMode') }}
             </button>
           </div>
-          <button v-if="!isPhone" type="button" class="hbtn hf-color-trigger" @click.stop="colorPopOpen = !colorPopOpen">
+          <button type="button" class="hbtn hf-color-trigger" :aria-expanded="colorPopOpen" @click.stop="colorPopOpen = !colorPopOpen">
             ◎ 光环配色
           </button>
         </div>
@@ -100,7 +100,7 @@
         <div ref="focusVeilRef" class="hf-focus-veil" aria-hidden="true"></div>
 
         <!-- 5-Model Halo Color Customizer Popover -->
-        <div v-show="!isPhone && colorPopOpen" class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
+        <div v-show="colorPopOpen" class="color-pop" :class="{ open: colorPopOpen }" @click.stop>
           <div class="cp-head">
             <label style="cursor: pointer; display: flex; align-items: center; gap: 6px">
               <input v-model="modelColorEnabled" type="checkbox" @change="onToggleModelColor" />
@@ -132,6 +132,16 @@
             <button type="button" class="hbtn" style="flex: 1; justify-content: center; padding: 5px" @click="followLiveColor">
               跟随实时调用
             </button>
+          </div>
+          <div class="hf-control-group">
+            <label>
+              运镜
+              <select v-model="cameraMode" @change="controller?.setCamera(cameraMode)">
+                <option value="hybrid">自动+手动</option>
+                <option value="auto_only">自动运镜</option>
+                <option value="manual">手动运镜（不会自动恢复）</option>
+              </select>
+            </label>
           </div>
         </div>
 
@@ -606,6 +616,7 @@ import {
   type HaloModelFamily,
   type HaloThemeMode,
 } from './haloflux/halofluxEngine'
+import type { CameraMode } from './haloflux/halofluxManualCam'
 import './haloflux/halofluxPortal.css'
 
 const FALLBACK_LOGO_SVG =
@@ -775,7 +786,7 @@ watch(isPhone, (phone) => {
   if (phone) colorPopOpen.value = false
 })
 const modelColorEnabled = ref(true)
-
+const cameraMode = ref<CameraMode>('hybrid')
 function hoverFamily(fam: HaloModelFamily): void {
   modelColorEnabled.value = true
   controller?.setPreviewFamily(fam)
@@ -1343,6 +1354,9 @@ onMounted(async () => {
         agentsEl: agentsElRef.value,
         cIdx: cIdxRef.value,
         cpActiveFam: cpActiveFamRef.value,
+        cameraChanged(mode) {
+          cameraMode.value = mode
+        },
       },
       activePane.value,
       portalTheme.value
