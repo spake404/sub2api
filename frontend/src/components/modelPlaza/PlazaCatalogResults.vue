@@ -2,17 +2,17 @@
   <div v-if="view === 'grid'" class="catalog-cards">
     <article
       v-for="row in rows" :key="row.entry.key" data-model-card
-      class="group relative flex min-w-0 flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-400 hover:shadow-md dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-500"
+      class="group card relative flex min-w-0 flex-col gap-3 p-5 transition-colors"
     >
       <div class="flex items-start gap-3">
-        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl" :class="platformBadgeLightClass(row.entry.platform)">
+        <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg" :class="platformBadgeLightClass(row.entry.platform)">
           <PlatformIcon :platform="row.entry.platform as GroupPlatform" size="lg" />
         </span>
         <div class="min-w-0 flex-1">
-          <h2 class="line-clamp-2 font-mono text-[15px] font-semibold leading-5 text-gray-950 [overflow-wrap:anywhere] dark:text-white" :title="row.entry.name">
+          <h2 class="editorial-serif line-clamp-2 text-lg font-semibold leading-6 text-[var(--ed-text)] [overflow-wrap:anywhere]" :title="row.entry.name">
             {{ row.entry.name }}
           </h2>
-          <div class="mt-1 flex items-center gap-1.5 text-xs text-gray-500 dark:text-dark-300">
+          <div class="mt-1 flex items-center gap-1.5 text-xs text-[var(--ed-text-secondary)]">
             <span class="shrink-0">{{ platformLabel(row.entry.platform) }}</span>
             <span aria-hidden="true" class="text-gray-300 dark:text-dark-500">·</span>
             <button v-if="performanceEnabled" type="button" class="group-link" :title="row.group"
@@ -53,13 +53,13 @@
       </div>
       <dl class="catalog-period mt-auto grid gap-x-2 gap-y-1.5" :class="{ 'grid-cols-[0.85fr_1.15fr]': row.token }">
         <div v-for="price in row.periods[row.periodIndex].prices" :key="price.label" class="min-w-0">
-          <dt class="text-xs text-gray-500 dark:text-dark-300">{{ t(price.label) }}</dt>
+          <dt class="text-xs text-[var(--ed-text-secondary)]">{{ t(price.label) }}</dt>
           <dd class="price"><PlazaPriceLines :price="price" /></dd>
         </div>
       </dl>
       <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
       <button
-        type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-2xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
+        type="button" class="flex w-full items-center justify-between gap-2 border-t border-gray-100 pt-2 text-xs font-medium text-gray-500 after:absolute after:inset-0 after:rounded-xl hover:text-primary-700 focus-visible:after:ring-2 focus-visible:after:ring-primary-500 dark:border-dark-700 dark:text-dark-300"
         :aria-label="t('modelPlaza.catalog.open', { model: row.entry.name })" @click="emit('open', row.entry)"
       >
         <span>{{ row.unit || row.billing }}</span>
@@ -71,9 +71,9 @@
     </article>
   </div>
 
-  <div v-else class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-dark-700 dark:bg-dark-800">
+  <div v-else class="card overflow-x-auto">
     <table class="w-full min-w-[960px] text-left text-sm text-gray-700 dark:text-dark-200">
-      <thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-900/60 dark:text-dark-300">
+      <thead class="bg-[var(--ed-surface-muted)] text-xs text-[var(--ed-text-secondary)]">
         <tr>
           <th>{{ t('modelPlaza.table.model') }}</th>
           <th>{{ t('modelPlaza.filters.groupLabel') }}</th>
@@ -86,15 +86,15 @@
       </thead>
       <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
         <template v-for="row in rows" :key="row.entry.key">
-          <tr v-for="(period, index) in row.periods" :key="index" class="catalog-period hover:bg-gray-50 dark:hover:bg-dark-700/40">
+          <tr v-for="(period, index) in row.periods" :key="index" class="catalog-period hover:bg-[var(--ed-surface-subtle)]">
             <td v-if="index === 0" :rowspan="row.periods.length">
               <div class="flex items-center gap-2">
                 <PlatformIcon :platform="row.entry.platform as GroupPlatform" :class="platformTextClass(row.entry.platform)" size="lg" />
                 <div class="max-w-64 [overflow-wrap:anywhere]">
-                  <button type="button" class="text-left font-mono font-semibold hover:underline" @click="emit('open', row.entry)">
+                  <button type="button" class="text-left editorial-serif text-base font-semibold hover:underline" @click="emit('open', row.entry)">
                     {{ row.entry.name }}
                   </button>
-                  <p class="text-xs text-gray-500 dark:text-dark-300">{{ platformLabel(row.entry.platform) }}</p>
+                  <p class="text-xs text-[var(--ed-text-secondary)]">{{ platformLabel(row.entry.platform) }}</p>
                 </div>
                 <button type="button" class="copy-button" :aria-label="t('modelPlaza.table.copyModelId', { model: row.entry.name })" @click="copyToClipboard(row.entry.name)">
                   <Icon name="copy" size="sm" />
@@ -123,7 +123,7 @@
             <td class="whitespace-nowrap">
               <template v-if="index === 0">
                 {{ row.billing }}
-                <p class="text-xs text-gray-500 dark:text-dark-300">{{ row.unit }}</p>
+                <p class="text-xs text-[var(--ed-text-secondary)]">{{ row.unit }}</p>
                 <p v-if="row.minimum" class="text-xs text-amber-700 dark:text-amber-300">{{ row.minimum }}</p>
                 <p v-if="row.zone" class="mt-1 text-xs">{{ row.zone }}</p>
               </template>
@@ -218,6 +218,9 @@ const rows = computed(() => props.entries.map(entry => {
 </script>
 
 <style scoped>
+.catalog-cards [data-model-card]:is(:hover, :focus-within) {
+  border-color: var(--ed-ink);
+}
 .catalog-cards {
   display: grid;
   gap: 1rem;
@@ -225,7 +228,7 @@ const rows = computed(() => props.entries.map(entry => {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, max(18rem, 31%)), 1fr));
 }
 .price-control {
-  @apply relative z-10 inline-flex h-7 min-w-0 items-center gap-1 rounded-lg bg-gray-100 px-2 text-gray-600 dark:bg-dark-700/70 dark:text-dark-200;
+  @apply relative z-10 inline-flex h-7 min-w-0 items-center gap-1 rounded-lg bg-[var(--ed-surface-muted)] px-2 text-[var(--ed-text-secondary)];
 }
 .time-control {
   @apply shrink-0 bg-primary-50 text-primary-700 dark:bg-primary-500/10 dark:text-primary-300;
@@ -237,7 +240,7 @@ const rows = computed(() => props.entries.map(entry => {
   @apply bg-white text-gray-800 dark:bg-dark-800 dark:text-dark-100;
 }
 .catalog-cards .price {
-  font-size: 13px;
+  font-size: 14px;
 }
 .price {
   @apply text-sm text-gray-900 dark:text-dark-100;

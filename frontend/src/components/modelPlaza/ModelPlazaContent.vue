@@ -1,20 +1,22 @@
 <template>
   <!-- Match ModelOverviewView's 80rem shell, including its standalone horizontal padding. -->
-  <div class="space-y-5" :class="isCatalog ? (embedded ? 'mx-auto max-w-7xl' : 'mx-auto max-w-[76rem]') : ''">
+  <div class="plaza-theme space-y-5" :class="isCatalog ? (embedded ? 'mx-auto max-w-7xl' : 'mx-auto max-w-[76rem]') : ''">
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <header v-if="isCatalog" class="catalog-header text-center" :style="headerStyle">
-      <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-4xl">
-        {{ t('modelPlaza.title') }}
-      </h1>
-      <p v-if="!loading && !error" class="text-sm text-gray-600 dark:text-dark-300" :class="{ 'mt-1': !embedded }">
-        {{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}
-      </p>
-      <label v-if="!loading && !error" class="relative mx-auto mt-1.5 block w-full max-w-2xl">
-        <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+    <header v-if="isCatalog" class="catalog-header" :style="headerStyle">
+      <div>
+        <h1 v-if="!embedded" class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+          {{ t('modelPlaza.title') }}
+        </h1>
+        <p v-if="!loading && !error" class="editorial-tabular leading-6" :class="embedded ? 'editorial-serif text-xl font-semibold' : 'mt-3 text-sm text-[var(--ed-text-secondary)]'">
+          {{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}
+        </p>
+      </div>
+      <label v-if="!loading && !error" class="relative block w-full md:max-w-sm lg:max-w-md">
+        <Icon name="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           v-model="searchQuery" type="search"
           :placeholder="t('modelPlaza.catalog.search')" :aria-label="t('modelPlaza.catalog.search')"
-          class="w-full rounded-2xl border border-gray-200 bg-white py-2.5 pl-12 pr-4 shadow-sm transition focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-dark-600 dark:bg-dark-800 dark:text-white"
+          class="input w-full !pl-10"
         />
       </label>
     </header>
@@ -25,7 +27,7 @@
 
     <component
       :is="isCatalog ? 'details' : 'div'" v-if="!loading && !error && response"
-      :class="isCatalog ? 'plaza-currency-summary mx-auto max-w-3xl text-center text-xs text-gray-500 dark:text-dark-300' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
+      :class="isCatalog ? 'plaza-currency-summary max-w-3xl text-sm text-[var(--ed-text-secondary)]' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
       data-testid="plaza-currency"
     >
       <summary v-if="isCatalog" class="cursor-pointer hover:text-primary-600">
@@ -40,7 +42,7 @@
       </p>
     </component>
 
-    <div v-if="showOverview || !isAuthenticated || descriptionHtml" class="space-y-3">
+    <div v-if="showOverview || !isAuthenticated || descriptionHtml" class="space-y-3 border-b border-[var(--ed-border-strong)] pb-5">
       <div v-if="showOverview || !isAuthenticated" class="flex flex-wrap items-center gap-x-5 gap-y-2">
         <RouterLink
           v-if="showOverview"
@@ -62,7 +64,7 @@
       <!-- 全局价格说明(管理员配置,Markdown) -->
       <div
         v-if="descriptionHtml"
-        class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
+        class="plaza-description card px-5 py-4 text-sm"
         v-html="descriptionHtml"
       ></div>
     </div>
@@ -98,7 +100,7 @@
       />
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
-      <div v-if="filteredGroups.length > 0" class="space-y-5">
+      <div v-if="filteredGroups.length > 0" class="plaza-theme space-y-5">
         <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay" />
       </div>
       <div
@@ -254,6 +256,26 @@ const filteredGroups = computed(() => {
 })
 </script>
 
+<style>
+/* The drawers teleport to body, so apply the plaza palette to their roots too. */
+.plaza-theme {
+  color: var(--ed-text);
+  --c-primary-50: 241 244 247;
+  --c-primary-100: 226 232 240;
+  --c-primary-200: 199 211 225;
+  --c-primary-300: 172 192 216;
+  --c-primary-400: 134 158 187;
+  --c-primary-500: 100 124 153;
+  --c-primary-600: 71 91 116;
+  --c-primary-700: 56 73 95;
+  --c-primary-800: 43 58 78;
+  --c-primary-900: 33 46 64;
+}
+.plaza-theme.modal-content {
+  background: var(--ed-surface);
+}
+</style>
+
 <style scoped>
 /* Overview has two 1rem gaps. Reserve 8 + 16 + 12px for the closed
    currency summary and its margins. Let expanded content grow normally. */
@@ -262,8 +284,15 @@ const filteredGroups = computed(() => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  position: relative;
-  isolation: isolate;
+  gap: 1rem;
+}
+
+@media (min-width: 768px) {
+  .catalog-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
 }
 
 @media (max-width: 639px) {
@@ -280,17 +309,6 @@ const filteredGroups = computed(() => {
 }
 .catalog-header + .plaza-currency-summary + div {
   margin-top: 12px;
-}
-
-.catalog-header::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -1.5rem 0 -6rem;
-  mask-image: radial-gradient(ellipse closest-side, black 60%, transparent);
-  pointer-events: none;
-  background: radial-gradient(ellipse at 34% 32%, rgb(96 165 250 / 15%), transparent 48%),
-              radial-gradient(ellipse at 67% 30%, rgb(45 212 191 / 15%), transparent 44%);
 }
 
 .plaza-description {

@@ -3,17 +3,16 @@
     <div class="flex shrink-0 flex-col-reverse gap-x-4 border-b border-gray-200 px-4 dark:border-dark-700 sm:flex-row sm:items-center sm:justify-between sm:px-6">
       <div
         v-if="performanceEnabled" ref="tablist" role="tablist" :aria-label="entry.name"
-        class="flex gap-5 sm:gap-7"
+        class="flex gap-2 py-3"
       >
         <button
           v-for="tab in tabs" :id="tabId(tab)" :key="tab" type="button" role="tab" :data-plaza-tab="tab"
           :aria-selected="active === tab" :tabindex="active === tab ? 0 : -1" :aria-controls="panelId(tab)"
-          class="relative inline-flex h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap px-1 text-sm font-medium text-gray-500 transition-colors hover:text-primary-700 aria-selected:text-primary-700 dark:text-dark-300 dark:hover:text-primary-300 dark:aria-selected:text-primary-300 sm:h-14 sm:flex-none"
+          class="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[var(--ed-border)] px-3 py-2 text-sm font-medium transition-colors hover:bg-[var(--ed-surface-muted)] aria-selected:border-[var(--ed-ink)] aria-selected:bg-[var(--ed-ink)] aria-selected:text-white sm:flex-none"
           @click="select(tab)" @keydown="navigate"
         >
           <Icon :name="tab === 'prices' ? 'dollar' : 'trendingUp'" size="md" />
           {{ label(tab) }}
-          <span v-if="active === tab" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary-500 dark:bg-primary-400"></span>
         </button>
       </div>
       <div

@@ -2,17 +2,17 @@
   <div class="catalog-layout grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
     <aside
       v-if="desktop" ref="sidebar"
-      class="self-start rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-800"
+      class="card self-start p-4"
       :class="{ 'sticky top-20': sidebarHeight <= stickyLimit }"
     >
-      <div class="mb-4 flex items-center gap-2 border-b border-gray-100 pb-4 font-semibold text-gray-900 dark:border-dark-700 dark:text-white">
+      <div class="mb-4 flex items-center gap-2 border-b border-[var(--ed-border)] pb-4 editorial-serif text-lg font-semibold">
         <Icon name="filter" size="sm" />
         {{ t('common.filter') }}
         <button v-if="active" type="button" class="reset ml-auto" @click="reset">{{ t('common.reset') }}</button>
       </div>
       <PlazaCatalogFilters v-model="filters" :entries="entries" />
     </aside>
-    <BaseDialog v-else :show="showFilters" :title="t('common.filter')" placement="right" close-on-click-outside @close="showFilters = false">
+    <BaseDialog v-else :show="showFilters" :title="t('common.filter')" placement="right" content-class="plaza-theme" close-on-click-outside @close="showFilters = false">
       <PlazaCatalogFilters v-model="filters" :entries="entries" />
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="reset">{{ t('common.reset') }}</button>
@@ -31,10 +31,10 @@
           <Icon name="filter" size="sm" />
           {{ t('common.filter') }} {{ filterCount || '' }}
         </button>
-        <span class="mr-auto tabular-nums" aria-live="polite">
+        <span class="mr-auto editorial-tabular text-[var(--ed-text-secondary)]" aria-live="polite">
           {{ t('modelPlaza.catalog.results', { count: filtered.length, total: entries.length }) }}
         </span>
-        <select v-model="sort" class="max-w-[7rem] rounded-lg border border-gray-200 bg-white py-2 pl-2 pr-1 text-sm sm:max-w-none sm:pr-8 dark:border-dark-600 dark:bg-dark-800" :aria-label="t('modelPlaza.catalog.sort')">
+        <select v-model="sort" class="input !w-auto max-w-[7rem] text-sm sm:max-w-none" :aria-label="t('modelPlaza.catalog.sort')">
           <option value="default">{{ t('modelPlaza.catalog.default') }}</option>
           <option value="name">{{ t('modelPlaza.catalog.byName') }}</option>
           <option value="groups">{{ t('modelPlaza.catalog.byGroups') }}</option>
@@ -65,7 +65,7 @@
         <button v-if="active" type="button" class="reset mt-3" @click="reset">{{ t('common.reset') }}</button>
       </div>
       <Pagination
-        v-if="filtered.length > pageSize" class="overflow-x-auto rounded-xl"
+        v-if="filtered.length > pageSize" class="plaza-pagination overflow-x-auto rounded-xl"
         :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false"
         @update:page="changePage"
       />
@@ -73,7 +73,7 @@
 
     <BaseDialog
       :show="!!selected" :title="selected?.name ?? ''" placement="right" width="extra-wide"
-      close-on-click-outside content-class="[overflow-wrap:anywhere]" body-class="flex min-h-0 flex-col !overflow-hidden !p-0" @close="selected = null"
+      close-on-click-outside content-class="plaza-theme [overflow-wrap:anywhere]" body-class="flex min-h-0 flex-col !overflow-hidden !p-0" @close="selected = null"
     >
       <PlazaModelDetails
         v-if="selected" :key="selected.key" :entry="selected" :initial-group="focusGroup"
@@ -196,13 +196,22 @@ function changePage(next: number) {
 }
 
 .switcher {
-  @apply inline-flex rounded-lg border border-gray-200 bg-gray-100 p-0.5 dark:border-dark-700 dark:bg-dark-900;
+  @apply inline-flex rounded-lg border p-0.5;
+  border-color: var(--ed-border-strong);
+  background: var(--ed-surface);
+  color: var(--ed-text-secondary);
 }
 .switcher button {
-  @apply flex h-8 items-center rounded-md px-2 text-xs sm:px-2.5 font-medium transition hover:text-primary-600;
+  @apply flex h-8 items-center rounded-md px-2 text-xs sm:px-2.5 font-medium transition hover:bg-[var(--ed-surface-muted)];
 }
 .switcher button[aria-pressed='true'] {
-  @apply bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white;
+  background: var(--ed-ink);
+  color: white;
+}
+.plaza-pagination :deep([aria-current="page"]) {
+  background: var(--ed-ink);
+  border-color: var(--ed-ink);
+  color: white;
 }
 .reset {
   @apply text-sm font-medium text-primary-700 hover:underline dark:text-primary-300;

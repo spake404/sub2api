@@ -1,8 +1,8 @@
 <template>
   <div class="comparison h-full min-h-0 text-sm text-gray-900 dark:text-dark-50" :class="{ tiered }">
     <PlazaScrollArea :label="t('modelPlaza.catalog.modelPrices')">
-      <div class="pinned z-10 flow-root bg-white dark:bg-dark-800">
-        <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 dark:border-primary-400/25 dark:bg-primary-400/[0.07]">
+      <div class="pinned z-10 flow-root bg-[var(--ed-surface)]">
+        <section data-plaza-default :class="{ 'has-base': base }" class="my-4 rounded-xl border border-[var(--ed-border-strong)] bg-[var(--ed-surface-subtle)] px-4 py-3">
           <div class="base-title flex flex-wrap items-center gap-x-2 gap-y-1">
             <h4 class="font-semibold text-primary-800 dark:text-primary-300">{{ t('modelPlaza.catalog.defaultPrice') }}</h4>
             <span v-if="base" class="text-xs text-primary-700 dark:text-primary-300">{{ t('modelPlaza.catalog.unscaled') }}</span>
@@ -25,7 +25,7 @@
             </dl>
           </div>
         </section>
-        <div aria-hidden="true" class="heading offer muted rounded-lg bg-gray-100 py-2 font-medium dark:bg-dark-900/60">
+        <div aria-hidden="true" class="heading offer muted rounded-lg bg-[var(--ed-surface-muted)] py-2 font-medium">
           <span>{{ t('modelPlaza.filters.groupLabel') }}</span>
           <div class="quote">
             <span>{{ t('modelPlaza.filters.rateLabel') }}</span>
@@ -180,7 +180,7 @@ const rows = computed(() => props.offers.map(offer => {
   .pinned { position: sticky; top: 0; }
 }
 .muted { @apply text-xs text-gray-500 dark:text-dark-300; }
-.badge { @apply rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-700 dark:bg-violet-500/15 dark:text-violet-300; }
+.badge { @apply rounded bg-[var(--ed-surface-muted)] px-1.5 py-0.5 text-xs text-[var(--ed-text-secondary)]; }
 .offer, .quote, .amounts {
   display: grid;
   align-items: center;

@@ -1,7 +1,7 @@
 <template>
-  <div class="divide-y divide-gray-100 dark:divide-dark-700">
+  <div class="divide-y divide-[var(--ed-border)]">
     <section class="pb-3" :aria-label="t('modelPlaza.filters.groupLabel')">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-dark-100">{{ t('modelPlaza.filters.groupLabel') }}</h3>
+      <h3 class="text-sm font-semibold text-[var(--ed-text)]">{{ t('modelPlaza.filters.groupLabel') }}</h3>
       <div class="mt-2 space-y-1">
         <button
           v-for="option in groups" :key="option.id" type="button" class="filter-option" data-filter="group"
@@ -15,7 +15,7 @@
       </div>
     </section>
     <section v-for="section in sections" :key="section.id" class="py-3 last:pb-0" :aria-label="section.title">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-dark-100">{{ section.title }}</h3>
+      <h3 class="text-sm font-semibold text-[var(--ed-text)]">{{ section.title }}</h3>
       <div class="mt-2 space-y-1">
         <button
           v-for="option in section.options" :key="option.id" type="button" class="filter-option"
@@ -100,6 +100,15 @@ const sections = computed(() => [
 
 <style scoped>
 .filter-option {
-  @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-gray-600 transition hover:bg-gray-100 aria-pressed:bg-primary-50 aria-pressed:font-medium aria-pressed:text-primary-700 dark:text-dark-300 dark:hover:bg-dark-700 dark:aria-pressed:bg-primary-500/15 dark:aria-pressed:text-primary-300;
+  @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors;
+  color: var(--ed-text-secondary);
+}
+.filter-option:hover {
+  background: var(--ed-surface-muted);
+}
+.filter-option[aria-pressed="true"] {
+  background: var(--ed-ink);
+  color: white;
+  font-weight: 500;
 }
 </style>
