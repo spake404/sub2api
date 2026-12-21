@@ -1,4 +1,3 @@
-import { createHaloGlLines, packedLineColor } from './halofluxGlLines'
 import { createManualCam, type CameraMode } from './halofluxManualCam'
 import { createHaloAudio, type AudioSource, type CaptureResult } from './halofluxAudio'
 
@@ -278,7 +277,7 @@ export const DEFAULT_MODEL_RGB: Record<HaloModelFamily, [number, number, number]
   gemini: [66, 133, 244],
   claude: [217, 119, 87],
   deepseek: [77, 107, 254],
-  grok: [240, 166, 198],
+  grok: [245, 158, 11],
 }
 
 export const EYECARE_MODEL_RGB: Record<HaloModelFamily, [number, number, number]> = {
@@ -286,13 +285,14 @@ export const EYECARE_MODEL_RGB: Record<HaloModelFamily, [number, number, number]
   gemini: [14, 54, 152],
   claude: [136, 42, 16],
   deepseek: [26, 46, 164],
-  grok: [136, 14, 62],
+  grok: [145, 83, 6],
 }
 
 const LIGHT_SPEC = {
   stageStops: ['#f6f5f2', '#f1f0ec', '#e7e6e1'] as const,
   webStops: ['#faf9f6', '#f4f3ef', '#ebeae5'] as const,
   lightRingStops: ['#eae8e2', '#f3f2ee', '#e6e4dd'] as const,
+  laneRgb: '15,23,38',
   curveInk: '6,10,18',
   curveTeal: '7,87,81',
   curvePink: '150,15,67',
@@ -339,7 +339,7 @@ export function createHaloFluxController(
     pendingTimeouts.add(id)
   }
 
-  let DPR = Math.min(window.devicePixelRatio || 1, 1.5)
+  let DPR = Math.min(window.devicePixelRatio || 1, 2)
   const FONT = '"JetBrains Mono",Consolas,monospace'
   const RING_CJK_FONT = `${FONT}, "Microsoft YaHei", "PingFang SC", sans-serif`
 
@@ -389,12 +389,7 @@ export function createHaloFluxController(
     }
   }
   const S = maybeS
-  const lines = createHaloGlLines()
   const audio = createHaloAudio(() => dom.audioStopped?.())
-  let gpu: typeof lines = null
-  function flushLines() {
-    gpu?.flushTo(S, cam, DPR, W, H, cx, cy, RO, isLightStage(), curPal.chroma)
-  }
   let W = 0
   let H = 0
   let cx = 0
@@ -536,6 +531,7 @@ export function createHaloFluxController(
   }
 
   function buildPaletteFromRgb(rgb: readonly [number, number, number]) {
+    const chroma = halo.modelColor ? (Math.max(...rgb) - Math.min(...rgb)) / 255 : 0
     const WHT: [number, number, number] = [255, 255, 255]
     const BLK_LIGHT: [number, number, number] = [4, 7, 14]
     const c = (arr: readonly [number, number, number], a: number) =>
@@ -561,19 +557,18 @@ export function createHaloFluxController(
           [0.34, c(rgb, 0.38)],
           [1, c(rgb, 0.06)],
         ] as Array<[number, string]>,
-        chroma: 0,
-        burstAlphaScale: 1,
-        dash: csv(inkCore2),
-        tip: csv(inkCore),
-        lane: csv(rgb),
+        chroma,
+        burstAlphaScale: 1 - 0.45 * chroma,
+        dash: halo.modelColor ? c(inkCore2, 1) : LIGHT_SPEC.inkMain,
+        tip: halo.modelColor ? c(inkCore, 1) : LIGHT_SPEC.tealHex,
+        lane: halo.modelColor ? csv(inkCore2) : LIGHT_SPEC.laneRgb,
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK_LIGHT, 0.45)),
-        rim: csv(mixRgb(rgb, BLK_LIGHT, 0.84)),
+        rim: halo.modelColor ? csv(inkCore) : '5,8,15',
       }
     }
     const BLK: [number, number, number] = [0, 0, 0]
-    const chroma = (255 - Math.min(...rgb)) / 255
     const core = mixRgb(rgb, WHT, 0.3)
     const core2 = mixRgb(rgb, WHT, 0.16)
     const mid = mixRgb(rgb, WHT, 0.06)
@@ -629,8 +624,8 @@ export function createHaloFluxController(
       ] as Array<[number, string]>,
       chroma,
       burstAlphaScale: 1 - 0.45 * chroma,
-      dash: csv(dashRgb),
-      tip: csv(core),
+      dash: c(dashRgb, 1),
+      tip: c(core, 1),
       lane: csv(core2),
       atmos0: csv(mid2),
       atmos1: csv(deep),
@@ -639,9 +634,11 @@ export function createHaloFluxController(
     }
   }
 
+  let paletteModelColor = halo.modelColor
   let curPal = buildPaletteFromRgb(halo.curRgb)
   function buildOuterGradients(): void {
     if (!RMAX) return
+    paletteModelColor = halo.modelColor
     curPal = buildPaletteFromRgb(halo.curRgb)
     const mkG = (stops: Array<[number, string]>, r1: number) => {
       const g = S.createRadialGradient(cx, cy, RO, cx, cy, r1)
@@ -653,7 +650,6 @@ export function createHaloFluxController(
     rows.forEach((row, i) => {
       GR[i] = mkG(row, RMAX * 0.95)
     })
-    lines?.setGradients(rows)
   }
 
   function syncDesiredRgb(): void {
@@ -801,8 +797,9 @@ export function createHaloFluxController(
 
   function buildWeb(): void {
     const size = 2 * R + 4
-    webBase = mkd(size, size, 0.75)
-    webLayers = [0, 1, 2].map(() => mkd(size, size, 0.75))
+    const webDpr = Math.min(DPR, 4096 / size)
+    webBase = mkd(size, size, webDpr)
+    webLayers = [0, 1, 2].map(() => mkd(size, size, webDpr))
     const all = [webBase, ...webLayers]
     all.forEach((c) => c.x.translate(R + 2, R + 2))
     const b = webBase.x
@@ -1149,10 +1146,10 @@ export function createHaloFluxController(
 
   let laneKey = ''
   function buildLanes(): void {
-    laneKey = halo.tgtRgb.join()
+    laneKey = [halo.modelColor, ...halo.tgtRgb].join()
     const lane = buildPaletteFromRgb(halo.tgtRgb).lane
     lanePad = Math.ceil(Math.max(W, H) * 0.18)
-    laneC = mkd(W + 2 * lanePad, H + 2 * lanePad, DPR * 0.5)
+    laneC = mkd(W + 2 * lanePad, H + 2 * lanePad, DPR)
     const x = laneC.x
     x.translate(lanePad, lanePad)
     for (let i = 0; i < 620; i++) {
@@ -1749,34 +1746,19 @@ export function createHaloFluxController(
     width: number,
     alpha: number
   ): void {
-    if (!gpu) S.beginPath()
+    S.beginPath()
     let k = 0
     for (let a = a0; a < a1; a += st, k++) {
       const l = L * (lo + (1 - lo) * hash(k + seed))
       const ca = Math.cos(a)
       const sa = Math.sin(a)
-      if (gpu) {
-        gpu.add(
-          cx + ca * r0,
-          cy + sa * r0,
-          cx + ca * (r0 + l),
-          cy + sa * (r0 + l),
-          width,
-          alpha,
-          row,
-          RMAX * 0.95
-        )
-      } else {
-        S.moveTo(cx + ca * r0, cy + sa * r0)
-        S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l))
-      }
+      S.moveTo(cx + ca * r0, cy + sa * r0)
+      S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l))
     }
-    if (!gpu) {
-      S.strokeStyle = GR[row]
-      S.globalAlpha = alpha
-      S.lineWidth = width
-      S.stroke()
-    }
+    S.strokeStyle = GR[row]
+    S.globalAlpha = alpha
+    S.lineWidth = width
+    S.stroke()
   }
 
   function drawStrands(
@@ -1802,7 +1784,7 @@ export function createHaloFluxController(
       )
       if (alpha < 0.006) continue
       const lwW = Lr.lw * w.lwK * C.beamWidth * (isLightStage() ? 1.15 : 1)
-      const paths = gpu ? null : [new Path2D(), new Path2D(), new Path2D()]
+      const paths = [new Path2D(), new Path2D(), new Path2D()]
       for (let k = 0; k < w.n; k++) {
         const a = a0 + (k + 0.5) * Lr.step
         const ca = Math.cos(a)
@@ -1817,14 +1799,8 @@ export function createHaloFluxController(
           y = cy + sa * r0
         const x1 = x + ca * solid,
           y1 = y + sa * solid
-        if (gpu) {
-          gpu.add(x, y, x1, y1, lwW, alpha * EDGE_A[b], w.tint % 3, RMAX * 0.95)
-          if (b === 2 && w.lum > 0.85 && C.beamGlow > 0)
-            gpu.add(x, y, x1, y1, lwW * 2.4, alpha * 0.05 * C.beamGlow, w.tint % 3, RMAX * 0.95)
-        } else if (paths) {
-          paths[b].moveTo(x, y)
-          paths[b].lineTo(x1, y1)
-        }
+        paths[b].moveTo(x, y)
+        paths[b].lineTo(x1, y1)
         if (!collect) continue
         const tail = l - solid
         const da = alpha * EDGE_A[b]
@@ -1836,7 +1812,6 @@ export function createHaloFluxController(
         }
         if ((k + ((T * 12) | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da)
       }
-      if (!paths) continue
       S.strokeStyle = GR[w.tint % 3]
       S.lineWidth = lwW
       for (let b = 0; b < 3; b++) {
@@ -1859,23 +1834,6 @@ export function createHaloFluxController(
       if (f.burst !== bursts) continue
       const a = normA(f.a + ringRot)
       if (a < -thS - 0.05 || a > thS + 0.05) continue
-      if (gpu) {
-        const r0 = Math.max(RO + 3, f.r - f.len)
-        if (f.r <= r0) continue
-        const ca = Math.cos(a),
-          sa = Math.sin(a)
-        gpu.add(
-          cx + ca * r0,
-          cy + sa * r0,
-          cx + ca * f.r,
-          cy + sa * f.r,
-          (f.lw > 1.15 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1),
-          Math.min(1, FLY_A[f.lv] * brightness) * scale,
-          f.tint ? 7 : 6,
-          RMAX * 0.95
-        )
-        continue
-      }
       const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0)
       if (!buckets[key]) buckets[key] = []
       buckets[key].push({ f, a })
@@ -1944,23 +1902,12 @@ export function createHaloFluxController(
     const minRimStep = 2.2 / Math.max(200, R)
     const rimStep = Math.max(minRimStep, ((0.24 / C.rimDensity) * Math.PI) / 180)
     const rimRgb = curPal.rim
-    const style = packedLineColor(rimRgb)
     const width = ltRg ? 1.25 : 0.85
     const alpha = ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)
     const maxTick = Math.min(band * 0.145, RB * 1.55)
-    const segment = (ca: number, sa: number, start: number, end: number, ruler = false) => {
-      const x = ca * start,
-        y = sa * start,
-        x1 = ca * end,
-        y1 = sa * end
-      if (gpu) {
-        if (!ruler && !ltRg)
-          gpu.add(cx + x, cy + y, cx + x1, cy + y1, 2.4, 0.07 * C.rimBright, style)
-        gpu.add(cx + x, cy + y, cx + x1, cy + y1, ruler ? 0.6 : width, ruler ? 0.5 : alpha, style)
-      } else {
-        S.moveTo(x, y)
-        S.lineTo(x1, y1)
-      }
+    const segment = (ca: number, sa: number, start: number, end: number) => {
+      S.moveTo(ca * start, sa * start)
+      S.lineTo(ca * end, sa * end)
     }
     S.beginPath()
     tick(rimStep, (ca, sa, n, a) => {
@@ -1977,29 +1924,16 @@ export function createHaloFluxController(
       segment(ca, sa, R + 1.5, R + 1.5 + length(hash(n)))
       segment(ca, sa, RO - 1.5, RO - 1.5 - length(hash(n + 77)))
     })
-    if (!gpu) {
-      S.globalCompositeOperation = ltRg ? 'source-over' : 'lighter'
-      if (!ltRg) {
-        S.strokeStyle = `rgba(${rimRgb},${0.07 * C.rimBright})`
-        S.lineWidth = 2.4
-        S.stroke()
-      }
-      S.strokeStyle = `rgba(${rimRgb},${alpha})`
-      S.lineWidth = width
-      S.stroke()
-      S.beginPath()
-    }
-    tick(Math.PI / 180, (ca, sa) => segment(ca, sa, R - 2, R - 5, true))
-    tick(Math.PI / 720, (ca, sa, n) =>
-      segment(ca, sa, RO + 2, RO + 2 + (n % 20 === 0 ? 9 : n % 5 === 0 ? 5 : 2.5), true)
-    )
-    if (gpu) flushLines()
-    else {
-      S.strokeStyle = `rgba(${rimRgb},0.5)`
-      S.lineWidth = 0.6
+    if (!ltRg) {
+      S.globalCompositeOperation = 'lighter'
+      S.strokeStyle = `rgba(${rimRgb},${Math.min(1, 0.07 * C.rimBright)})`
+      S.lineWidth = 2.4
       S.stroke()
     }
     S.globalCompositeOperation = 'source-over'
+    S.strokeStyle = `rgba(${rimRgb},${alpha})`
+    S.lineWidth = width
+    S.stroke()
     // Spectrum stays behind the original full-width card textures.
     const effScale = cam.z * DPR
     let slotBudget = 2
@@ -2014,7 +1948,7 @@ export function createHaloFluxController(
         renderSlot(s)
         slotBudget--
       }
-      const img = effScale >= 2.15 || !s.cLo ? s.c! : s.cLo
+      const img = effScale >= 1.35 || !s.cLo ? s.c! : s.cLo
       S.save()
       S.rotate(A)
       const hh = s.hpx + 2
@@ -2034,16 +1968,16 @@ export function createHaloFluxController(
       S.restore()
     }
     const arc = (r: number, lw: number, a: number) => {
-      S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a})`
-      S.lineWidth = ltRg ? lw * 1.28 : lw
+      S.strokeStyle = `rgba(${rimRgb},${a})`
+      S.lineWidth = lw
       S.beginPath()
       S.arc(0, 0, r, -thV, thV)
       S.stroke()
     }
     arc(R, 1.5, 1)
-    arc(R + RB + 3, ltRg ? 0.75 : 0.6, ltRg ? 0.72 : 0.58)
-    arc(RO - RB - 3, ltRg ? 0.75 : 0.6, ltRg ? 0.7 : 0.55)
-    arc(RO, ltRg ? 1.45 : 1.3, ltRg ? 0.98 : 0.95)
+    arc(R + RB + 3, 0.75, 0.72)
+    arc(RO - RB - 3, 0.75, 0.7)
+    arc(RO, 1.45, 0.98)
     S.restore()
   }
 
@@ -2130,9 +2064,8 @@ export function createHaloFluxController(
 
   function drawStage(dt: number, elapsed: number): void {
     syncDesiredRgb()
-    gpu = lines?.supported ? lines : null
     audio.update(elapsed)
-    let dirtyGrad = false
+    let dirtyGrad = paletteModelColor !== halo.modelColor
     let settled = true
     const ck = 1 - Math.exp(-dt * 5.5)
     for (let i = 0; i < 3; i++) {
@@ -2146,7 +2079,7 @@ export function createHaloFluxController(
       }
     }
     if (dirtyGrad) buildOuterGradients()
-    if (settled && laneKey !== halo.tgtRgb.join()) buildLanes()
+    if (settled && laneKey !== [halo.modelColor, ...halo.tgtRgb].join()) buildLanes()
 
     halo.load += (halo.targetLoad - halo.load) * (1 - Math.exp(-dt * 1.6))
     halo.burst *= Math.exp(-dt * 0.72)
@@ -2392,7 +2325,7 @@ export function createHaloFluxController(
     G.restore()
     S.restore()
 
-    S.globalCompositeOperation = beamOp
+    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter'
     S.drawImage(laneC.canvas, -lanePad, -lanePad, W + 2 * lanePad, H + 2 * lanePad)
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
@@ -2433,9 +2366,7 @@ export function createHaloFluxController(
     drawStrands(strandLayers[2], col)
     drawStrands(strandLayers[4], col)
     drawStrands(strandLayers[3], null)
-    const dashStyle = packedLineColor(curPal.dash)
-    const tipStyle = packedLineColor(curPal.tip)
-    S.strokeStyle = `rgb(${curPal.dash})`
+    S.strokeStyle = curPal.dash
     S.lineWidth = ltStage ? 1.35 : 1.05
     for (const lv of [0.35, 0.65, 1]) {
       S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1))
@@ -2448,22 +2379,18 @@ export function createHaloFluxController(
           y = cy + dp[i + 1] * (r0 + dp[i + 2])
         const x1 = cx + dp[i] * (r0 + dp[i + 3]),
           y1 = cy + dp[i + 1] * (r0 + dp[i + 3])
-        if (gpu) gpu.add(x, y, x1, y1, S.lineWidth, S.globalAlpha, dashStyle)
-        else {
-          S.moveTo(x, y)
-          S.lineTo(x1, y1)
-        }
+        S.moveTo(x, y)
+        S.lineTo(x1, y1)
       }
-      if (!gpu) S.stroke()
+      S.stroke()
     }
-    S.fillStyle = `rgb(${curPal.tip})`
+    S.fillStyle = curPal.tip
     for (let i = 0; i < col.tip.length; i += 4) {
       S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2))
       const r = r0 + col.tip[i + 2]
       const x = cx + col.tip[i] * r,
         y = cy + col.tip[i + 1] * r
-      if (gpu) gpu.add(x - 0.8, y, x + 0.8, y, 1.6, S.globalAlpha, tipStyle)
-      else S.fillRect(x - 0.8, y - 0.8, 1.6, 1.6)
+      S.fillRect(x - 0.8, y - 0.8, 1.6, 1.6)
     }
     drawFlyers(true)
     for (const f of flares) {
@@ -2484,7 +2411,6 @@ export function createHaloFluxController(
       )
     }
     S.globalAlpha = 1
-    flushLines()
 
     drawRing(dt)
 
@@ -3598,7 +3524,6 @@ export function createHaloFluxController(
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.3, W * 0.132)) * C.ringWidth
     // Keep the ring anchor reachable from either side on portrait screens.
     cx = Math.min(cx, W * 0.68 - (R + RO) / 2)
-    lines?.resize(stage.width, stage.height)
     manualCam.setGeometry({ W, H, cx, cy, R, RO })
     const padY = Math.max(80, H * 0.16)
     RMAX = Math.hypot(W * 1.16 - cx, H / 2 + padY) + 60
@@ -3610,7 +3535,7 @@ export function createHaloFluxController(
     buildLanes()
     buildCards()
     buildOuter()
-    trailC = mkd(2 * R + 4, 2 * R + 4, 0.65)
+    trailC = mkd(2 * R + 4, 2 * R + 4, 1)
     glowC = mkd(Math.max(1, Math.ceil(W / GS)), Math.max(1, Math.ceil(H / GS)), 1)
     glowBlurC = mkd(
       Math.max(1, Math.ceil(glowC.canvas.width / 2)),
@@ -3674,7 +3599,7 @@ export function createHaloFluxController(
     if (destroyed) return
     const r = dom.stageWrap.getBoundingClientRect()
     if (r.width < 20 || r.height < 20) return
-    DPR = Math.min(window.devicePixelRatio || 1, 1.5)
+    DPR = Math.min(window.devicePixelRatio || 1, 2)
     resizeStage()
     resizePanels()
     ready = true
@@ -3722,7 +3647,7 @@ export function createHaloFluxController(
       buildLanes()
       buildCards()
       buildOuterGradients()
-      trailC = mkd(2 * R + 4, 2 * R + 4, 0.65)
+      trailC = mkd(2 * R + 4, 2 * R + 4, 1)
       halo.seededSlots = false
       advGrid = undefined
       advParticles = []
@@ -3799,7 +3724,6 @@ export function createHaloFluxController(
       telemetryRequest?.abort()
       manualCam.destroy()
       audio.destroy()
-      lines?.destroy()
       if (mainRaf) cancelAnimationFrame(mainRaf)
       if (hackerRaf) cancelAnimationFrame(hackerRaf)
       if (pollTimer !== null) window.clearInterval(pollTimer)

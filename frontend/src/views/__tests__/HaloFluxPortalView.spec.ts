@@ -145,6 +145,58 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     }
   })
 
+  it('allocates only 2D canvases at the capped device scale in both themes', async () => {
+    vi.stubGlobal('devicePixelRatio', 3)
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
+    const surfaces: HTMLCanvasElement[] = []
+    const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext)
+    getContext.mockImplementation(function (this: HTMLCanvasElement) {
+      surfaces.push(this)
+      const gradient = { addColorStop: vi.fn() }
+      return new Proxy({ canvas: this }, {
+        get: (target, key) => Reflect.get(target, key) ?? (() => gradient),
+      }) as CanvasRenderingContext2D
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('stage') ? new DOMRect(0, 0, 1000, 600) : new DOMRect()
+    })
+    const factory = vi.spyOn(engine, 'createHaloFluxController')
+    const wrapper = mount(HaloFluxPortalView, {
+      global: { stubs: { RouterLink: true, LoginAgreementPrompt: true, TotpLoginModal: true, TurnstileWidget: true } },
+    })
+    try {
+      await flushPromises()
+      const checkCaches = () => {
+        const count = (w: number, h: number) => surfaces.filter(c => c.width === w && c.height === h).length
+        // Radius 468, four web surfaces, a 180px lane margin and a 1x trail.
+        expect(count(1880, 1880)).toBe(4)
+        expect(count(2720, 1920)).toBe(1)
+        expect(count(940, 940)).toBe(1)
+      }
+      expect(wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element.width).toBe(2000)
+      checkCaches()
+      surfaces.length = 0
+      const controller = factory.mock.results[0].value
+      controller.setThemeMode(factory.mock.calls[0][2] === 'light' ? 'dark' : 'light')
+      checkCaches()
+      expect(getContext.mock.calls.every(([kind]) => kind === '2d')).toBe(true)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('provides distinct ray colors for all five models in both themes', () => {
+    for (const palette of [engine.DEFAULT_MODEL_RGB, engine.EYECARE_MODEL_RGB]) {
+      expect(Object.keys(palette).sort()).toEqual(['claude', 'deepseek', 'gemini', 'gpt', 'grok'])
+      expect(new Set(Object.values(palette).map(rgb => rgb.join())).size).toBe(5)
+      for (const rgb of [palette.claude, palette.gemini, palette.deepseek, palette.grok]) {
+        expect(Math.max(...rgb) - Math.min(...rgb)).toBeGreaterThan(50)
+      }
+    }
+  })
+
   it('renders approved customer copy, DEEPSEEK chip, and hides debug buttons on /home', async () => {
     const wrapper = mount(HaloFluxPortalView, {
       global: {

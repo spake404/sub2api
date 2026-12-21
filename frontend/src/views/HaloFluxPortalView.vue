@@ -125,8 +125,8 @@
             <input type="color" value="#4d6bfe" @input="onColorPick('deepseek', $event)" />
           </div>
           <div class="cp-row">
-            <button type="button" @click="pinFamily('grok')">Antigravity / Sakura</button>
-            <input type="color" value="#f0a6c6" @input="onColorPick('grok', $event)" />
+            <button type="button" @click="pinFamily('grok')">Grok / Antigravity</button>
+            <input type="color" value="#f59e0b" @input="onColorPick('grok', $event)" />
           </div>
           <div style="display: flex; gap: 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line)">
             <button type="button" class="hbtn" style="flex: 1; justify-content: center; padding: 5px" @click="followLiveColor">
