@@ -1712,35 +1712,3 @@
   color: var(--white);
   font: inherit;
 }
-.hf-portal-root .hf-control-group input { accent-color: var(--teal); }
-.hf-portal-root .hf-control-group button { justify-content: center; }
-.hf-portal-root .hf-audio-prompt {
-  position: absolute;
-  bottom: max(64px, 68px * var(--hf-fit, 1));
-  right: 18px;
-  z-index: 12;
-  width: min(274px, 100%);
-  padding: 14px 16px;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  color: var(--white);
-  font-size: 14px;
-}
-.hf-portal-root[data-hf-theme="dark"] .hf-audio-prompt {
-  background: rgba(12, 14, 18, 0.95);
-  box-shadow: 0 8px 28px #0006;
-}
-.hf-portal-root[data-hf-theme="light"] .hf-audio-prompt {
-  background: #f6f5f2;
-  box-shadow: 0 8px 28px #17202d1c;
-}
-.hf-portal-root .hf-audio-prompt p { margin: 4px 0 12px; font-size: 12px; }
-.hf-portal-root .hf-audio-prompt div { display: flex; flex-wrap: wrap; gap: 8px; }
-.hf-portal-root .hf-audio-prompt button { padding: 7px 10px; font-size: 12px; }
-@media (max-width: 1020px) {
-  .hf-portal-root .hf-audio-prompt {
-    position: relative;
-    inset: auto;
-    margin: 0 auto 14px;
-  }
-}

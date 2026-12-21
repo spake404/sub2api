@@ -125,7 +125,7 @@ export function createManualCam(
       if (
         e.target instanceof Element &&
         e.target.closest(
-          'input,textarea,select,button,[contenteditable],.hf-cabin,.color-pop,.hf-audio-prompt,.panels,.hf-header'
+          'input,textarea,select,button,[contenteditable],.hf-cabin,.color-pop,.panels,.hf-header'
         )
       )
         return

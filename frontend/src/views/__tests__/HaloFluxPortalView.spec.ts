@@ -1,5 +1,4 @@
 import * as engine from '../haloflux/halofluxEngine'
-import { createHaloAudio } from '../haloflux/halofluxAudio'
 import { createManualCam } from '../haloflux/halofluxManualCam'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -384,7 +383,7 @@ describe('HaloFluxPortalView (/home & /login)', () => {
   })
 
   it.each(['/home', '/login'])(
-    'offers optional audio, retries, and cleans up controls on %s',
+    '%s 保留运镜和配色，不显示音频授权或缩放滑块',
     async (path) => {
       routeState.path = path
       const mobile = path === '/login'
@@ -395,17 +394,11 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       }))
       const destroy = vi.fn()
       const setCamera = vi.fn()
-      const startAudio = vi.fn().mockResolvedValueOnce('missing').mockResolvedValueOnce('ok')
-      const stopAudio = vi.fn()
-      const setAudioSensitivity = vi.fn()
       const original = engine.createHaloFluxController
       const factory = vi.spyOn(engine, 'createHaloFluxController')
       factory.mockImplementationOnce((...args) => ({
         ...original(...args),
         setCamera,
-        startAudio,
-        stopAudio,
-        setAudioSensitivity,
         destroy,
       }))
       const wrapper = mount(HaloFluxPortalView, {
@@ -420,15 +413,6 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       })
       try {
         await flushPromises()
-        expect(wrapper.get('.hf-audio-prompt').text()).toContain('开启实时音乐律动？')
-        expect(wrapper.get('.hf-audio-prompt button').text()).toBe(
-          mobile ? '开启麦克风律动' : '开启律动'
-        )
-        expect(startAudio).not.toHaveBeenCalled()
-        if (path === '/login')
-          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-        else await wrapper.get('.hf-audio-prompt button:last-child').trigger('click')
-        await flushPromises()
         expect(wrapper.find('.hf-audio-prompt').exists()).toBe(false)
         await wrapper.get('.hf-color-trigger').trigger('click')
         const pop = wrapper.get('.color-pop')
@@ -439,19 +423,11 @@ describe('HaloFluxPortalView (/home & /login)', () => {
         ])
         await pop.get('select').setValue('manual')
         expect(setCamera).toHaveBeenCalledWith('manual')
-        const sliders = pop.findAll('input[type="range"]')
-        expect(sliders).toHaveLength(1)
-        expect(pop.text()).not.toContain('缩放')
-        await sliders[0].setValue('1.4')
-        expect(setAudioSensitivity).toHaveBeenCalledWith(1.4)
-        const toggle = pop.get('.hf-control-group button')
-        await toggle.trigger('click')
+        expect(pop.findAll('input[type="range"]')).toHaveLength(0)
+        expect(pop.text()).not.toMatch(/缩放|律动|麦克风|灵敏度/)
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
         await flushPromises()
-        expect(pop.text()).toContain(mobile ? '未检测到麦克风音频' : '未收到音频')
-        await toggle.trigger('click')
-        await flushPromises()
-        expect(toggle.text()).toBe('关闭律动')
-        expect(startAudio).toHaveBeenCalledWith(mobile ? 'mic' : 'system')
+        expect(pop.classes()).not.toContain('open')
       } finally {
         wrapper.unmount()
         factory.mockRestore()
@@ -459,61 +435,6 @@ describe('HaloFluxPortalView (/home & /login)', () => {
       expect(destroy).toHaveBeenCalledTimes(1)
     }
   )
-
-  it('stops late streams and closes active analysis without monitoring capture', async () => {
-    const audio = createHaloAudio(vi.fn())
-    const stop = vi.fn()
-    const track = { stop }
-    const stream = {
-      getTracks: () => [track],
-      getAudioTracks: () => [track],
-      getVideoTracks: () => [],
-    }
-    const getDisplayMedia = vi.fn().mockResolvedValue(stream)
-    const getUserMedia = vi.fn().mockResolvedValue(stream)
-    const connect = vi.fn()
-    const close = vi.fn().mockResolvedValue(undefined)
-    const fft = {
-      frequencyBinCount: 512,
-      getByteFrequencyData: (data: Uint8Array) => data.fill(200),
-    }
-    vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia, getUserMedia } })
-    vi.stubGlobal(
-      'AudioContext',
-      class {
-        sampleRate = 48000
-        createMediaStreamSource() {
-          return { connect, disconnect: vi.fn() }
-        }
-        createAnalyser() {
-          return fft
-        }
-        resume = vi.fn()
-        close = close
-      }
-    )
-    try {
-      const pending = audio.start('system')
-      audio.stopCapture()
-      expect(await pending).toBe('cancelled')
-      expect(stop).toHaveBeenCalledTimes(1)
-      expect(await audio.start('mic')).toBe('ok')
-      expect(connect).toHaveBeenCalledTimes(1)
-      expect(connect).toHaveBeenCalledWith(fft)
-      audio.update(0.1)
-      expect(audio.beatPulse).toBeGreaterThan(0)
-      expect(audio.sampleRim(1)).toBeGreaterThan(0)
-      fft.getByteFrequencyData = (data) => data.fill(0)
-      audio.update(2)
-      expect(audio.activity).toBe(0)
-      audio.destroy()
-      expect(close).toHaveBeenCalledTimes(1)
-      expect(stop).toHaveBeenCalledTimes(2)
-    } finally {
-      audio.destroy()
-      vi.unstubAllGlobals()
-    }
-  })
 
   it('limits manual takeover to the stage and eases back after 30 seconds', () => {
     const canvas = document.createElement('canvas')

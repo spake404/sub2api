@@ -1,5 +1,4 @@
 import { createManualCam, type CameraMode } from './halofluxManualCam'
-import { createHaloAudio, type AudioSource, type CaptureResult } from './halofluxAudio'
 
 /* =========================================================================
    SUB2 × HALOFLUX NATIVE STAGE, TELEMETRY & HACKER TRANSITION ENGINE
@@ -66,7 +65,6 @@ export interface HaloFluxStatsSnapshot {
 
 export interface HaloFluxDomRefs {
   cameraChanged?: (mode: CameraMode) => void
-  audioStopped?: () => void
   root: HTMLElement
   stageWrap: HTMLElement
   stageCanvas: HTMLCanvasElement
@@ -98,9 +96,6 @@ export interface HaloFluxDomRefs {
 
 export interface HaloFluxController {
   setCamera: (mode: CameraMode, zoom?: number) => void
-  startAudio: (source: AudioSource) => Promise<CaptureResult>
-  stopAudio: () => void
-  setAudioSensitivity: (value: number) => void
   setRouteMode: (route: 'home' | 'login', animate: boolean) => void
   setThemeMode: (theme: HaloThemeMode) => void
   triggerAuthSuccessPulse: () => void
@@ -363,11 +358,6 @@ export function createHaloFluxController(
         dom.paneLogin.classList.toggle('is-active', nextRoute === 'login')
       },
       setCamera() {},
-      async startAudio() {
-        return 'unsupported'
-      },
-      stopAudio() {},
-      setAudioSensitivity() {},
       setThemeMode() {},
       triggerAuthSuccessPulse() {},
       triggerAuthErrorShake() {},
@@ -380,7 +370,6 @@ export function createHaloFluxController(
     }
   }
   const S = maybeS
-  const audio = createHaloAudio(() => dom.audioStopped?.())
   let W = 0
   let H = 0
   let cx = 0
@@ -1938,12 +1927,12 @@ export function createHaloFluxController(
       }
       S.restore()
     }
-    const tick = (step: number, fn: (ca: number, sa: number, n: number, a: number) => void) => {
+    const tick = (step: number, fn: (ca: number, sa: number, n: number) => void) => {
       const n0 = Math.floor((-thV - 0.05 - ringRot) / step)
       const n1 = Math.ceil((thV + 0.05 - ringRot) / step)
       for (let n = n0; n <= n1; n++) {
         const a = n * step + ringRot
-        fn(Math.cos(a), Math.sin(a), n, a)
+        fn(Math.cos(a), Math.sin(a), n)
       }
     }
     const RB = rimW()
@@ -1951,21 +1940,10 @@ export function createHaloFluxController(
     const minRimStep = 2.2 / Math.max(200, R)
     const rimStep = Math.max(minRimStep, ((0.24 / C.rimDensity) * Math.PI) / 180)
     S.beginPath()
-    const spectrumArc = Math.asin(Math.min(1, H / (2 * R)))
-    tick(rimStep, (ca, sa, n, angle) => {
+    tick(rimStep, (ca, sa, n) => {
       const m = ((n % 6) + 6) % 6
-      let li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n))
-      let lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77))
-      if (audio.activity > 0.01) {
-        const sample = audio.sampleRim(Math.abs(angle) / spectrumArc) ** 0.88
-        const drive = sample * (1 + 0.16 * audio.beatPulse)
-        const length = (base: number, noise: number) => {
-          const target = RB * ((m === 0 ? 0.24 : 0.14) + 1.11 * drive * (0.88 + 0.12 * noise))
-          return base + (Math.min(RB + 2, target) - base) * audio.activity
-        }
-        li = length(li, hash(n))
-        lo = length(lo, hash(n + 77))
-      }
+      const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n))
+      const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77))
       S.moveTo(ca * (R + 1.5), sa * (R + 1.5))
       S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li))
       S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5))
@@ -2079,7 +2057,6 @@ export function createHaloFluxController(
 
   function drawStage(dt: number, elapsed: number): void {
     syncDesiredRgb()
-    audio.update(elapsed)
     let dirtyGrad = paletteModelColor !== halo.modelColor
     let settled = true
     const ck = 1 - Math.exp(-dt * 5.5)
@@ -3627,9 +3604,6 @@ export function createHaloFluxController(
 
   return {
     setCamera: manualCam.configure,
-    startAudio: (source) => destroyed ? Promise.resolve('cancelled') : audio.start(source),
-    stopAudio: audio.stopCapture,
-    setAudioSensitivity: audio.setSensitivity,
     setRouteMode(nextRoute: 'home' | 'login', animate: boolean) {
       if (destroyed) return
       const changed = uiState.route !== nextRoute
@@ -3689,7 +3663,6 @@ export function createHaloFluxController(
       destroyed = true
       telemetryRequest?.abort()
       manualCam.destroy()
-      audio.destroy()
       if (mainRaf) cancelAnimationFrame(mainRaf)
       if (hackerRaf) cancelAnimationFrame(hackerRaf)
       if (pollTimer !== null) window.clearInterval(pollTimer)
