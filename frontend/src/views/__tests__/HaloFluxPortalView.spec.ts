@@ -1,3 +1,4 @@
+import { createStageSampler } from '../haloflux/halofluxSampling'
 import * as engine from '../haloflux/halofluxEngine'
 import { createManualCam } from '../haloflux/halofluxManualCam'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -144,7 +145,42 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     }
   })
 
-  it('allocates only 2D canvases at the capped device scale in both themes', async () => {
+  it('filters a padded HD scene before downsampling and drops the blur at close focus', () => {
+    const calls: { src: HTMLCanvasElement; dest: HTMLCanvasElement; filter: string; quality: string }[] = []
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        canvas: this, filter: 'none', save() {}, restore() {}, setTransform() {}, clearRect() {},
+        drawImage(this: CanvasRenderingContext2D, src: HTMLCanvasElement) {
+          calls.push({ src, dest: this.canvas, filter: this.filter, quality: this.imageSmoothingQuality })
+        },
+      } as unknown as CanvasRenderingContext2D
+    })
+    const target = document.createElement('canvas')
+    target.width = 1200
+    target.height = 800
+    const sampler = createStageSampler(target.getContext('2d')!)
+    expect(sampler.resize(1200, 800, 1)).toBe(2)
+    sampler.focus(0.8, true)
+    sampler.present()
+    expect(calls).toHaveLength(11)
+    expect(calls[0].dest.width).toBeGreaterThan(2400)
+    expect(calls[9].filter).toBe('blur(1.28px)')
+    expect(calls[10]).toMatchObject({ src: sampler.scene.canvas, dest: target, quality: 'high' })
+    expect(target.style.filter).toBe('none')
+    expect(target.style.transform).toBe('none')
+    sampler.focus(1.05, false)
+    expect(target.style.filter).toBe('brightness(0.97)')
+    sampler.focus(0, false)
+    sampler.present()
+    expect(calls).toHaveLength(12)
+    expect(target.style.filter).toBe('none')
+    expect(sampler.resize(6000, 500, 1)).toBeCloseTo(8192 / 6000)
+    expect(sampler.resize(4000, 2500, 1)).toBeCloseTo(Math.sqrt(1.8))
+    sampler.dispose()
+    expect(sampler.scene.canvas.width).toBe(0)
+  })
+
+  it('supersamples the web and lane while keeping the visible device scale in both themes', async () => {
     vi.stubGlobal('devicePixelRatio', 3)
     vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
@@ -166,21 +202,19 @@ describe('HaloFluxPortalView (/home & /login)', () => {
     })
     try {
       await flushPromises()
-      const checkCaches = () => {
+      const checkCaches = (initial: boolean) => {
         const count = (w: number, h: number) => surfaces.filter(c => c.width === w && c.height === h).length
-        // Four 1x web surfaces and one 1x trail. The original lane uses the 1.5x stage scale.
-        expect(count(940, 940)).toBe(5)
-        const stage = wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element
-        const lanes = surfaces.filter(c => c !== stage && c.width === 1500 && c.height === 900)
-        expect(lanes).toHaveLength(1)
-        expect(count(1880, 1880)).toBe(0)
+        expect(count(940, 940)).toBe(1) // trail only
+        expect(count(2820, 2820)).toBe(4) // base web and three layers
+        expect(count(3000, 1800)).toBe(initial ? 2 : 1) // only the lane is rebuilt on theme change
+        expect(count(1500, 900)).toBe(initial ? 1 : 0) // visible stage
       }
       expect(wrapper.get<HTMLCanvasElement>('.hf-stage-canvas').element.width).toBe(1500)
-      checkCaches()
+      checkCaches(true)
       surfaces.length = 0
       const controller = factory.mock.results[0].value
       controller.setThemeMode(factory.mock.calls[0][2] === 'light' ? 'dark' : 'light')
-      checkCaches()
+      checkCaches(false)
       expect(getContext.mock.calls.every(([kind]) => kind === '2d')).toBe(true)
     } finally {
       wrapper.unmount()

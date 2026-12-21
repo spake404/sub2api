@@ -1,3 +1,4 @@
+import { createStageSampler } from './halofluxSampling'
 import { createManualCam, type CameraMode } from './halofluxManualCam'
 
 /* =========================================================================
@@ -369,7 +370,9 @@ export function createHaloFluxController(
       destroy() {},
     }
   }
-  const S = maybeS
+  const sampler = createStageSampler(maybeS)
+  const S = sampler.scene
+  let stageDpr = 1
   let W = 0
   let H = 0
   let cx = 0
@@ -809,8 +812,9 @@ export function createHaloFluxController(
 
   function buildWeb(): void {
     const size = 2 * R + 4
-    webBase = mkd(size, size, 1)
-    webLayers = [0, 1, 2].map(() => mkd(size, size, 1))
+    const webDensity = Math.min(stageDpr, 4096 / size)
+    webBase = mkd(size, size, webDensity)
+    webLayers = [0, 1, 2].map(() => mkd(size, size, webDensity))
     const all = [webBase, ...webLayers]
     all.forEach((c) => c.x.translate(R + 2, R + 2))
     const b = webBase.x
@@ -1159,7 +1163,7 @@ export function createHaloFluxController(
   function buildLanes(): void {
     laneKey = [halo.modelColor, ...halo.tgtRgb].join()
     const lane = buildPaletteFromRgb(halo.tgtRgb).lane
-    laneC = mkd(W, H, DPR)
+    laneC = mkd(W, H, stageDpr)
     const x = laneC.x
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS)
@@ -1895,7 +1899,7 @@ export function createHaloFluxController(
       S.fillStyle = '#040506'
       S.fill('evenodd')
     }
-    const effScale = cam.z * DPR
+    const effScale = cam.z * stageDpr
     let slotBudget = 2
     for (const s of slots) {
       const A = s.a + ringRot
@@ -2018,7 +2022,7 @@ export function createHaloFluxController(
     const bx = clamp(box.x, minLeft, Math.max(minLeft, W - calloutWidth - 16))
     const by = clamp(box.y, 16, H - calloutHeight - 16)
     dom.chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`
-    S.setTransform(DPR, 0, 0, DPR, 0, 0)
+    S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0)
     S.strokeStyle = isLightStage() ? 'rgba(15,23,38,.48)' : 'rgba(230,233,238,.58)'
     S.lineWidth = isLightStage() ? 0.95 : 0.85
     S.beginPath()
@@ -2036,21 +2040,9 @@ export function createHaloFluxController(
     const clearT = clamp((cam.z - 1.06) / 0.48, 0, 1)
     const sharp = easeIO(clearT)
     const liveBlur = baseBlur * (1 - sharp)
+    sampler.focus(liveBlur, isLightStage())
     if (forceUi || Math.abs(liveBlur - lastAppliedBlur) > 0.01) {
       lastAppliedBlur = liveBlur
-      if (liveBlur < 0.03) {
-        stage.style.filter = 'none'
-        stage.style.transform = 'none'
-      } else {
-        const sc = (1 + Math.min(0.018, liveBlur * 0.0035)).toFixed(3)
-        if (isLightStage()) {
-          stage.style.filter = `blur(${(liveBlur * 0.8).toFixed(2)}px)`
-        } else {
-          const bright = clamp(0.985 - liveBlur * 0.015, 0.88, 0.99)
-          stage.style.filter = `blur(${liveBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
-        }
-        stage.style.transform = `scale(${sc})`
-      }
       dom.focusVeil.style.opacity = (1 - sharp * 0.86).toFixed(3)
     }
   }
@@ -2158,7 +2150,7 @@ export function createHaloFluxController(
 
     const ltStage = isLightStage()
     const beamOp: GlobalCompositeOperation = ltStage ? 'source-over' : 'lighter'
-    S.setTransform(DPR, 0, 0, DPR, 0, 0)
+    S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0)
     S.globalCompositeOperation = 'source-over'
     S.globalAlpha = 1
     if (ltStage) {
@@ -2178,7 +2170,7 @@ export function createHaloFluxController(
     camT(G, 1 / GS)
     G.globalCompositeOperation = beamOp
 
-    camTk(S, DPR, 1 - 0.1 * C.parallax)
+    camTk(S, stageDpr, 1 - 0.1 * C.parallax)
     const webCache = halo.cacheFactor
     S.save()
     S.translate(cx, cy)
@@ -2256,7 +2248,7 @@ export function createHaloFluxController(
     S.drawImage(trailC.canvas, -R - 2, -R - 2, ws, ws)
     S.restore()
 
-    camT(S, DPR)
+    camT(S, stageDpr)
     if (C.ringShadow > 0) {
       const inRad = ltStage ? R - 85 : R - 110
       const sg = S.createRadialGradient(cx, cy, inRad, cx, cy, R)
@@ -2406,7 +2398,7 @@ export function createHaloFluxController(
       GB.clearRect(0, 0, glowBlurC.canvas.width, glowBlurC.canvas.height)
       GB.imageSmoothingEnabled = true
       GB.drawImage(glowC.canvas, 0, 0, glowBlurC.canvas.width, glowBlurC.canvas.height)
-      S.setTransform(DPR, 0, 0, DPR, 0, 0)
+      S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0)
       S.globalCompositeOperation = 'lighter'
       S.imageSmoothingEnabled = true
       S.globalAlpha = Math.min(1, 0.52 * C.glow)
@@ -2417,6 +2409,7 @@ export function createHaloFluxController(
     S.globalAlpha = 1
     S.globalCompositeOperation = 'source-over'
     drawCallout()
+    sampler.present()
   }
 
   /* =========================================================================
@@ -3482,6 +3475,7 @@ export function createHaloFluxController(
     H = r.height
     stage.width = Math.round(W * DPR)
     stage.height = Math.round(H * DPR)
+    stageDpr = sampler.resize(W, H, DPR)
     stageScale = Number(getComputedStyle(dom.cabinDock).zoom) || 1
     const designWidth = W > 1020 ? Math.min(W, 2560 * stageScale) : W
     cx = designWidth * (W > 1020 ? 0.082 : 0.07)
@@ -3663,6 +3657,7 @@ export function createHaloFluxController(
       destroyed = true
       telemetryRequest?.abort()
       manualCam.destroy()
+      sampler.dispose()
       if (mainRaf) cancelAnimationFrame(mainRaf)
       if (hackerRaf) cancelAnimationFrame(hackerRaf)
       if (pollTimer !== null) window.clearInterval(pollTimer)
