@@ -1914,3 +1914,90 @@ func TestGPT61SolOnlyChatFallbackRejectsToolsAndDisabledReasoning(t *testing.T) 
 		}
 	}
 }
+
+func TestForwardAsChatCompletions_ReusesOAuthCodexTurnStateAndAlignsSessionHeaders(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	firstResp := openAICompatSSECompletedResponse("resp_chat_oauth_1", "gpt-5.4")
+	firstResp.Header.Set(openAICodexTurnStateHeader, "turn_state_chat_first")
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		firstResp,
+		openAICompatSSECompletedResponse("resp_chat_oauth_2", "gpt-5.4"),
+		openAICompatSSECompletedResponse("resp_chat_oauth_other_acc", "gpt-5.4"),
+	}}
+	svc := &OpenAIGatewayService{
+		httpUpstream: upstream,
+		cfg:          &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}},
+	}
+	accountA := &Account{
+		ID:          701,
+		Name:        "openai-oauth-chat-a",
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeOAuth,
+		Concurrency: 1,
+		Credentials: map[string]any{
+			"access_token":       "oauth-token-a",
+			"chatgpt_account_id": "acc-oauth-chat-a",
+		},
+	}
+	accountB := &Account{
+		ID:          702,
+		Name:        "openai-oauth-chat-b",
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeOAuth,
+		Concurrency: 1,
+		Credentials: map[string]any{
+			"access_token":       "oauth-token-b",
+			"chatgpt_account_id": "acc-oauth-chat-b",
+		},
+	}
+	apiKey := &APIKey{ID: 42}
+
+	turn1Body := []byte(`{"model":"gpt-5.4","reasoning_effort":"low","messages":[{"role":"system","content":"You are helpful."},{"role":"user","content":"first"}],"stream":false}`)
+	rec1 := httptest.NewRecorder()
+	ctx1, _ := gin.CreateTestContext(rec1)
+	ctx1.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(turn1Body))
+	ctx1.Request.Header.Set("Content-Type", "application/json")
+	ctx1.Set("api_key", apiKey)
+
+	res1, err := svc.ForwardAsChatCompletions(context.Background(), ctx1, accountA, turn1Body, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, res1)
+	require.Empty(t, upstream.requests[0].Header.Get(openAICodexTurnStateHeader))
+	turn1Session := upstream.requests[0].Header.Get("session-id")
+	require.NotEmpty(t, turn1Session)
+	require.Equal(t, turn1Session, upstream.requests[0].Header.Get("session_id"))
+	require.Equal(t, turn1Session, upstream.requests[0].Header.Get("thread-id"))
+	require.Equal(t, turn1Session, gjson.GetBytes(upstream.bodies[0], "prompt_cache_key").String())
+	require.Contains(t, gjson.GetBytes(upstream.bodies[0], "include").Raw, "reasoning.encrypted_content")
+
+	turn2Body := []byte(`{"model":"gpt-5.4","reasoning_effort":"low","messages":[{"role":"system","content":"You are helpful."},{"role":"user","content":"first"},{"role":"assistant","content":"ok"},{"role":"user","content":"second"}],"stream":false}`)
+	rec2 := httptest.NewRecorder()
+	ctx2, _ := gin.CreateTestContext(rec2)
+	ctx2.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(turn2Body))
+	ctx2.Request.Header.Set("Content-Type", "application/json")
+	ctx2.Set("api_key", apiKey)
+
+	res2, err := svc.ForwardAsChatCompletions(context.Background(), ctx2, accountA, turn2Body, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, res2)
+	require.Equal(t, "turn_state_chat_first", upstream.requests[1].Header.Get(openAICodexTurnStateHeader))
+	require.Equal(t, turn1Session, upstream.requests[1].Header.Get("session-id"))
+	require.Equal(t, turn1Session, upstream.requests[1].Header.Get("session_id"))
+	require.Equal(t, turn1Session, upstream.requests[1].Header.Get("thread-id"))
+	require.Equal(t, turn1Session, gjson.GetBytes(upstream.bodies[1], "prompt_cache_key").String())
+
+	// Failover to another OAuth account must never leak accountA's turn-state or session UUID.
+	rec3 := httptest.NewRecorder()
+	ctx3, _ := gin.CreateTestContext(rec3)
+	ctx3.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(turn2Body))
+	ctx3.Request.Header.Set("Content-Type", "application/json")
+	ctx3.Set("api_key", apiKey)
+
+	res3, err := svc.ForwardAsChatCompletions(context.Background(), ctx3, accountB, turn2Body, "", "")
+	require.NoError(t, err)
+	require.NotNil(t, res3)
+	require.Empty(t, upstream.requests[2].Header.Get(openAICodexTurnStateHeader))
+	require.NotEqual(t, turn1Session, upstream.requests[2].Header.Get("session-id"))
+}

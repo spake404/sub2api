@@ -310,10 +310,6 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 
 	if v, ok := reqBody["prompt_cache_key"].(string); ok {
 		result.PromptCacheKey = strings.TrimSpace(v)
-		if isOpenAICompatMessagesBridgeRequestBody(reqBody) {
-			delete(reqBody, "prompt_cache_key")
-			result.Modified = true
-		}
 	}
 
 	// instructions 处理逻辑：仅在 instructions 为空时填充默认值。

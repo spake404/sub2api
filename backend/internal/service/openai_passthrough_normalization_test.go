@@ -401,3 +401,46 @@ func TestDetectOpenAIPassthroughInstructionsRejectReason(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeOpenAIPassthroughOAuthBody_EnsuresReasoningEncryptedContentInclude(t *testing.T) {
+	t.Run("injects when reasoning present and include absent", func(t *testing.T) {
+		body := []byte(`{"model":"gpt-5.6-sol","store":false,"stream":true,"reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":"hi"}]}`)
+		normalized, changed, err := normalizeOpenAIPassthroughOAuthBody(body, false)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.Equal(t, []string{"reasoning.encrypted_content"}, func() []string {
+			var out []string
+			for _, v := range gjson.GetBytes(normalized, "include").Array() {
+				out = append(out, v.String())
+			}
+			return out
+		}())
+	})
+
+	t.Run("appends without duplicating existing include entries", func(t *testing.T) {
+		body := []byte(`{"model":"gpt-5.6-sol","store":false,"stream":true,"reasoning":{"effort":"medium"},"include":["web_search_call.action.sources"],"input":[{"type":"message","role":"user","content":"hi"}]}`)
+		normalized, changed, err := normalizeOpenAIPassthroughOAuthBody(body, false)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.Equal(t, int64(2), gjson.GetBytes(normalized, "include.#").Int())
+		require.Equal(t, "reasoning.encrypted_content", gjson.GetBytes(normalized, "include.1").String())
+
+		again, changedAgain, err := normalizeOpenAIPassthroughOAuthBody(normalized, false)
+		require.NoError(t, err)
+		require.False(t, changedAgain)
+		require.JSONEq(t, string(normalized), string(again))
+	})
+
+	t.Run("skips compact and non-reasoning requests", func(t *testing.T) {
+		noReasoning := []byte(`{"model":"gpt-5.6-sol","store":false,"stream":true,"input":[{"type":"message","role":"user","content":"hi"}]}`)
+		normalized, changed, err := normalizeOpenAIPassthroughOAuthBody(noReasoning, false)
+		require.NoError(t, err)
+		require.False(t, changed)
+		require.False(t, gjson.GetBytes(normalized, "include").Exists())
+
+		compact := []byte(`{"model":"gpt-5.6-sol","reasoning":{"effort":"high"},"input":[{"type":"message","role":"user","content":"hi"}]}`)
+		normalizedCompact, _, err := normalizeOpenAIPassthroughOAuthBody(compact, true)
+		require.NoError(t, err)
+		require.False(t, gjson.GetBytes(normalizedCompact, "include").Exists())
+	})
+}

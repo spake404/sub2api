@@ -148,7 +148,8 @@ func TestCodexAccountIdentitySourceResolvesShadowAndOverwritesFailoverContext(t 
 		"token", true, "client-session", true,
 	)
 	require.NoError(t, err)
-	require.Equal(t, isolateOpenAIUpstreamSessionID(0, parent, "client-session"), req.Header.Get("session_id"))
+	require.Equal(t, resolveCodexUpstreamSessionUUID(0, parent, "client-session"), req.Header.Get("session_id"))
+	require.Equal(t, req.Header.Get("session_id"), req.Header.Get("session-id"))
 
 	next := &Account{ID: 19, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{
 		"chatgpt_account_id": "other-account",
@@ -212,7 +213,8 @@ func TestBuildUpstreamRequestOAuthHeaderOnlySession(t *testing.T) {
 		{name: "hyphen_priority", underscore: "other-session", hyphen: "client-session", seed: "client-session", rebuild: true},
 		{name: "cache_priority", underscore: "client-session", cache: "explicit-cache", seed: "explicit-cache", rebuild: true},
 		{name: "no_client_identity", rebuild: true},
-		{name: "ordinary_wire_unchanged", underscore: "client-session"},
+		{name: "ordinary_wire_hyphen_session", hyphen: "client-session", seed: "client-session"},
+		{name: "ordinary_wire_underscore_unchanged", underscore: "client-session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &OpenAIGatewayService{}
@@ -236,9 +238,11 @@ func TestBuildUpstreamRequestOAuthHeaderOnlySession(t *testing.T) {
 				require.Equal(t, original, c.Request.Header, "upstream projection must not mutate the client identity")
 				if tc.seed == "" {
 					require.Empty(t, req.Header.Get("session_id"))
+					require.Empty(t, req.Header.Get("session-id"))
 					require.Empty(t, req.Header.Get("conversation_id"), "do not reuse a provider pointer as client intent or identity")
 				} else {
-					require.Equal(t, isolateOpenAIUpstreamSessionID(keyID, account, tc.seed), req.Header.Get("session_id"))
+					require.Equal(t, resolveCodexUpstreamSessionUUID(keyID, account, tc.seed), req.Header.Get("session_id"))
+					require.Equal(t, req.Header.Get("session_id"), req.Header.Get("session-id"))
 					require.Equal(t, req.Header.Get("session_id"), req.Header.Get("conversation_id"))
 					require.NotEqual(t, tc.seed, req.Header.Get("session_id"))
 				}
@@ -362,10 +366,13 @@ func TestCodexForkKeepsParentPromptCacheKeyUpstream(t *testing.T) {
 			parentKey := gjson.GetBytes(parentBody, "prompt_cache_key").String()
 			require.NotEqual(t, "parent-session", parentKey, "the key is account-scoped")
 			require.Equal(t, gjson.GetBytes(parentBody, "client_metadata.session_id").String(), parentKey)
+			require.Equal(t, parentKey, parentHeader.Get("session-id"), "session-id header must match body prompt_cache_key")
+			require.Equal(t, parentKey, parentHeader.Get("session_id"))
 
 			forkHeader, forkBody := forward("parent-session", "fork-session")
 			require.Equal(t, parentKey, gjson.GetBytes(forkBody, "prompt_cache_key").String(),
 				"a fork keeps its parent's upstream cache key")
+			require.Equal(t, parentHeader.Get("session-id"), forkHeader.Get("session-id"))
 			require.Equal(t, parentHeader.Get("session_id"), forkHeader.Get("session_id"))
 			require.NotEqual(t,
 				gjson.GetBytes(parentBody, "client_metadata.session_id").String(),
@@ -377,5 +384,97 @@ func TestCodexForkKeepsParentPromptCacheKeyUpstream(t *testing.T) {
 			require.NotEqual(t, parentKey, gjson.GetBytes(customBody, "prompt_cache_key").String(),
 				"a caller-chosen key keeps its own namespace")
 		})
+	}
+}
+
+// TestCodexSubagentAndExcludeHeadersAlignedWithOfficialCodex verifies that
+// Codex-specific headers (`session-id`, `thread-id`, `x-codex-exclude`,
+// `x-openai-subagent`, `x-codex-parent-thread-id`) and `parent_thread_id` in
+// metadata are preserved and account-scoped on OAuth requests, while stripped
+// on non-Codex API-key requests.
+func TestCodexSubagentAndExcludeHeadersAlignedWithOfficialCodex(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := &OpenAIGatewayService{}
+	body := []byte(`{"model":"gpt-5.6-sol","stream":true,"prompt_cache_key":"parent-session","client_metadata":{"session_id":"child-session","thread_id":"child-thread","parent_thread_id":"parent-thread"}}`)
+
+	oauth := &Account{
+		ID:          701,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeOAuth,
+		Credentials: map[string]any{"chatgpt_account_id": "chatgpt-acc-701"},
+	}
+	apiKey := &Account{
+		ID:          702,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "sk-test"},
+	}
+
+	makeCtx := func() *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+		c.Set("api_key", &APIKey{ID: 55})
+		c.Request.Header.Set("User-Agent", "codex_cli_rs/0.172.0")
+		c.Request.Header.Set("originator", "codex_cli_rs")
+		c.Request.Header.Set("session-id", "parent-session")
+		c.Request.Header.Set("thread-id", "child-thread")
+		c.Request.Header.Set("x-codex-parent-thread-id", "parent-thread")
+		c.Request.Header.Set("x-openai-subagent", "guardian")
+		c.Request.Header.Set("x-codex-exclude", "tools")
+		c.Request.Header.Set("x-codex-turn-metadata", `{"session_id":"child-session","thread_id":"child-thread","parent_thread_id":"parent-thread","subagent_kind":"guardian"}`)
+		return c
+	}
+
+	wantParentSession := resolveCodexUpstreamSessionUUID(55, oauth, "parent-session")
+	wantParentThread := resolveCodexUpstreamIdentityUUID(55, oauth, "thread", "parent-thread")
+	wantChildThread := resolveCodexUpstreamIdentityUUID(55, oauth, "thread", "child-thread")
+
+	// 1. OAuth non-passthrough
+	c1 := makeCtx()
+	scopedBody, changed, err := applyCodexAccountIdentityClientMetadataRaw(body, oauth, 55, "parent-session")
+	require.NoError(t, err)
+	require.True(t, changed)
+	req1, err := svc.buildUpstreamRequest(context.Background(), c1, oauth, scopedBody, "tok", true, "parent-session", true)
+	require.NoError(t, err)
+	require.Equal(t, "tools", req1.Header.Get("x-codex-exclude"))
+	require.Equal(t, "guardian", req1.Header.Get("x-openai-subagent"))
+	require.Equal(t, wantParentSession, req1.Header.Get("session-id"))
+	require.Equal(t, wantParentSession, gjson.GetBytes(scopedBody, "prompt_cache_key").String())
+	require.Equal(t, wantChildThread, req1.Header.Get("thread-id"))
+	require.Equal(t, wantParentThread, req1.Header.Get("x-codex-parent-thread-id"))
+	require.Equal(t, wantParentThread, gjson.GetBytes(scopedBody, "client_metadata.parent_thread_id").String())
+	require.Equal(t, wantParentThread, gjson.Get(req1.Header.Get("x-codex-turn-metadata"), "parent_thread_id").String())
+
+	// 2. OAuth passthrough
+	c2 := makeCtx()
+	stageCodexRawPromptCacheKey(c2, "parent-session")
+	req2, err := svc.buildUpstreamRequestOpenAIPassthrough(context.Background(), c2, oauth, scopedBody, "tok")
+	require.NoError(t, err)
+	require.Equal(t, "tools", req2.Header.Get("x-codex-exclude"))
+	require.Equal(t, "guardian", req2.Header.Get("x-openai-subagent"))
+	require.Equal(t, wantParentSession, req2.Header.Get("session-id"))
+	require.Equal(t, wantChildThread, req2.Header.Get("thread-id"))
+	require.Equal(t, wantParentThread, req2.Header.Get("x-codex-parent-thread-id"))
+
+	// 3. OAuth WebSocket
+	c3 := makeCtx()
+	wsHeaders, _, err := svc.buildOpenAIWSHeaders(
+		context.Background(), c3, oauth, "tok",
+		OpenAIWSProtocolDecision{Transport: OpenAIUpstreamTransportResponsesWebsocketV2},
+		true, "", c3.Request.Header.Get("x-codex-turn-metadata"), "parent-session", "gpt-5.6-sol", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "tools", wsHeaders.Get("x-codex-exclude"))
+	require.Equal(t, "guardian", wsHeaders.Get("x-openai-subagent"))
+	require.Equal(t, wantParentSession, wsHeaders.Get("session-id"))
+	require.Equal(t, wantChildThread, wsHeaders.Get("thread-id"))
+	require.Equal(t, wantParentThread, wsHeaders.Get("x-codex-parent-thread-id"))
+
+	// 4. API-key account does NOT leak Codex-exclusive headers upstream
+	c4 := makeCtx()
+	req4, err := svc.buildUpstreamRequest(context.Background(), c4, apiKey, body, "sk-test", true, "", false)
+	require.NoError(t, err)
+	for _, hdr := range []string{"session-id", "thread-id", "x-codex-exclude", "x-openai-subagent", "x-codex-parent-thread-id"} {
+		require.Empty(t, req4.Header.Get(hdr), "API-key account must not forward %s", hdr)
 	}
 }

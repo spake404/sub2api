@@ -510,7 +510,14 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 
 	if promptCacheKey != "" {
 		if session := s.harvestPinnedSessionForModel(ctx, account, upstreamModel); session != "" {
+			upstreamReq.Header.Del("session-id")
 			upstreamReq.Header.Set("session_id", session)
+		} else if account.UsesOpenAICodexProtocol() {
+			apiKeyID := getAPIKeyIDFromContext(c)
+			identitySource := codexAccountIdentitySource(c, account)
+			sessionUUID := resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, promptCacheKey)
+			setCodexSessionHeaders(upstreamReq.Header, sessionUUID)
+			ensureCodexFallbackThreadHeader(upstreamReq.Header)
 		} else {
 			apiKeyID := getAPIKeyIDFromContext(c)
 			sessionKey := promptCacheKey
@@ -518,6 +525,11 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 				sessionKey = isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), promptCacheKey)
 			}
 			upstreamReq.Header.Set("session_id", generateSessionUUID(sessionKey))
+		}
+	}
+	if account.UsesOpenAICodexProtocol() && promptCacheKey != "" && upstreamReq.Header.Get(openAICodexTurnStateHeader) == "" {
+		if compatTurnState := s.getOpenAICompatSessionTurnState(ctx, c, account, promptCacheKey); compatTurnState != "" {
+			upstreamReq.Header.Set(openAICodexTurnStateHeader, compatTurnState)
 		}
 	}
 
@@ -585,6 +597,12 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 			return nil, foErr
 		}
 		return s.handleChatCompletionsErrorResponse(resp, c, account, billingModel)
+	}
+
+	if account.UsesOpenAICodexProtocol() && promptCacheKey != "" {
+		if turnState := strings.TrimSpace(resp.Header.Get(openAICodexTurnStateHeader)); turnState != "" {
+			s.bindOpenAICompatSessionTurnState(ctx, c, account, promptCacheKey, turnState)
+		}
 	}
 
 	// 9. Handle normal response

@@ -341,9 +341,10 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 		}
 		if codexResult.PromptCacheKey != "" {
 			promptCacheKey = codexResult.PromptCacheKey
+		} else if promptCacheKey != "" {
+			reqBody["prompt_cache_key"] = promptCacheKey
 		}
 		s.applyCodexAccountIdentityOrHarvestPinMap(ctx, account, codexAccountIdentitySource(c, account), apiKeyID, upstreamModel, reqBody, codexClientSessionID(c))
-		delete(reqBody, "prompt_cache_key")
 		if shouldAutoInjectPromptCacheKeyForCompat(upstreamModel) {
 			compatTurnState = s.getOpenAICompatSessionTurnState(ctx, c, account, promptCacheKey)
 		}
@@ -476,8 +477,16 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	// session key, ensuring different API keys produce different upstream sessions.
 	if account.Platform != PlatformGrok && promptCacheKey != "" {
 		if session := s.harvestPinnedSessionForModel(ctx, account, upstreamModel); session != "" {
+			upstreamReq.Header.Del("session-id")
 			upstreamReq.Header.Set("session_id", session)
 			upstreamReq.Header.Del("conversation_id")
+		} else if account.UsesOpenAICodexProtocol() {
+			isolatedSessionID := resolveCodexUpstreamSessionUUID(apiKeyID, codexAccountIdentitySource(c, account), promptCacheKey)
+			setCodexSessionHeaders(upstreamReq.Header, isolatedSessionID)
+			ensureCodexFallbackThreadHeader(upstreamReq.Header)
+			if upstreamReq.Header.Get("conversation_id") != "" {
+				upstreamReq.Header.Set("conversation_id", isolatedSessionID)
+			}
 		} else {
 			isolatedSessionID := generateSessionUUID(isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), promptCacheKey))
 			upstreamReq.Header.Set("session_id", isolatedSessionID)
@@ -491,7 +500,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 		// 清除身份头。真正发送前恢复完整 Codex 身份，避免 ChatGPT Codex 上游因缺失
 		// originator/OpenAI-Beta 返回 404（issue #3901）。
 		ensureCodexIdentityHeaders(upstreamReq.Header)
-		enforceCodexIdentityHeaders(upstreamReq.Header)
+		enforceCodexIdentityHeadersWithUA(upstreamReq.Header, s.codexIdentityOverrideUA(account))
 		logger.L().Debug("openai messages: upstream identity restored",
 			zap.Int64("account_id", account.ID),
 			zap.String("upstream_model", upstreamModel),
@@ -500,6 +509,9 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	}
 	if account.UsesOpenAICodexProtocol() && promptCacheKey != "" && strings.TrimSpace(c.GetHeader("conversation_id")) == "" {
 		upstreamReq.Header.Del("conversation_id")
+	}
+	if compatTurnState == "" && account.UsesOpenAICodexProtocol() && promptCacheKey != "" {
+		compatTurnState = s.getOpenAICompatSessionTurnState(ctx, c, account, promptCacheKey)
 	}
 	if compatTurnState != "" && upstreamReq.Header.Get("x-codex-turn-state") == "" {
 		upstreamReq.Header.Set("x-codex-turn-state", compatTurnState)

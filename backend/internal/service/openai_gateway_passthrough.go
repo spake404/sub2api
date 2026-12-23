@@ -27,7 +27,28 @@ import (
 	"go.uber.org/zap"
 )
 
-const openAIResponsesClientToolMappingContextKey = "openai_responses_client_tool_mapping"
+const (
+	openAIResponsesClientToolMappingContextKey = "openai_responses_client_tool_mapping"
+	codexRawPromptCacheKeyContextKey           = "codex_raw_prompt_cache_key"
+)
+
+func stageCodexRawPromptCacheKey(c *gin.Context, raw string) {
+	if c != nil {
+		c.Set(codexRawPromptCacheKeyContextKey, strings.TrimSpace(raw))
+	}
+}
+
+func stagedCodexRawPromptCacheKey(c *gin.Context) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	v, ok := c.Get(codexRawPromptCacheKeyContextKey)
+	if !ok {
+		return "", false
+	}
+	s, ok := v.(string)
+	return strings.TrimSpace(s), ok && strings.TrimSpace(s) != ""
+}
 
 func hasOpenAIResponsesClientToolMapping(mapping apicompat.ResponsesClientToolMapping) bool {
 	return len(mapping.CustomTools) > 0 || mapping.ToolSearch || len(mapping.NamespaceTools) > 0
@@ -202,6 +223,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			reqStream = false
 		}
 
+		stageCodexRawPromptCacheKey(c, gjson.GetBytes(body, "prompt_cache_key").String())
 		harvestModel := extractOpenAICodexTicketModel(body)
 		if harvestModel == "" {
 			harvestModel = normalizeOpenAICodexTicketModel(reqModel)
@@ -754,7 +776,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	if c != nil && c.Request != nil {
 		for key, values := range c.Request.Header {
 			lower := strings.ToLower(strings.TrimSpace(key))
-			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) {
+			if !isOpenAIPassthroughAllowedRequestHeader(lower, allowTimeoutHeaders) || (!account.UsesOpenAICodexProtocol() && isCodexExclusiveProtocolHeader(lower)) {
 				continue
 			}
 			for _, v := range values {
@@ -792,14 +814,19 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 		// only that token while preserving any independent beta negotiation.
 		stripOpenAILegacyResponsesBeta(req.Header)
 		promptCacheKey := strings.TrimSpace(gjson.GetBytes(body, "prompt_cache_key").String())
+		rawPromptCacheKey, hasStagedRawKey := stagedCodexRawPromptCacheKey(c)
 		req.Host = "chatgpt.com"
 		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, req.Header, account); err != nil {
 			return nil, fmt.Errorf("resolve chatgpt account headers: %w", err)
 		}
 		apiKeyID := getAPIKeyIDFromContext(c)
+		identitySource := codexAccountIdentitySource(c, account)
 		// 先保存客户端原始值，再做 compact 补充，避免后续统一隔离时读到已处理的值。
-		clientSessionID := strings.TrimSpace(req.Header.Get("session_id"))
+		clientSessionID := extractClientSessionID(req.Header)
 		clientConversationID := strings.TrimSpace(req.Header.Get("conversation_id"))
+		req.Header.Del("session-id")
+		req.Header.Del("session_id")
+		req.Header.Del("conversation_id")
 		if isOpenAIResponsesCompactPath(c) {
 			req.Header.Set("accept", "application/json")
 			if req.Header.Get("version") == "" {
@@ -814,22 +841,27 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 		if req.Header.Get("originator") == "" {
 			req.Header.Set("originator", resolveCodexOutboundIdentity("").originator)
 		}
-		// 用隔离后的 session 标识符覆盖客户端透传值，防止跨用户会话碰撞。
-		if clientSessionID == "" {
-			clientSessionID = promptCacheKey
-		}
-		if clientConversationID == "" {
-			clientConversationID = promptCacheKey
-		}
 		harvestSession := s.harvestPinnedSessionForModel(ctx, account, extractOpenAICodexTicketModel(body))
 		if harvestSession != "" {
 			req.Header.Set("session_id", harvestSession)
 		} else {
-			if clientSessionID != "" {
-				req.Header.Set("session_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), clientSessionID))
+			resolvedSessionUUID := ""
+			switch {
+			case clientSessionID != "":
+				resolvedSessionUUID = resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, clientSessionID)
+			case hasStagedRawKey:
+				resolvedSessionUUID = resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, rawPromptCacheKey)
+			case promptCacheKey != "":
+				resolvedSessionUUID = resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, promptCacheKey)
 			}
-			if clientConversationID != "" {
-				req.Header.Set("conversation_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), clientConversationID))
+			if resolvedSessionUUID != "" {
+				setCodexSessionHeaders(req.Header, resolvedSessionUUID)
+			}
+			switch {
+			case clientConversationID != "":
+				req.Header.Set("conversation_id", resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, clientConversationID))
+			case resolvedSessionUUID != "" && (hasStagedRawKey || promptCacheKey != ""):
+				req.Header.Set("conversation_id", resolvedSessionUUID)
 			}
 		}
 	} else if isOpenAIResponsesCompactPath(c) {
@@ -849,6 +881,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	}
 	if s.harvestPinnedSessionForModel(ctx, account, extractOpenAICodexTicketModel(body)) == "" {
 		applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
+		if account.UsesOpenAICodexProtocol() {
+			ensureCodexFallbackThreadHeader(req.Header)
+		}
 		applyStagedCodexFingerprintHeaders(c, account, req.Header)
 	}
 	// 终态收口：透传路径的 OAuth 与非透传完全一致，同样强制统一出站身份

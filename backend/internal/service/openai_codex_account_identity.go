@@ -102,6 +102,59 @@ func isolateOpenAIUpstreamSessionID(apiKeyID int64, account *Account, raw string
 	return fmt.Sprintf("%x", sum[:8])
 }
 
+// resolveCodexUpstreamSessionUUID derives a deterministic UUIDv4 for a Codex
+// session/cache key, matching the exact namespace used for prompt_cache_key and
+// client_metadata.session_id so that outbound `session-id` / `session_id`
+// headers and body cache keys never diverge.
+func resolveCodexUpstreamSessionUUID(apiKeyID int64, account *Account, raw string) string {
+	return resolveCodexUpstreamIdentityUUID(apiKeyID, account, "session", raw)
+}
+
+// resolveCodexUpstreamIdentityUUID derives a deterministic UUIDv4 for a Codex
+// identity kind ("session", "thread", "prompt-cache", etc.), falling back to
+// an API-key-scoped UUIDv4 when the account has no upstream credential namespace.
+func resolveCodexUpstreamIdentityUUID(apiKeyID int64, account *Account, kind, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if codexAccountIdentityNamespace(account) != "" {
+		return scopeCodexAccountIdentityValue(account, apiKeyID, kind, raw)
+	}
+	return deriveStableUUIDv4(fmt.Sprintf(
+		"sub2api:codex-account-identity:%s:user:%d:kind:%s:value:%s",
+		codexAccountIdentityNamespaceVersion,
+		apiKeyID,
+		kind,
+		raw,
+	))
+}
+
+// setCodexSessionHeaders writes the canonical hyphenated `session-id` header
+// expected by the ChatGPT/Codex Responses backend for cache affinity, alongside
+// `session_id` for legacy compatibility.
+func setCodexSessionHeaders(headers http.Header, sessionUUID string) {
+	sessionUUID = strings.TrimSpace(sessionUUID)
+	if headers == nil || sessionUUID == "" {
+		return
+	}
+	headers.Set("session-id", sessionUUID)
+	headers.Set("session_id", sessionUUID)
+}
+
+// ensureCodexFallbackThreadHeader populates `thread-id` from the resolved
+// outbound `session-id` when the caller did not supply an explicit `thread-id`.
+// Must run AFTER applyCodexAccountIdentityHeaders so the synthesized UUID is
+// not double-namespaced.
+func ensureCodexFallbackThreadHeader(headers http.Header) {
+	if headers == nil || strings.TrimSpace(headers.Get("thread-id")) != "" {
+		return
+	}
+	if sid := strings.TrimSpace(headers.Get("session-id")); sid != "" {
+		headers.Set("thread-id", sid)
+	}
+}
+
 func scopeCodexAccountIdentityValue(account *Account, apiKeyID int64, kind, raw string) string {
 	raw = strings.TrimSpace(raw)
 	namespace := codexAccountIdentityNamespace(account)
@@ -128,6 +181,8 @@ var codexAccountIdentityFields = []struct {
 	{name: "session-id", kind: "session"},
 	{name: "thread_id", kind: "thread"},
 	{name: "thread-id", kind: "thread"},
+	{name: "parent_thread_id", kind: "thread"},
+	{name: "x-codex-parent-thread-id", kind: "thread"},
 	{name: "turn_id", kind: "turn"},
 	{name: "turn-id", kind: "turn"},
 	{name: "window_id", kind: "window"},
@@ -135,8 +190,12 @@ var codexAccountIdentityFields = []struct {
 	{name: "x-client-request-id", kind: "request"},
 }
 
+func shouldApplyCodexAccountIdentity(account *Account) bool {
+	return account != nil && (account.UsesOpenAICodexProtocol() || codexAccountIdentityNamespace(account) != "")
+}
+
 func applyCodexAccountIdentityFields(values map[string]any, account *Account, apiKeyID int64) bool {
-	if values == nil || codexAccountIdentityNamespace(account) == "" {
+	if values == nil || !shouldApplyCodexAccountIdentity(account) {
 		return false
 	}
 	changed := false
@@ -145,7 +204,7 @@ func applyCodexAccountIdentityFields(values map[string]any, account *Account, ap
 		if !ok || strings.TrimSpace(raw) == "" {
 			continue
 		}
-		next := scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, raw)
+		next := resolveCodexUpstreamIdentityUUID(apiKeyID, account, field.kind, raw)
 		if next != raw {
 			values[field.name] = next
 			changed = true
@@ -179,17 +238,29 @@ func applyCodexAccountIdentityEmbeddedMetadata(values map[string]any, account *A
 // Codex derives the key from its session-id header, which matches
 // client_metadata.session_id except on an ephemeral fork such as thread/sample:
 // the fork names itself in the metadata but keeps its parent's header and key.
+// When the caller provided neither bodySessionID nor any session header (e.g.,
+// a plain /v1/responses request carrying only prompt_cache_key), prompt_cache_key
+// IS the sole session seed and must also use the "session" namespace so the
+// synthesized `session-id` header and body `prompt_cache_key` remain identical.
 func codexPromptCacheKeyKind(promptCacheKey, bodySessionID string, clientSessionIDs ...string) string {
+	hasAnyExplicitSession := strings.TrimSpace(bodySessionID) != ""
 	for _, sessionID := range append([]string{bodySessionID}, clientSessionIDs...) {
-		if strings.TrimSpace(sessionID) != "" && promptCacheKey == sessionID {
-			return "session"
+		trimmed := strings.TrimSpace(sessionID)
+		if trimmed != "" {
+			hasAnyExplicitSession = true
+			if promptCacheKey == trimmed {
+				return "session"
+			}
 		}
+	}
+	if !hasAnyExplicitSession {
+		return "session"
 	}
 	return "prompt-cache"
 }
 
 func applyCodexAccountIdentityClientMetadataMap(requestBody map[string]any, account *Account, apiKeyID int64, clientSessionIDs ...string) bool {
-	if requestBody == nil || codexAccountIdentityNamespace(account) == "" {
+	if requestBody == nil || !shouldApplyCodexAccountIdentity(account) {
 		return false
 	}
 	changed := applyCodexAccountIdentitySectionMap(requestBody, account, apiKeyID, clientSessionIDs...)
@@ -202,7 +273,7 @@ func applyCodexAccountIdentityClientMetadataMap(requestBody map[string]any, acco
 }
 
 func applyCodexAccountIdentitySectionMap(requestBody map[string]any, account *Account, apiKeyID int64, clientSessionIDs ...string) bool {
-	if requestBody == nil || codexAccountIdentityNamespace(account) == "" {
+	if requestBody == nil || !shouldApplyCodexAccountIdentity(account) {
 		return false
 	}
 	changed := false
@@ -219,7 +290,7 @@ func applyCodexAccountIdentitySectionMap(requestBody map[string]any, account *Ac
 	}
 	if raw, ok := requestBody["prompt_cache_key"].(string); ok && strings.TrimSpace(raw) != "" {
 		kind := codexPromptCacheKeyKind(raw, originalBodySessionID, clientSessionIDs...)
-		next := scopeCodexAccountIdentityValue(account, apiKeyID, kind, raw)
+		next := resolveCodexUpstreamIdentityUUID(apiKeyID, account, kind, raw)
 		if next != raw {
 			requestBody["prompt_cache_key"] = next
 			changed = true
@@ -232,7 +303,7 @@ func applyCodexAccountIdentitySectionMap(requestBody map[string]any, account *Ac
 // subobjects with gjson/sjson. The passthrough hot path never unmarshals the
 // potentially multi-megabyte request body.
 func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, apiKeyID int64, clientSessionIDs ...string) ([]byte, bool, error) {
-	if len(body) == 0 || codexAccountIdentityNamespace(account) == "" {
+	if len(body) == 0 || !shouldApplyCodexAccountIdentity(account) {
 		return body, false, nil
 	}
 	root := parseRawJSONView(body)
@@ -270,7 +341,7 @@ func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, a
 		if promptCacheKey := root.Get(prefix + "prompt_cache_key"); promptCacheKey.Type == gjson.String && strings.TrimSpace(promptCacheKey.String()) != "" {
 			raw := promptCacheKey.String()
 			kind := codexPromptCacheKeyKind(raw, originalBodySessionID, clientSessionIDs...)
-			scoped := scopeCodexAccountIdentityValue(account, apiKeyID, kind, raw)
+			scoped := resolveCodexUpstreamIdentityUUID(apiKeyID, account, kind, raw)
 			if scoped != raw {
 				rewritten, err := sjson.SetBytes(next, prefix+"prompt_cache_key", scoped)
 				if err != nil {
@@ -285,18 +356,19 @@ func applyCodexAccountIdentityClientMetadataRaw(body []byte, account *Account, a
 }
 
 func applyCodexAccountIdentityHeaders(headers http.Header, account *Account, apiKeyID int64) {
-	if headers == nil || codexAccountIdentityNamespace(account) == "" {
+	if headers == nil || !shouldApplyCodexAccountIdentity(account) {
 		return
 	}
 	for _, field := range codexAccountIdentityFields {
-		// Underscore session/conversation headers are rebuilt separately from the
-		// prompt cache key by each request builder.
-		if field.name == "session_id" {
+		// Session headers (`session-id` / `session_id`) are rebuilt separately
+		// by each request builder so they stay synchronized with prompt_cache_key
+		// and ephemeral fork parent affinity.
+		if field.name == "session_id" || field.name == "session-id" {
 			continue
 		}
 		raw := strings.TrimSpace(headers.Get(field.name))
 		if raw != "" {
-			headers.Set(field.name, scopeCodexAccountIdentityValue(account, apiKeyID, field.kind, raw))
+			headers.Set(field.name, resolveCodexUpstreamIdentityUUID(apiKeyID, account, field.kind, raw))
 		}
 	}
 	if raw := strings.TrimSpace(headers.Get(openAIWSTurnMetadataHeader)); raw != "" {

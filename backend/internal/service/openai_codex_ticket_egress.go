@@ -23,6 +23,9 @@ var boundCodexTicketForeignIdentityHeaders = []string{
 	"x-codex-installation-id",
 	"thread_id",
 	"thread-id",
+	"parent_thread_id",
+	"x-codex-parent-thread-id",
+	"x-openai-subagent",
 	"turn_id",
 	"turn-id",
 	"window_id",
@@ -35,6 +38,7 @@ var boundCodexTicketForeignIdentityHeaders = []string{
 // probe identity is already locked into the 292.
 var boundCodexTicketHarvestStrippedHeaders = []string{
 	"x-codex-beta-features",
+	"x-codex-exclude",
 	openAICodexRoutingHintHeader,
 	"accept-language",
 	responsesLiteHeaderKey,

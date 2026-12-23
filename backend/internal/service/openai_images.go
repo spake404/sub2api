@@ -1094,7 +1094,8 @@ func (s *OpenAIGatewayService) buildOpenAIImagesRequest(
 		}
 	}
 	for key, values := range c.Request.Header {
-		if !openaiPassthroughAllowedHeaders[strings.ToLower(key)] {
+		lower := strings.ToLower(key)
+		if !openaiPassthroughAllowedHeaders[lower] || (!account.UsesOpenAICodexProtocol() && isCodexExclusiveProtocolHeader(lower)) {
 			continue
 		}
 		for _, value := range values {

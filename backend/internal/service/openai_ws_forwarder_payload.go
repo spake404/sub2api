@@ -118,7 +118,13 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 			"session-id",
 			"thread-id",
 			"x-client-request-id",
+			"x-codex-exclude",
+			"x-codex-parent-thread-id",
+			"x-openai-subagent",
 		} {
+			if !account.UsesOpenAICodexProtocol() && (name == "x-codex-exclude" || name == "x-codex-parent-thread-id" || name == "x-openai-subagent") {
+				continue
+			}
 			if value := c.Request.Header.Get(name); strings.TrimSpace(value) != "" {
 				headers.Set(name, value)
 			}
@@ -133,14 +139,17 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 	// OAuth 账号：将 apiKeyID 混入 session 标识符，防止跨用户会话碰撞。
 	harvestSession := s.harvestPinnedSessionForModel(ctx, account, routingModel)
 	if harvestSession != "" {
+		headers.Del("session-id")
 		headers.Set("session_id", harvestSession)
 	} else if account != nil && account.UsesOpenAICodexProtocol() {
 		apiKeyID := getAPIKeyIDFromContext(c)
+		identitySource := codexAccountIdentitySource(c, account)
+		headers.Del("session-id")
 		if sessionResolution.SessionID != "" {
-			headers.Set("session_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.SessionID))
+			setCodexSessionHeaders(headers, resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, sessionResolution.SessionID))
 		}
 		if sessionResolution.ConversationID != "" {
-			headers.Set("conversation_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionResolution.ConversationID))
+			headers.Set("conversation_id", resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, sessionResolution.ConversationID))
 		}
 	} else {
 		if sessionResolution.SessionID != "" {
@@ -161,6 +170,9 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 	}
 	if harvestSession == "" {
 		applyCodexAccountIdentityHeaders(headers, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
+		if account != nil && account.UsesOpenAICodexProtocol() {
+			ensureCodexFallbackThreadHeader(headers)
+		}
 		applyStagedCodexFingerprintHeaders(c, account, headers)
 	}
 

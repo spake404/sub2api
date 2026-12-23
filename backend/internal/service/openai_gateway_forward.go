@@ -2373,10 +2373,11 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	// Whitelist passthrough headers
 	for key, values := range c.Request.Header {
 		lowerKey := strings.ToLower(key)
-		if openaiAllowedHeaders[lowerKey] {
-			for _, v := range values {
-				req.Header.Add(key, v)
-			}
+		if !openaiAllowedHeaders[lowerKey] || (!account.UsesOpenAICodexProtocol() && isCodexExclusiveProtocolHeader(lowerKey)) {
+			continue
+		}
+		for _, v := range values {
+			req.Header.Add(key, v)
 		}
 	}
 	// 客户端回带的 x-codex-turn-state 若已知由其他账号铸造（failover 换号），
@@ -2393,8 +2394,10 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 		compatMessagesBridge := isOpenAICompatMessagesBridgeContext(c) || isOpenAICompatMessagesBridgeBody(body)
 		// 清除客户端透传的 session 头，后续用隔离后的值重新设置，防止跨用户会话碰撞。
 		clientConversationID := strings.TrimSpace(req.Header.Get("conversation_id"))
+		clientHyphenSessionID := strings.TrimSpace(req.Header.Get("session-id"))
 		req.Header.Del("conversation_id")
 		req.Header.Del("session_id")
+		req.Header.Del("session-id")
 
 		if compatMessagesBridge {
 			req.Header.Del("OpenAI-Beta")
@@ -2404,8 +2407,12 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 			req.Header.Set("originator", resolveOpenAIUpstreamOriginator(c, isCodexCLI))
 		}
 		apiKeyID := getAPIKeyIDFromContext(c)
+		identitySource := codexAccountIdentitySource(c, account)
 		harvestSession := s.harvestPinnedSessionForModel(ctx, account, extractOpenAICodexTicketModel(body))
-		sessionSeed := promptCacheKey
+		sessionSeed := strings.TrimSpace(promptCacheKey)
+		if clientHyphenSessionID != "" && sessionSeed == "" {
+			sessionSeed = clientHyphenSessionID
+		}
 		if recovery := openAIAgentRecoveryFromContext(ctx); recovery != nil && recovery.omittedHistory && sessionSeed == "" && !isOpenAIResponsesCompactPath(c) {
 			// An authorized readable rebuild needs a new upstream namespace even
 			// for header-only clients. Use the ORIGINAL client identity, never an
@@ -2419,8 +2426,11 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 				req.Header.Set("version", CodexCanonicalClientVersion())
 			}
 			if harvestSession == "" {
-				compactSession := resolveOpenAICompactSessionID(c)
-				req.Header.Set("session_id", isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), compactSession))
+				compactSeed := sessionSeed
+				if compactSeed == "" {
+					compactSeed = resolveOpenAICompactSessionID(c)
+				}
+				setCodexSessionHeaders(req.Header, resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, compactSeed))
 			}
 		} else {
 			req.Header.Set("accept", "text/event-stream")
@@ -2428,10 +2438,10 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 		if harvestSession != "" {
 			req.Header.Set("session_id", harvestSession)
 		} else if sessionSeed != "" {
-			isolated := isolateOpenAIUpstreamSessionID(apiKeyID, codexAccountIdentitySource(c, account), sessionSeed)
-			req.Header.Set("session_id", isolated)
+			isolatedUUID := resolveCodexUpstreamSessionUUID(apiKeyID, identitySource, sessionSeed)
+			setCodexSessionHeaders(req.Header, isolatedUUID)
 			if !compatMessagesBridge || clientConversationID != "" {
-				req.Header.Set("conversation_id", isolated)
+				req.Header.Set("conversation_id", isolatedUUID)
 			}
 		}
 	} else if isOpenAIResponsesCompactPath(c) {
@@ -2456,6 +2466,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	// 同一组 Codex IDs 发送给另一份 OAuth 凭据。可选指纹收敛随后仍可覆盖这些值。
 	if s.harvestPinnedSessionForModel(ctx, account, extractOpenAICodexTicketModel(body)) == "" {
 		applyCodexAccountIdentityHeaders(req.Header, codexAccountIdentitySource(c, account), getAPIKeyIDFromContext(c))
+		if account.UsesOpenAICodexProtocol() {
+			ensureCodexFallbackThreadHeader(req.Header)
+		}
 		applyStagedCodexFingerprintHeaders(c, account, req.Header)
 	}
 
