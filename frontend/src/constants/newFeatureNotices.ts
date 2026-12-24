@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   emailCodeProtection: 'email-code-abuse-protection-v1',
+  turnstileLoginRechargeExemption: 'turnstile-login-recharge-exemption-v1',
   fundsLedger: 'channel-funds-ledger-20261221',
   userRechargeRecords: 'user-recharge-history-20261221',
   announcementHeader: 'announcement-header-ticker-v1',
