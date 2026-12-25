@@ -192,4 +192,5 @@ export const NEW_FEATURE_NOTICES = {
   openaiAutoResetWindows: 'openai-auto-reset-windows-v1',
   globalPriceCatalog: 'global-model-price-catalog-v1',
   catfkRecharge: 'native-catfk-recharge-v1',
+  affiliateRefundReversal: 'affiliate-refund-reversal-v1',
 } as const

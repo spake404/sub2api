@@ -133,7 +133,7 @@
         </section>
 
         <!-- 4-Column Horizontal Stats & Transfer Strip -->
-        <section v-if="showRechargeRebate || detail.aff_quota > 0 || detail.aff_frozen_quota > 0" class="affiliate-stats-strip grid grid-cols-1 divide-y divide-dashed divide-[var(--ed-border-strong)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+        <section v-if="showRechargeRebate || (detail.aff_quota ?? 0) !== 0 || (detail.aff_frozen_quota ?? 0) > 0" class="affiliate-stats-strip grid grid-cols-1 divide-y divide-dashed divide-[var(--ed-border-strong)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           <div class="px-2 py-5 sm:px-5">
             <p class="text-xs font-medium text-[var(--ed-text-muted)]">{{ t('affiliate.stats.invitedUsers') }}</p>
             <p class="editorial-serif editorial-tabular mt-3 text-3xl font-medium text-[var(--ed-text)]">
@@ -176,8 +176,8 @@
               <Icon v-if="transferring" name="refresh" size="sm" class="animate-spin" />
               <span>{{ transferring ? t('affiliate.transfer.transferring') : t('affiliate.transfer.button') }}</span>
             </button>
-            <p v-if="detail.aff_quota <= 0" class="mt-2 text-[11px] text-[var(--ed-text-muted)]">
-              {{ t('affiliate.transfer.empty') }}
+            <p v-if="detail.aff_quota <= 0" class="mt-2 text-[11px]" :class="detail.aff_quota < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--ed-text-muted)]'">
+              {{ detail.aff_quota < 0 ? t('affiliate.transfer.debt', { amount: formatCurrency(-detail.aff_quota) }) : t('affiliate.transfer.empty') }}
             </p>
           </div>
         </section>
