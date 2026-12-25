@@ -7,15 +7,18 @@
     ]"
   >
     <!-- Logo/Brand -->
-    <div class="sidebar-header" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
+    <div class="sidebar-header overflow-visible" :class="{ 'sidebar-header-collapsed': sidebarCollapsed }">
       <!-- Custom Logo or Default Logo -->
-      <router-link
-        :to="homePath"
-        class="sidebar-logo flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl shadow-glow transition-opacity hover:opacity-80"
-        @click="handleMenuItemClick(homePath)"
-      >
-        <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
-      </router-link>
+      <div class="relative shrink-0">
+        <router-link
+          :to="homePath"
+          class="sidebar-logo flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl shadow-glow transition-opacity hover:opacity-80"
+          @click="handleMenuItemClick(homePath)"
+        >
+          <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+        </router-link>
+        <WinterSantaHat size="md" />
+      </div>
       <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
         <router-link
           :to="homePath"
@@ -24,8 +27,13 @@
         >
           {{ siteName }}
         </router-link>
-        <!-- Version Badge -->
-        <VersionBadge :version="siteVersion" />
+        <!-- Version Badge + Winter Edition Badge -->
+        <div class="flex items-center gap-1.5">
+          <VersionBadge :version="siteVersion" />
+          <span v-if="showHatsAndBadges && !sidebarCollapsed" class="winter-version-pill" title="圣诞冬日限定主题季">
+            🎄 冬日季
+          </span>
+        </div>
       </div>
     </div>
 
@@ -277,6 +285,8 @@ import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore, useSupportTicketStore } from '@/stores'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import WinterSantaHat from '@/components/winter/WinterSantaHat.vue'
+import { useWinterTheme } from '@/composables/useWinterTheme'
 import FeatureSearch from './FeatureSearch.vue'
 import CustomerSidebarSummary from './customer/CustomerSidebarSummary.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
@@ -348,6 +358,7 @@ const showCustomerNavigation = computed(() => !isAdmin.value && !appStore.backen
 const sidebarNavRef = ref<HTMLElement | null>(null)
 // Follows the real `dark` class on <html>; main.ts applies the saved choice or the site default.
 const { isDark, toggle: toggleTheme } = useSiteColorMode()
+const { showHatsAndBadges } = useWinterTheme()
 
 const homePath = computed(() => (
   isAdmin.value ? '/admin/dashboard' : authStore.isObserver ? '/admin/accounts' : '/dashboard'

@@ -14,10 +14,13 @@
 
     <div v-show="!(activePane === 'home' && hasHomeContent)" class="hf-app">
       <!-- ======================== TOP HEADER: BRAND + 5 DESENSITIZED KPIs + CLEAN NAV ======================== -->
-      <header class="hf-header">
+      <header class="hf-header relative">
         <div class="brand">
-          <div class="brand-avatar">
-            <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+          <div class="relative shrink-0">
+            <div class="brand-avatar">
+              <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+            </div>
+            <WinterSantaHat size="md" />
           </div>
           <div class="brand-txt">
             <h1>{{ displaySiteName }}</h1>
@@ -70,6 +73,7 @@
           <router-link v-if="isAuthenticated" :to="dashboardPath" class="hbtn teal-act">
             控制台 →
           </router-link>
+          <WinterToggleButton portal />
           <div class="hf-theme-seg" role="group" aria-label="主题模式">
             <button
               type="button"
@@ -92,6 +96,7 @@
             ◎ 光环配色
           </button>
         </div>
+        <WinterGarlandBar />
       </header>
 
       <!-- ======================== CENTER STAGE: GIANT HALO RING + LEFT SPHERE CABIN ======================== -->
@@ -158,7 +163,7 @@
         </div>
 
         <!-- LEFT SPHERE CORE CABIN (Equal-Height CSS Grid Stack -> 0.00px Shift + Hacker Dissolve/Rebuild) -->
-        <aside ref="cabinDockRef" class="hf-cabin">
+        <aside ref="cabinDockRef" class="hf-cabin" data-winter-snow-cap>
           <div class="v1-crown-bar"></div>
           <i class="v1-corner tl"></i>
           <i class="v1-corner tr"></i>
@@ -192,8 +197,11 @@
             <div ref="paneHomeRef" class="hud-pane-home">
               <div>
                 <div class="v1-hero-head" data-hmod>
-                  <div class="v1-avatar-box">
-                    <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+                  <div class="relative shrink-0">
+                    <div class="v1-avatar-box">
+                      <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+                    </div>
+                    <WinterSantaHat size="lg" />
                   </div>
                   <div class="v1-hero-titles">
                     <div class="hud-title" data-hacker-txt>{{ displaySiteName }}</div>
@@ -329,8 +337,11 @@
             <!-- ======================== /LOGIN PANE ======================== -->
             <div ref="paneLoginRef" class="hud-pane-login">
               <div class="v1-hero-head" data-hmod style="margin-bottom: 0">
-                <div class="v1-avatar-box">
-                  <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+                <div class="relative shrink-0">
+                  <div class="v1-avatar-box">
+                    <img :src="displayLogo" alt="Logo" @error="onLogoError" />
+                  </div>
+                  <WinterSantaHat size="lg" />
                 </div>
                 <div class="v1-hero-titles">
                   <div
@@ -590,6 +601,9 @@ import { useMediaQuery } from '@vueuse/core'
 import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
+import WinterSantaHat from '@/components/winter/WinterSantaHat.vue'
+import WinterGarlandBar from '@/components/winter/WinterGarlandBar.vue'
+import WinterToggleButton from '@/components/winter/WinterToggleButton.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
 import {

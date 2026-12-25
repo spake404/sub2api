@@ -10,10 +10,32 @@
       <Icon name="chevronLeft" size="sm" aria-hidden="true" />
     </button>
 
-    <section class="card p-4 sm:p-6">
+    <section class="card relative p-4 sm:p-6">
+      <!-- Holly Leaves & Triple Berries Festive Corner Ornament -->
+      <span
+        v-if="showHatsAndBadges"
+        class="pointer-events-none absolute -right-1.5 -top-2 z-10 select-none"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 36 30" class="h-7 w-8 drop-shadow-[0_2px_3px_rgba(15,23,42,0.18)]" fill="none">
+          <path d="M17 15C11 9 4 10 2 16C7 17.5 11 21 16.5 18Z" fill="#15803d" stroke="#14532d" stroke-width="0.9" />
+          <path d="M19 15C25 8.5 32 10 34.5 15.8C29.5 17.8 25 21.2 19.5 18Z" fill="#16a34a" stroke="#14532d" stroke-width="0.9" />
+          <path d="M18 14C15 7 18 2 22 2.5C22.8 7 21 11 18 14Z" fill="#15803d" stroke="#14532d" stroke-width="0.8" />
+          <circle cx="15.8" cy="17.2" r="3.1" fill="#e11d48" />
+          <circle cx="20.4" cy="17.0" r="3.0" fill="#be123c" />
+          <circle cx="18.1" cy="13.6" r="3.2" fill="#f43f5e" />
+          <circle cx="17.2" cy="12.7" r="0.95" fill="rgba(255,255,255,0.8)" />
+        </svg>
+      </span>
       <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="text-[15px] font-semibold tracking-tight">{{ t('editorial.journal.title') }}</h2>
+          <span
+            v-if="showHatsAndBadges"
+            class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            🎁 第7天圣诞礼盒加赠
+          </span>
         </div>
         <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--ed-text-secondary)]">
           <time :datetime="today" class="editorial-tabular text-[var(--ed-text-muted)]">{{ displayDate }} · UTC+8</time>
@@ -64,7 +86,13 @@
                   'journal-tile-stamp': stampedDay === day
                 }"
               >
-                <Icon v-if="day === normalCycleDays && normalCycleDays > 1" name="gift" size="sm" aria-hidden="true" />
+                <template v-if="day === normalCycleDays && normalCycleDays > 1">
+                  <span v-if="showHatsAndBadges" class="relative inline-flex items-center justify-center" title="第7天圣诞限定礼盒">
+                    <Icon name="gift" size="sm" aria-hidden="true" />
+                    <span class="pointer-events-none absolute -right-2 -top-2 text-[9px] leading-none">✨</span>
+                  </span>
+                  <Icon v-else name="gift" size="sm" aria-hidden="true" />
+                </template>
                 <template v-else>{{ day }}</template>
               </li>
             </ol>
@@ -182,8 +210,10 @@ import Icon from '@/components/icons/Icon.vue'
 import { checkinAPI, type WebCheckinStatus, type WorkbenchActivity } from '@/api/checkin'
 import { useAppStore, useAuthStore } from '@/stores'
 import { workbenchDate } from '@/composables/useWorkbenchPreferences'
+import { useWinterTheme } from '@/composables/useWinterTheme'
 
 const { t, locale } = useI18n()
+const { showHatsAndBadges } = useWinterTheme()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 

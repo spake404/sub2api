@@ -15,7 +15,8 @@
       <AppHeader />
 
       <!-- Main Content -->
-      <main class="p-4 md:p-6 lg:p-8">
+      <main class="relative p-4 md:p-6 lg:p-8">
+        <WinterPageAccent />
         <slot />
       </main>
     </div>
@@ -39,6 +40,7 @@ import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
+import WinterPageAccent from '@/components/winter/WinterPageAccent.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
 import { sanitizeUrl } from '@/utils/url'

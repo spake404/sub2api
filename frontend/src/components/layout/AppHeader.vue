@@ -66,6 +66,8 @@
           <span class="hidden sm:inline">{{ t('nav.modelOverview') }}</span>
         </router-link>
 
+        <WinterToggleButton />
+
         <ThemePicker />
 
         <!-- Language Switcher -->
@@ -115,14 +117,17 @@
             class="flex items-center gap-2 rounded-xl p-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
             :aria-label="t('common.userMenu')"
           >
-            <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
-              <img
-                v-if="avatarUrl"
-                :src="avatarUrl"
-                :alt="displayName"
-                class="h-full w-full object-cover"
-              >
-              <span v-else>{{ userInitials }}</span>
+            <div class="relative h-8 w-8 shrink-0">
+              <div class="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium text-white shadow-sm">
+                <img
+                  v-if="avatarUrl"
+                  :src="avatarUrl"
+                  :alt="displayName"
+                  class="h-full w-full object-cover"
+                >
+                <span v-else>{{ userInitials }}</span>
+              </div>
+              <WinterHollyWreath />
             </div>
             <div class="hidden text-left md:block">
               <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -275,11 +280,15 @@
         </div>
       </div>
     </div>
+    <WinterGarlandBar />
   </header>
 </template>
 
 <script setup lang="ts">
 import ThemePicker from './ThemePicker.vue'
+import WinterToggleButton from '@/components/winter/WinterToggleButton.vue'
+import WinterGarlandBar from '@/components/winter/WinterGarlandBar.vue'
+import WinterHollyWreath from '@/components/winter/WinterHollyWreath.vue'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'

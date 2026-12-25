@@ -5,6 +5,7 @@ import router from './router'
 import i18n, { initI18n } from './i18n'
 import { useAppStore } from '@/stores/app'
 import { applySiteTheme } from '@/composables/useSiteTheme'
+import { useWinterTheme } from '@/composables/useWinterTheme'
 import { updateFavicon } from '@/utils/branding'
 import { isIOSDevice } from '@/utils/device'
 import './style.css'
@@ -25,6 +26,8 @@ function initIOSViewportZoomFix() {
 
 async function bootstrap() {
   initIOSViewportZoomFix()
+  useWinterTheme()
+
 
   const app = createApp(App)
   const pinia = createPinia()

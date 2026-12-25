@@ -3,7 +3,16 @@
     <header class="flex flex-col items-start gap-3 px-1">
       <div>
         <h1 class="editorial-serif text-4xl font-semibold tracking-tight sm:text-[52px] sm:leading-[1.12]">{{ t('editorial.title') }}</h1>
-        <p class="mt-1.5 break-all text-base text-[var(--ed-text-secondary)]">{{ t('editorial.welcome', { name: user?.username || user?.email || '' }) }}</p>
+        <div class="mt-1.5 flex flex-wrap items-center gap-2.5">
+          <p class="break-all text-base text-[var(--ed-text-secondary)]">{{ t('editorial.welcome', { name: user?.username || user?.email || '' }) }}</p>
+          <span
+            v-if="showHatsAndBadges"
+            class="inline-flex items-center gap-1 rounded-full border border-emerald-700/20 bg-gradient-to-r from-emerald-50/90 to-rose-50/80 px-2.5 py-0.5 text-xs font-medium text-emerald-900 dark:border-emerald-400/25 dark:from-emerald-950/45 dark:to-rose-950/35 dark:text-emerald-200"
+          >
+            <span aria-hidden="true">🎄</span>
+            <span>圣诞与冬日安康 · 愿今日灵感如雪轻盈</span>
+          </span>
+        </div>
       </div>
       <dl class="editorial-tabular flex flex-wrap items-end gap-x-8 gap-y-2 sm:gap-x-10">
         <div>
@@ -118,6 +127,7 @@ import UserDashboardQuickActions from './UserDashboardQuickActions.vue'
 import UserDashboardRecentUsage from './UserDashboardRecentUsage.vue'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
+import { useWinterTheme } from '@/composables/useWinterTheme'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { formatTokensK as formatTokens } from '@/utils/format'
 import type { UserWorkbenchStats } from '@/api/usage'
@@ -153,6 +163,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const { prefs } = useWorkbenchPreferences()
+const { showHatsAndBadges } = useWinterTheme()
 const { stats: summaryStats } = useCustomerSummary()
 const rankExpanded = ref(false)
 const yesterdayRanks = computed(() => (summaryStats.value?.usage_discount_ranks ?? []).filter(rank => Number.isSafeInteger(rank.rank) && rank.rank > 0))

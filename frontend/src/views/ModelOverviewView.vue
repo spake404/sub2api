@@ -1,7 +1,8 @@
 <template>
   <component :is="isEmbedded ? AppLayout : 'div'" class="bg-[var(--ed-bg)]">
     <PlazaNavBar v-if="!isEmbedded" />
-    <section class="mx-auto max-w-7xl space-y-6 bg-[var(--ed-bg)] text-[var(--ed-text)]" :class="{ 'min-h-screen px-4 py-6 sm:px-6 lg:px-8 lg:py-8': !isEmbedded }">
+    <section class="relative mx-auto max-w-7xl space-y-6 bg-[var(--ed-bg)] text-[var(--ed-text)]" :class="{ 'min-h-screen px-4 py-6 sm:px-6 lg:px-8 lg:py-8': !isEmbedded }">
+      <WinterPageAccent v-if="!isEmbedded" />
       <header class="space-y-4 border-b border-[var(--ed-border-strong)] pb-5">
         <div ref="titleRow" class="flex items-center justify-between gap-3">
           <h1 class="editorial-serif text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelOverview.title') }}</h1>
@@ -127,6 +128,7 @@ import { useElementSize, useWindowSize } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import WinterPageAccent from '@/components/winter/WinterPageAccent.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelOverviewCreateKeyModal from '@/components/modelOverview/ModelOverviewCreateKeyModal.vue'
