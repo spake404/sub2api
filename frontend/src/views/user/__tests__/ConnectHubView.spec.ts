@@ -5,6 +5,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { ApiKey, Group } from '@/types'
 import ConnectHubView from '../ConnectHubView.vue'
+import ConnectCreateKeyModal from '@/components/connect/ConnectCreateKeyModal.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
@@ -56,7 +57,7 @@ async function render(url = '/connect', pinia = createPinia()) {
   const wrapper = mount(ConnectHubView, {
     global: {
       plugins: [pinia, router],
-      stubs: { AppLayout: { template: '<main><slot /></main>' }, UseKeyModal: true }
+      stubs: { AppLayout: { template: '<main><slot /></main>' }, UseKeyModal: true, ConnectCreateKeyModal: true }
     }
   })
   await flushPromises()
@@ -220,9 +221,20 @@ describe('Connection hub (two-step redesign + native Key API security)', () => {
     expect(mocks.list).toHaveBeenCalledTimes(1)
   })
 
-  it('links to the existing create form with a fixed return target', async () => {
-    const { wrapper } = await render()
-    expect(wrapper.get('[data-testid="connect-create"]').attributes('href')).toBe('/keys?create=1&returnTo=connect')
+  it('opens an inline create-key dialog without leaving /connect and auto-selects the created Key', async () => {
+    const { wrapper, router } = await render()
+    const created = key(108, 'openai', { name: 'New Inline Key' })
+    expect(wrapper.getComponent(ConnectCreateKeyModal).props('show')).toBe(false)
+
+    await wrapper.get('[data-testid="connect-create"]').trigger('click')
+    expect(router.currentRoute.value.path).toBe('/connect')
+    expect(wrapper.getComponent(ConnectCreateKeyModal).props('show')).toBe(true)
+
+    wrapper.getComponent(ConnectCreateKeyModal).vm.$emit('created', created)
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/connect')
+    expect((wrapper.get('select#connect-key').element as HTMLSelectElement).value).toBe('108')
+    expect(wrapper.html()).not.toContain('fixture-only')
   })
 
   it('persists administrator notice dismissal without hiding future announcements', async () => {

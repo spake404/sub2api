@@ -381,9 +381,9 @@
           <h2 id="connect-key-heading" class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('connectHub.step2Title') }}
           </h2>
-          <RouterLink :to="{ path: '/keys', query: { create: '1', returnTo: 'connect' } }" class="btn btn-primary min-h-11" data-testid="connect-create">
+          <button type="button" class="btn btn-primary min-h-11" data-testid="connect-create" @click="showCreateModal = true">
             {{ t('connectHub.createKey') }}
-          </RouterLink>
+          </button>
         </div>
 
         <form class="flex gap-2" @submit.prevent="page = 1; loadKeys()">
@@ -683,6 +683,14 @@
         </div>
       </section>
 
+      <ConnectCreateKeyModal
+        :show="showCreateModal"
+        :multi-group-enabled="multiGroupEnabled"
+        :initial-provider="preferredCreateProvider"
+        @close="showCreateModal = false"
+        @created="handleKeyCreated"
+      />
+
       <UseKeyModal
         v-if="showManual && selectedKey && canConfigure"
         :show="showManual"
@@ -704,6 +712,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import ConnectAgentGrid from '@/components/connect/ConnectAgentGrid.vue'
 import ConnectDownloadBlock from '@/components/connect/ConnectDownloadBlock.vue'
+import ConnectCreateKeyModal from '@/components/connect/ConnectCreateKeyModal.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -743,6 +752,7 @@ import {
 } from '@/utils/ccswitchImport'
 import { buildMagpieImportLink } from '@/utils/magpieImport'
 import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
+import type { KeyGroupProvider } from '@/utils/keyGroupProviders'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -755,6 +765,7 @@ const settings = ref<Awaited<ReturnType<typeof authAPI.getPublicSettings>> | nul
 const selectedClient = ref<ConnectClient>('codex')
 const importMethod = ref<ConnectImportMethod>('magpie')
 const selectedKeyId = ref<number | null>(null)
+const showCreateModal = ref(false)
 const showManual = ref(false)
 const ccClient = ref<CcSwitchClientType>('codex-http')
 const magpieImportAttempted = ref(false)
@@ -793,6 +804,12 @@ const clientCards = computed(() =>
 
 const guide = computed(() => CONNECT_GUIDES[selectedClient.value])
 const showCcSwitch = computed(() => !settings.value?.hide_ccs_import_button)
+const multiGroupEnabled = computed(() => settings.value?.api_key_multi_group_enabled !== false)
+const preferredCreateProvider = computed<KeyGroupProvider>(() => {
+  if (selectedClient.value === 'claude') return 'anthropic'
+  if (selectedClient.value === 'antigravity') return 'other'
+  return 'openai'
+})
 const selectedKey = computed(() => keys.value.find((key) => key.id === selectedKeyId.value))
 const firstUsableKey = computed(() => keys.value.find((key) => isConnectKeyUsable(key)))
 const canConfigure = computed(
@@ -993,6 +1010,7 @@ watch(
     keys.value = []
     settings.value = null
     selectedKeyId.value = null
+    showCreateModal.value = false
     showManual.value = false
     magpieImportAttempted.value = false
     ccImportAttempted.value = false
@@ -1023,6 +1041,27 @@ onUnmounted(() => {
   keys.value = []
   settings.value = null
 })
+
+async function handleKeyCreated(createdKey: ApiKey) {
+  let hydrated = createdKey
+  if (!hydrated.group && auth.user?.id) {
+    try {
+      hydrated = await keysAPI.getById(createdKey.id)
+    } catch {
+      hydrated = createdKey
+    }
+  }
+  const existingIndex = keys.value.findIndex((item) => item.id === hydrated.id)
+  if (existingIndex >= 0) {
+    keys.value.splice(existingIndex, 1, hydrated)
+  } else {
+    keys.value = [hydrated, ...keys.value]
+    total.value += 1
+  }
+  if (isConnectKeyUsable(hydrated)) {
+    selectedKeyId.value = hydrated.id
+  }
+}
 
 function openManual() {
   if (canConfigure.value && selectedKey.value && isConnectKeyUsable(selectedKey.value)) {
