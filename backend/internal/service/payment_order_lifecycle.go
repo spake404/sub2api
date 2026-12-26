@@ -131,6 +131,37 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 }
 
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
+	if psStringValue(o.ProviderKey) == "liandong" {
+		now := time.Now().Unix()
+		_, _ = s.entClient.ExecContext(ctx, `UPDATE liandong_tasks SET cancel_req=TRUE,due_sec=$1 WHERE payment_order_id=$2 AND phase='pending'`, now, o.ID)
+		_, _ = s.entClient.ExecContext(ctx, `UPDATE liandong_tasks SET phase='closed' WHERE payment_order_id=$1 AND phase='queued'`, o.ID)
+		deadline := time.NewTimer(9 * time.Second)
+		defer deadline.Stop()
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			rows, err := s.entClient.QueryContext(ctx, `SELECT phase FROM liandong_tasks WHERE payment_order_id=$1`, o.ID)
+			if err != nil {
+				return "", err
+			}
+			var phase string
+			found := rows.Next() && rows.Scan(&phase) == nil
+			rows.Close()
+			if !found || phase == "closed" {
+				break
+			}
+			if phase == "paid" || phase == "redeemed" {
+				return checkPaidResultAlreadyPaid, nil
+			}
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-deadline.C:
+				return "", infraerrors.Conflict("PAYMENT_NOT_CANCELLABLE", "正在向微信收银台核对支付结果，请稍后刷新")
+			case <-ticker.C:
+			}
+		}
+	}
 	if o.PaymentTradeNo != "" || o.PaymentType != "" {
 		embedded := psStringValue(o.ProviderKey) == payment.TypeBEpusdt &&
 			psSnapshotStringValue(o.ProviderSnapshot["collection_mode"]) == "embedded"
@@ -483,7 +514,11 @@ func normalizeOrderLookupOutTradeNo(raw string) (string, error) {
 
 func (s *PaymentService) ExpireTimedOutOrders(ctx context.Context) (int, error) {
 	now := time.Now()
-	orders, err := s.entClient.PaymentOrder.Query().Where(paymentorder.StatusEQ(OrderStatusPending), paymentorder.ExpiresAtLTE(now)).All(ctx)
+	orders, err := s.entClient.PaymentOrder.Query().Where(
+		paymentorder.StatusEQ(OrderStatusPending),
+		paymentorder.ExpiresAtLTE(now),
+		paymentorder.Or(paymentorder.ProviderKeyIsNil(), paymentorder.ProviderKeyNEQ("liandong")),
+	).All(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("query expired: %w", err)
 	}

@@ -183,6 +183,7 @@ type SystemSettings struct {
 	TablePageSizeOptions        []int            `json:"table_page_size_options"`
 	CatfkEnabled                bool             `json:"catfk_enabled"`
 	CatfkShopURL                string           `json:"catfk_shop_url"`
+	LiandongDisplayName         string           `json:"liandong_display_name,omitempty"`
 	CustomMenuItems             []CustomMenuItem `json:"custom_menu_items"`
 	CustomEndpoints             []CustomEndpoint `json:"custom_endpoints"`
 

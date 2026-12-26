@@ -277,6 +277,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		TablePageSizeOptions:                                   settings.TablePageSizeOptions,
 		CatfkEnabled:                                           settings.CatfkEnabled,
 		CatfkShopURL:                                           settings.CatfkShopURL,
+		LiandongDisplayName:                                    settings.LiandongDisplayName,
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(settings.CustomMenuItems),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(settings.CustomEndpoints),
 		DefaultConcurrency:                                     settings.DefaultConcurrency,

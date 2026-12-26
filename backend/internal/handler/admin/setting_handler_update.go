@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -192,6 +193,7 @@ type UpdateSettingsRequest struct {
 	TablePageSizeOptions        []int                 `json:"table_page_size_options"`
 	CatfkEnabled                *bool                 `json:"catfk_enabled"`
 	CatfkShopURL                *string               `json:"catfk_shop_url"`
+	LiandongDisplayName         *string               `json:"liandong_display_name"`
 	CustomMenuItems             *[]dto.CustomMenuItem `json:"custom_menu_items"`
 	CustomEndpoints             *[]dto.CustomEndpoint `json:"custom_endpoints"`
 
@@ -1535,6 +1537,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		maxMenuItemIDLen      = 32
 	)
 
+	liandongName := previousSettings.LiandongDisplayName
+	if req.LiandongDisplayName != nil {
+		liandongName = strings.TrimSpace(*req.LiandongDisplayName)
+		if utf8.RuneCountInString(liandongName) > 32 || strings.IndexFunc(liandongName, unicode.IsControl) >= 0 {
+			response.BadRequest(c, "Invalid channel display name")
+			return
+		}
+	}
 	catfkEnabled := previousSettings.CatfkEnabled
 	if req.CatfkEnabled != nil {
 		catfkEnabled = *req.CatfkEnabled
@@ -1956,6 +1966,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TablePageSizeOptions:                   req.TablePageSizeOptions,
 		CatfkEnabled:                           catfkEnabled,
 		CatfkShopURL:                           catfkShopURL,
+		LiandongDisplayName:                    liandongName,
 		CustomMenuItems:                        customMenuJSON,
 		CustomEndpoints:                        customEndpointsJSON,
 		DefaultConcurrency:                     req.DefaultConcurrency,
@@ -2971,6 +2982,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		TablePageSizeOptions:                                   updatedSettings.TablePageSizeOptions,
 		CatfkEnabled:                                           updatedSettings.CatfkEnabled,
 		CatfkShopURL:                                           updatedSettings.CatfkShopURL,
+		LiandongDisplayName:                                    updatedSettings.LiandongDisplayName,
 		CustomMenuItems:                                        dto.ParseCustomMenuItems(updatedSettings.CustomMenuItems),
 		CustomEndpoints:                                        dto.ParseCustomEndpoints(updatedSettings.CustomEndpoints),
 		DefaultConcurrency:                                     updatedSettings.DefaultConcurrency,

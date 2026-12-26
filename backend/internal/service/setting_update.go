@@ -455,6 +455,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyTablePageSizeOptions] = string(tablePageSizeOptionsJSON)
 	updates[SettingKeyCatfkEnabled] = strconv.FormatBool(settings.CatfkEnabled)
 	updates[SettingKeyCatfkShopURL] = settings.CatfkShopURL
+	updates[SettingLiandongName] = settings.LiandongDisplayName
 	updates[SettingKeyCustomMenuItems] = settings.CustomMenuItems
 	updates[SettingKeyCustomEndpoints] = settings.CustomEndpoints
 

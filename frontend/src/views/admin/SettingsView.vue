@@ -9450,6 +9450,16 @@
             </div>
           </div>
 
+          <section class="card space-y-3 p-6">
+            <label class="input-label" for="liandong-display-name">{{ t("admin.settings.payment.liandongName") }}</label>
+            <input id="liandong-display-name" v-model.trim="form.liandong_display_name" maxlength="32" class="input" placeholder="链动小铺" />
+            <p class="text-sm text-gray-500">{{ t("admin.settings.payment.liandongHint") }}</p>
+            <button type="button" class="btn btn-secondary" :disabled="ldBusy" @click="probeLiandong">
+              {{ t("admin.settings.payment.liandongProbe") }}
+            </button>
+            <p v-if="ldProbe" class="text-sm" role="status">{{ ldProbe }}</p>
+          </section>
+
           <!-- 充值优惠阶梯（独立卡片，与服务商管理同级） -->
           <RechargeBonusTierEditor
             v-if="form.payment_enabled"
@@ -10105,6 +10115,7 @@ import {
   type SiteBillingMode,
 } from "@/utils/siteBillingMode";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import { paymentAPI as checkoutAPI } from "@/api/payment";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import BEpusdtManager from "@/components/payment/BEpusdtManager.vue";
@@ -10974,6 +10985,7 @@ const form = reactive<SettingsForm>({
   hide_ccs_import_button: false,
   catfk_enabled: false,
   catfk_shop_url: "",
+  liandong_display_name: "",
   payment_enabled: false,
   risk_control_enabled: false,
   cyber_policy_user_allowlist: "",
@@ -13058,6 +13070,7 @@ async function saveSettings() {
       // Payment configuration
       catfk_enabled: form.catfk_enabled,
       catfk_shop_url: form.catfk_shop_url,
+      liandong_display_name: form.liandong_display_name,
       payment_enabled: form.payment_enabled,
       risk_control_enabled: form.risk_control_enabled,
       cyber_policy_user_allowlist: form.cyber_policy_user_allowlist,
@@ -14075,6 +14088,24 @@ function slog(...args: unknown[]) {
   console.warn("[payment]", ...args);
 }
 
+const ldBusy = ref(false);
+const ldProbe = ref("");
+async function probeLiandong() {
+  ldBusy.value = true;
+  ldProbe.value = "";
+  try {
+    const { data } = await checkoutAPI.liandongProbe();
+    ldProbe.value = data.faces.length
+      ? t("admin.settings.payment.liandongReady", { faces: data.faces.join(" / "), rate: data.fee_rate })
+      : t("admin.settings.payment.liandongFailed");
+  } catch (error) {
+    ldProbe.value = (error as { reason?: string })?.reason === "LIANDONG_CHALLENGE"
+      ? t("admin.settings.payment.liandongChallenge")
+      : t("admin.settings.payment.liandongFailed");
+  } finally {
+    ldBusy.value = false;
+  }
+}
 const providersLoading = ref(false);
 const providerSaving = ref(false);
 const providers = ref<ProviderInstance[]>([]);

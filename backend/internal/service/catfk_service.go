@@ -15,6 +15,8 @@ import (
 )
 
 type CatfkService struct {
+	presence atomic.Pointer[liandongPresence]
+	liandong bool
 	settings *SettingService
 	redeem   *RedeemService
 	client   *http.Client
@@ -41,6 +43,7 @@ func (s *CatfkService) cachedProducts(shopURL string) ([]CatfkProduct, bool) {
 }
 
 type CatfkOrder struct {
+	NativeQR string  `json:"native_qr,omitempty"`
 	Status   string  `json:"status"`
 	Amount   float64 `json:"amount"`
 	quantity int
@@ -162,6 +165,9 @@ func (service *CatfkService) Create(ctx context.Context, userID int64, input Cat
 	if err := shop.post(ctx, "Pay/order", params, &payment); err != nil {
 		return nil, err
 	}
+	return service.savePayment(ctx, userID, shop, input, payment)
+}
+func (service *CatfkService) savePayment(ctx context.Context, userID int64, shop *catfkShop, input CatfkPurchase, payment CatfkPayment) (*CatfkPayment, error) {
 	if err := payment.validate(); err != nil {
 		return nil, err
 	}
@@ -178,12 +184,12 @@ func (service *CatfkService) Create(ctx context.Context, userID int64, input Cat
 	}
 	if inserted == 0 {
 		existing, err := service.load(saveCtx, userID, shop.url, payment.TradeNo)
-		if err != nil || existing.Status != "pending" || existing.goodsKey != input.Key || existing.quantity != input.Quantity {
+		if err != nil || existing.Status != "pending" || existing.goodsKey != input.Key || existing.quantity != input.Quantity || (service.liandong && existing.visitor != shop.visitor) {
 			return nil, errCatfkUpstream
 		}
 	}
 	// Keep the order for reconciliation, but never present a changed payment amount.
-	if input.Coupon != "" && normalizeCatfkAmount(payment.Total.String()) != normalizeCatfkAmount(input.ExpectedTotal.String()) {
+	if (input.Coupon != "" || service.liandong) && normalizeCatfkAmount(payment.Total.String()) != normalizeCatfkAmount(input.ExpectedTotal.String()) {
 		return nil, errCatfkPriceChanged
 	}
 	return &payment, nil
@@ -241,6 +247,7 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 	if err != nil {
 		return nil, err
 	}
+
 	order, err := service.load(ctx, userID, shop.url, trade)
 	if err != nil || order.Status == "redeemed" {
 		return order, err
@@ -279,7 +286,7 @@ func (service *CatfkService) Check(ctx context.Context, userID int64, trade stri
 	if delivery.Status != 1 || len(delivery.Response.Cards) != order.quantity || delivery.Trade != trade || delivery.Goods.Key != order.goodsKey {
 		return nil, errCatfkUpstream
 	}
-	if err := service.credit(ctx, userID, shop.url, trade, delivery.Response.Cards); err != nil {
+	if err := service.creditExpected(ctx, userID, shop.url, trade, delivery.Response.Cards, liandongFaces[order.goodsKey]); err != nil {
 		return nil, err
 	}
 	return service.load(ctx, userID, shop.url, trade)
@@ -331,6 +338,12 @@ func (service *CatfkService) reconcile(ctx context.Context) error {
 }
 
 func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, trade string, cards []string) error {
+	return service.creditExpected(ctx, userID, shopURL, trade, cards, 0)
+}
+func (service *CatfkService) creditExpected(ctx context.Context, userID int64, shopURL, trade string, cards []string, face int) error {
+	if service.liandong && (face <= 0 || len(cards) != 1) {
+		return errCatfkUpstream
+	}
 	tx, err := service.redeem.entClient.Tx(ctx)
 	if err != nil {
 		return errCatfkUpstream
@@ -352,7 +365,7 @@ func (service *CatfkService) credit(ctx context.Context, userID int64, shopURL, 
 	var amount float64
 	for _, card := range cards {
 		code, err := service.redeem.redeemRepo.GetByCode(txCtx, strings.TrimSpace(card))
-		if err != nil || code == nil || !code.CanUse() || code.Type != RedeemTypeBalance || code.Value <= 0 {
+		if err != nil || code == nil || !code.CanUse() || code.Type != RedeemTypeBalance || code.Value <= 0 || (service.liandong && code.Value != float64(face)) {
 			return errCatfkUpstream
 		}
 		if err := service.redeem.applyRedeemTx(txCtx, userID, code); err != nil {

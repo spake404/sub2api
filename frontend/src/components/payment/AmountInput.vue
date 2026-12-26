@@ -14,7 +14,7 @@
             'relative rounded-xl border px-2.5 py-2 text-center text-sm font-semibold transition-colors',
             modelValue === amt
               ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
-              : quoteFor(amt).percent > 0
+              : hasPromo(amt)
                 ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
                 : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
           ]"
@@ -23,7 +23,7 @@
         >
           <!-- 促销价签（单行）：仅命中档位的金额显示；红底白字、内圈点线、右侧圆孔、整体旋转 -->
           <span
-            v-if="quoteFor(amt).percent > 0"
+            v-if="hasPromo(amt)"
             class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
             data-testid="quick-amount-bonus-badge"
           >
@@ -40,7 +40,7 @@
             v-if="showSecondLine"
             :class="[
               'mt-0.5 block text-[11px] font-normal leading-tight',
-              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
+              hasPromo(amt) ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
             ]"
             data-testid="quick-amount-credited"
           >{{ secondLine(amt) }}</span>
@@ -49,7 +49,7 @@
     </div>
 
     <!-- Custom Amount Input -->
-    <div>
+    <div v-if="!fixedOnly">
       <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
         {{ t('payment.customAmount') }}
       </label>
@@ -79,6 +79,7 @@ import { formatPaymentAmount, paymentCurrencyFractionDigits } from './currency'
 
 const props = withDefaults(defineProps<{
   amounts?: number[]
+  fixedOnly?: boolean
   modelValue: number | null
   min?: number
   max?: number
@@ -90,6 +91,8 @@ const props = withDefaults(defineProps<{
   multiplier?: number
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
+  /** 固定卡密渠道按面额覆盖实付单价与促销角标 */
+  priceOverrides?: Record<number, { pay: number; badge?: string }>
 }>(), {
   amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
   min: 0,
@@ -98,6 +101,7 @@ const props = withDefaults(defineProps<{
   bonusMode: 'bonus',
   multiplier: 1,
   currency: undefined,
+  priceOverrides: undefined,
 })
 
 const emit = defineEmits<{
@@ -113,7 +117,7 @@ const filteredAmounts = computed(() =>
   props.amounts.filter((a) => (props.min <= 0 || a >= props.min) && (props.max <= 0 || a <= props.max))
 )
 
-const showSecondLine = computed(() => props.bonusTiers.length > 0)
+const showSecondLine = computed(() => props.fixedOnly || props.bonusTiers.length > 0)
 
 function currencyDigits(): number {
   return paymentCurrencyFractionDigits(props.currency)
@@ -127,13 +131,25 @@ function quoteFor(amt: number) {
   })
 }
 
+function hasPromo(amt: number): boolean {
+  const ov = props.priceOverrides?.[amt]
+  if (ov) return Boolean(ov.badge)
+  return quoteFor(amt).percent > 0
+}
+
 // 价签文案：赠金「+20%」，折扣「20% OFF」
 function badgeText(amt: number): string {
+  const ov = props.priceOverrides?.[amt]
+  if (ov?.badge) return ov.badge
   const percent = formatRechargeBonusNumber(quoteFor(amt).percent)
   return props.bonusMode === 'discount' ? `${percent}% OFF` : `+${percent}%`
 }
 
 function secondLine(amt: number): string {
+  const ov = props.priceOverrides?.[amt]
+  if (ov) {
+    return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(ov.pay, props.currency) })
+  }
   const quote = quoteFor(amt)
   if (props.bonusMode === 'discount') {
     return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })

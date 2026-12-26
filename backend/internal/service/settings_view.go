@@ -181,6 +181,7 @@ type SystemSettings struct {
 	TablePageSizeOptions        []int
 	CatfkEnabled                bool
 	CatfkShopURL                string
+	LiandongDisplayName         string
 	CustomMenuItems             string // JSON array of custom menu items
 	CustomEndpoints             string // JSON array of custom endpoints
 

@@ -265,6 +265,13 @@ func (s *PaymentService) QuoteCoupon(ctx context.Context, uid, id int64, amount 
 		return nil, infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
 	}
 	req := CreateOrderRequest{UserID: uid, Amount: amount, PaymentType: NormalizeVisibleMethod(method), OrderType: payment.OrderTypeBalance}
+	if req.PaymentType == "liandong_store_pilot" {
+		copyCfg := *cfg
+		copyCfg.MinAmount = 0
+		copyCfg.MaxAmount = 0
+		copyCfg.RechargeFeeRate = 0
+		cfg = &copyCfg
+	}
 	if _, err = s.validateOrderInput(ctx, req, cfg); err != nil {
 		return nil, err
 	}

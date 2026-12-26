@@ -116,6 +116,7 @@ jobs:
         working-directory: frontend
       - run: pnpm run build
         working-directory: frontend
+      - run: bash scripts/check-liandong-release.sh
       - uses: actions/upload-artifact@v7
         with:
           name: frontend-dist

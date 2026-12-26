@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-4 border-t border-[var(--ed-border)] pt-5">
-    <div class="flex items-start justify-between gap-3">
+    <div v-if="!hideBonus" class="flex items-start justify-between gap-3">
       <div>
         <h3 class="text-sm font-semibold text-[var(--ed-text)]">{{ t('editorial.payment.bonusProgressTitle') }}</h3>
         <p class="mt-0.5 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.payment.bonusProgressSubtitle') }}</p>
@@ -183,6 +183,7 @@ interface EstimatorModel {
 
 const props = withDefaults(defineProps<{
   creditedAmount: number
+  hideBonus?: boolean
   bonusAmount?: number
   excited?: boolean
   paymentQuote?: { currency: string; min: number; max: number }

@@ -431,6 +431,7 @@ export default {
       link: 'Link',
       alipay_direct: 'Alipay (Direct)',
       wxpay_direct: 'WeChat Pay (Direct)',
+      liandong_store_pilot: 'Liandong (WeChat Pay)',
     },
     status: {
       pending: 'Pending',
@@ -567,6 +568,10 @@ export default {
       WXPAY_CONFIG_INVALID_KEY: 'WeChat Pay {key} is malformed. Make sure you copied the full PEM content.',
       PENDING_ORDERS: 'This provider has pending orders. Please wait for them to complete before making changes.',
       PAYMENT_PROVIDER_CONFLICT: 'Another enabled provider instance is already serving this payment method. Disable it before continuing.',
+      PAYMENT_METHOD_CURRENCY_CONFLICT: 'This payment method has enabled provider instances with mixed currencies. Please contact an administrator.',
+      ERR_NETWORK: 'Network error. Please check your connection and try again.',
+      ECONNABORTED: 'Request timed out. Please try again later.',
+      ETIMEDOUT: 'Request timed out. Please try again later.',
       CANCEL_RATE_LIMITED: 'Too many cancellations. Please try again later.',
       NOT_FOUND: 'Order not found.',
       FORBIDDEN: 'No permission for this order.',

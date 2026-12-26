@@ -455,6 +455,7 @@ export default {
       link: 'Link',
       alipay_direct: '支付宝（直连）',
       wxpay_direct: '微信支付（直连）',
+      liandong_store_pilot: '链动小铺（微信支付）',
     },
     status: {
       pending: '待支付',
@@ -591,6 +592,10 @@ export default {
       WXPAY_CONFIG_INVALID_KEY: '微信支付 {key} 格式错误，请确认复制了完整的 PEM 内容',
       PENDING_ORDERS: '该服务商有未完成的订单，请等待订单完成后再操作',
       PAYMENT_PROVIDER_CONFLICT: '该支付方式已有其他启用中的服务商实例，请先停用后再继续。',
+      PAYMENT_METHOD_CURRENCY_CONFLICT: '该支付方式配置了多种币种，请联系管理员处理',
+      ERR_NETWORK: '网络连接异常，请检查网络后重试',
+      ECONNABORTED: '请求超时，请稍后重试',
+      ETIMEDOUT: '请求超时，请稍后重试',
       CANCEL_RATE_LIMITED: '取消订单过于频繁，请稍后再试',
       NOT_FOUND: '订单不存在',
       FORBIDDEN: '无权限操作此订单',

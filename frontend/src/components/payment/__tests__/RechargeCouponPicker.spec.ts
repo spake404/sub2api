@@ -3,7 +3,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import RechargeCouponPicker from '../RechargeCouponPicker.vue'
 const api = vi.hoisted(() => ({ mine: vi.fn(), quote: vi.fn() }))
 vi.mock('@/api/coupons', () => ({ couponAPI: api }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', () => ({
+  useI18n: () => {
+    const map: Record<string, string> = {
+      'payment.errors.INVALID_AMOUNT': '金额无效',
+      'payment.errors.ERR_NETWORK': '网络连接异常，请检查网络后重试',
+    }
+    const t = (key: string) => map[key] ?? key
+    t.te = (key: string) => key in map
+    return { t }
+  },
+}))
 const coupon = { id: 7, snapshot: { name: '满100减10', currency: 'CNY', min_amount: 100, stackable: false }, expires_at: '2099-12-31T00:00:00Z' }
 function setup() { return mount(RechargeCouponPicker, { props: { amount: 100, method: 'alipay', currency: 'CNY' }, global: { stubs: { RouterLink: true } } }) }
 beforeEach(() => { vi.useFakeTimers(); api.mine.mockReset().mockResolvedValue({ data: { items: [coupon], total: 1 } }); api.quote.mockReset() })
@@ -44,5 +54,20 @@ describe('recharge coupon picker', () => {
   const w = setup(); await flushPromises(); await w.setProps({ amount: 50 })
   expect(w.get('option[value="7"]').attributes()).toHaveProperty('disabled')
   await w.setProps({ amount: 100, currency: 'USD' }); expect(w.get('option[value="7"]').attributes()).toHaveProperty('disabled');w.unmount()
+ })
+ it('shows localized errors and avoids quoting non-positive amounts', async () => {
+  const w = setup(); await flushPromises()
+  await w.setProps({ amount: 0 })
+  await w.get('select').setValue('7'); await vi.advanceTimersByTimeAsync(250)
+  expect(api.quote).not.toHaveBeenCalled()
+  expect(w.get('[role=alert]').text()).toContain('coupon.amountRequired')
+  await w.setProps({ amount: 100 })
+  api.quote.mockRejectedValueOnce({ reason: 'INVALID_AMOUNT', message: 'amount must be a positive number' })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(w.get('[role=alert]').text()).toContain('金额无效')
+  api.quote.mockRejectedValueOnce({ status: 0, code: 'ERR_NETWORK', message: 'Network error. Please check your connection.' })
+  await w.get('[role=alert] button').trigger('click'); await vi.advanceTimersByTimeAsync(250)
+  expect(w.get('[role=alert]').text()).toContain('网络连接异常，请检查网络后重试')
+  w.unmount()
  })
 })

@@ -50,13 +50,17 @@ func (shop *catfkShop) post(ctx context.Context, endpoint string, payload any, d
 	if err != nil {
 		return errCatfkUpstream
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://catfk.com/shopApi/"+endpoint, bytes.NewReader(body))
+	origin := "https://catfk.com"
+	if shop.url == liandongURL {
+		origin = liandongOrigin
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/shopApi/"+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return errCatfkUpstream
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Referer", shop.url)
-	request.Header.Set("Origin", "https://catfk.com")
+	request.Header.Set("Origin", origin)
 	request.Header.Set("Visitorid", shop.visitor)
 	response, err := shop.client.Do(request)
 	if err != nil {
@@ -69,6 +73,9 @@ func (shop *catfkShop) post(ctx context.Context, endpoint string, payload any, d
 	}
 	const limit = 2 << 20
 	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if shop.url == liandongURL && !json.Valid(raw) && (bytes.Contains(bytes.ToLower(raw), []byte("captcha")) || bytes.Contains(raw, []byte("滑动验证"))) {
+		return infraerrors.ServiceUnavailable("LIANDONG_CHALLENGE", "Storefront requires interactive verification")
+	}
 	if err != nil || response.StatusCode != http.StatusOK || len(raw) > limit || json.Unmarshal(raw, &envelope) != nil || envelope.Code == nil {
 		return errCatfkUpstream
 	}
@@ -126,7 +133,10 @@ func (shop *catfkShop) products(ctx context.Context) ([]CatfkProduct, error) {
 		} `json:"list"`
 	}
 	params := map[string]any{"token": shop.token, "goods_type": "card", "category_id": categoryID, "keywords": "", "current": 1, "pageSize": 1000}
-	if err := shop.post(ctx, "Shop/goodsList", params, &result); err != nil || result.List == nil {
+	if err := shop.post(ctx, "Shop/goodsList", params, &result); err != nil {
+		return nil, err
+	}
+	if result.List == nil {
 		return nil, errCatfkUpstream
 	}
 	products := make([]CatfkProduct, 0, len(result.List))
@@ -240,6 +250,9 @@ func (payment *CatfkPayment) validate() error {
 }
 
 func (service *CatfkService) shopURL(ctx context.Context) string {
+	if service.liandong {
+		return liandongURL
+	}
 	settings, err := service.settings.settingRepo.GetMultiple(ctx, []string{SettingKeyCatfkEnabled, SettingKeyCatfkShopURL})
 	if err != nil {
 		return ""
@@ -250,6 +263,9 @@ func (service *CatfkService) shopURL(ctx context.Context) string {
 func (service *CatfkService) shop(ctx context.Context) (*catfkShop, error) {
 	configured := service.shopURL(ctx)
 	match := catfkShopPattern.FindStringSubmatch(configured)
+	if service.liandong {
+		match = []string{configured, liandongToken, ""}
+	}
 	if match == nil {
 		return nil, infraerrors.NotFound("CATFK_DISABLED", "Shop unavailable")
 	}

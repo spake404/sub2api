@@ -39,7 +39,31 @@ export interface CryptoCheckout {
   transaction_hash?: string
 }
 
+export interface LiandongCatalog {
+  channel?: string
+  display_name: string
+  faces: number[]
+  prices?: Record<string, number>
+  fee_rate: number
+}
 export const paymentAPI = {
+  liandongProbe() {
+    return apiClient.post<LiandongCatalog>('/liandong/probe', {})
+  },
+  liandongProducts() {
+    return apiClient.post<LiandongCatalog>('/liandong/products', {})
+  },
+  liandongOrder(face: number, expected_total: number, coupon_id = 0) {
+    const payload: { face: number; expected_total: number; coupon_id?: number } = { face, expected_total }
+    if (coupon_id > 0) payload.coupon_id = coupon_id
+    return apiClient.post<{ trade_no: string; total_amount: number; payurl?: string; qrcode?: string }>('/liandong/order', payload)
+  },
+  liandongCheck(trade_no: string) {
+    return apiClient.post<{ status: 'pending' | 'paid' | 'redeemed' | 'closed'; amount: number; native_qr?: string }>('/liandong/check', { trade_no })
+  },
+  liandongCancel(trade_no: string) {
+    return apiClient.post<{ status: 'pending' | 'paid' | 'redeemed' | 'closed'; amount: number; native_qr?: string }>('/liandong/cancel', { trade_no })
+  },
   claimBinanceOrder(id: number, binanceOrderId: string) {
     return apiClient.post<PaymentOrder>(`/payment/orders/${id}/binance-claim`, { binance_order_id: binanceOrderId })
   },

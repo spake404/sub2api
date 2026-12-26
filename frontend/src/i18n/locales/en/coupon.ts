@@ -23,7 +23,7 @@ export default {
   expires: 'Expires', source: 'Source', order: 'Order', benefit: 'Benefit', revoke: 'Revoke', revokeConfirm: 'Revoke this unused coupon?',
   rules: 'Account-bound balance recharges only; one coupon per order. Redeemed on payment, released on cancellation or timeout. Refunds do not return coupons. Thresholds use the entered recharge amount; fees are additional.',
   templateHint: 'Edits only affect future coupons. Fixed: currency amount. Percentage: percent off (enter 5 for 5% off). Bonus: extra credit percent; maximum discount does not apply.',
-  use: 'Recharge', select: 'Recharge coupon', none: 'No coupon', quoteLoading: 'Calculating discount…', quoteError: 'Unable to calculate discount. Retry or remove the coupon.',
+  use: 'Recharge', select: 'Recharge coupon', none: 'No coupon', amountRequired: 'Please select or enter a recharge amount first.', quoteLoading: 'Calculating discount…', quoteError: 'Unable to calculate discount. Retry or remove the coupon.',
   discount: 'Recharge discount', couponBonus: 'Coupon bonus (USD)', stackYes: 'Combines with recharge tiers', stackNo: 'Does not combine with recharge tiers',
   search: 'Search email, user ID or coupon ID', saved: 'Template saved', invalidUsers: 'Select 1–100 matching users, with 1–100 coupons each and up to 1000 coupons per batch',
   issuedAt: 'Issued at', usedAt: 'Used at', status: 'Status', user: 'User', total: '{count} coupons', maxDiscountHint: 'Maximum discount: {currency} {amount}',

@@ -10,6 +10,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { couponAPI, type UserCoupon, type CouponQuote } from '@/api/coupons'
+import { extractI18nErrorMessage } from '@/utils/apiError'
 const props = defineProps<{ amount: number; method: string; currency: string; disabled?: boolean; initialId?: number }>()
 const emit = defineEmits<{ change: [id: number, quote: CouponQuote | null, pending: boolean] }>()
 const { t } = useI18n()
@@ -20,10 +21,11 @@ let version = 0, timer: ReturnType<typeof setTimeout> | undefined
 function refresh() {
   const v = ++version; if (timer) clearTimeout(timer); error.value = ''; quoting.value = false
   if (!selected.value) { emit('change', 0, null, false); return }
+  if (!Number.isFinite(props.amount) || props.amount <= 0) { error.value = t('coupon.amountRequired'); emit('change', selected.value, null, false); return }
   emit('change', selected.value, null, true); quoting.value = true
   timer = setTimeout(async () => {
     try { const { data } = await couponAPI.quote(selected.value, props.amount, props.method); if (v === version) emit('change', selected.value, data, false) }
-    catch (e) { if (v === version) { error.value = (e as Error).message || t('coupon.quoteError'); emit('change', selected.value, null, false) } }
+    catch (e) { if (v === version) { error.value = extractI18nErrorMessage(e, t, 'payment.errors', t('coupon.quoteError')); emit('change', selected.value, null, false) } }
     finally { if (v === version) quoting.value = false }
   }, 250)
 }
@@ -36,7 +38,7 @@ async function loadCoupons() {
     if (unmounted) return
     coupons.value = list
     if (selected.value && !list.some(c => c.id === selected.value)) { version++; if (timer) clearTimeout(timer); quoting.value = false; error.value = t('coupon.unavailableSelected'); emit('change', selected.value, null, false) }
-  } catch (e) { listFailed = true; error.value = (e as Error).message } finally { loading.value = false }
+  } catch (e) { listFailed = true; error.value = extractI18nErrorMessage(e, t, 'payment.errors', t('coupon.quoteError')) } finally { loading.value = false }
 }
 function retry() { if (listFailed) void loadCoupons(); else refresh() }
 onMounted(loadCoupons)

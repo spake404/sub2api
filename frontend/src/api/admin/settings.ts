@@ -723,6 +723,7 @@ export interface SystemSettings {
   // Payment configuration
   catfk_enabled?: boolean;
   catfk_shop_url?: string;
+  liandong_display_name?: string;
   payment_enabled: boolean;
   risk_control_enabled: boolean;
 
@@ -1122,6 +1123,7 @@ export interface UpdateSettingsRequest {
   // Payment configuration
   catfk_enabled?: boolean;
   catfk_shop_url?: string;
+  liandong_display_name?: string;
   payment_enabled?: boolean;
   risk_control_enabled?: boolean;
 

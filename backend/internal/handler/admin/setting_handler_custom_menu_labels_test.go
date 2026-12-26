@@ -92,3 +92,14 @@ func TestCustomMenuLocalizedLabelsUseCharacterLimit(t *testing.T) {
 	rejected := doUpdateSettings(t, h, map[string]any{"custom_menu_items": menuItem(strings.Repeat("界", 51))}, nil)
 	require.Equal(t, http.StatusBadRequest, rejected.Code, rejected.Body.String())
 }
+
+func TestLiandongName(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	for _, name := range []string{" 备用充值 ", ""} {
+		r := doUpdateSettings(t, h, map[string]any{"liandong_display_name": name}, nil)
+		require.Equal(t, http.StatusOK, r.Code)
+		require.Equal(t, strings.TrimSpace(name), repo.values[service.SettingLiandongName])
+	}
+	r := doUpdateSettings(t, h, map[string]any{"liandong_display_name": strings.Repeat("字", 33)}, nil)
+	require.Equal(t, http.StatusBadRequest, r.Code)
+}

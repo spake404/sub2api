@@ -445,6 +445,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		PurchaseSubscriptionURL:                strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),
 		CatfkEnabled:                           settings[SettingKeyCatfkEnabled] == "true",
 		CatfkShopURL:                           settings[SettingKeyCatfkShopURL],
+		LiandongDisplayName:                    settings[SettingLiandongName],
 		CustomMenuItems:                        settings[SettingKeyCustomMenuItems],
 		CustomEndpoints:                        settings[SettingKeyCustomEndpoints],
 		BackendModeEnabled:                     settings[SettingKeyBackendModeEnabled] == "true",

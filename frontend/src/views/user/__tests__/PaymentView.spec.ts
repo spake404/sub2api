@@ -59,9 +59,12 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
+const pilotAuth = vi.hoisted(() => ({ admin: false }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
+    get isAdmin() { return pilotAuth.admin },
     user: {
+      id: 1,
       username: 'demo-user',
       balance: 0,
     },
@@ -990,6 +993,75 @@ describe('PaymentView provider and method fees', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('places Liandong WeChat below Alipay for all users with bonus extra credit, coupon picker, and fixed-amount notice', async () => {
+    vi.useRealTimers()
+    routeState.path = '/purchase'
+    routeState.query = {}
+    appStoreState.setPublicSettings(undefined)
+    window.localStorage.clear()
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
+      methods: {
+        alipay: baseMethod,
+        'usdt.bep20': { ...baseMethod, currency: 'USDT' },
+      },
+      recharge_fee_rate: 0,
+      recharge_bonus_mode: 'bonus',
+      recharge_bonus_tiers: [
+        { min_amount: 20, bonus_percent: 10 },
+        { min_amount: 50, bonus_percent: 12 },
+        { min_amount: 100, bonus_percent: 13 },
+      ],
+    }))
+    const wrapper = shallowMount(PaymentView, { global: { renderStubDefaultSlot: false, stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false,
+    } } })
+    await flushPromises()
+    const selector = wrapper.getComponent(PaymentMethodSelector)
+    expect(selector.props('selected')).toBe('alipay')
+    const ldMethod = selector.props('methods').find(m => m.type === 'liandong_store_pilot')
+    expect(ldMethod?.display_name).toBe('链动小铺（微信支付）')
+    expect(ldMethod?.fee_rate).toBe(0)
+    const { METHOD_ORDER } = await import('@/components/payment/providerConfig')
+    const ordered = [...selector.props('methods')]
+      .sort((a, b) => METHOD_ORDER.indexOf(a.type as never) - METHOD_ORDER.indexOf(b.type as never))
+      .map(m => m.type)
+    expect(ordered).toEqual(['alipay', 'liandong_store_pilot', 'usdt.bep20'])
+    const amount = wrapper.getComponent(AmountInput)
+    amount.vm.$emit('update:modelValue', 37)
+    await flushPromises()
+    selector.vm.$emit('select', 'liandong_store_pilot')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="shop-link"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some(b => b.text() === '微信模拟')).toBe(false)
+    expect(wrapper.findAll('button').some(b => b.text() === '手动购卡')).toBe(false)
+    expect(wrapper.find('liandong-native-stub').exists()).toBe(true)
+    expect(wrapper.find('recharge-coupon-picker-stub').exists()).toBe(true)
+    const shopAmountInput = wrapper.getComponent(AmountInput)
+    expect(shopAmountInput.props('fixedOnly')).toBe(true)
+    expect(shopAmountInput.props('amounts')).toEqual([1, 5, 10, 30, 50, 100, 200, 500, 1000])
+    expect(shopAmountInput.props('priceOverrides')).toBeUndefined()
+    expect(shopAmountInput.props('bonusMode')).toBe('bonus')
+    shopAmountInput.vm.$emit('update:modelValue', 50)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="recharge-bonus-row"]').text()).toContain('+$6.00')
+    expect(wrapper.find('[data-testid="recharge-credited-row"]').text()).toContain('$56.00')
+    wrapper.findComponent({ name: 'RechargeCouponPicker' }).vm.$emit('change', 7, {
+      coupon_id: 7, name: '五元优惠券', currency: 'CNY', original_amount: 50,
+      pay_base: 45, pay_amount: 45, credited: 56, bonus_amount: 11, discount_amount: 5, coupon_bonus: 0, fee_rate: 0,
+    }, false)
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'LiandongNative' }).props('couponId')).toBe(7)
+    expect(wrapper.findComponent({ name: 'LiandongNative' }).props('couponPay')).toBe(45)
+    wrapper.findComponent({ name: 'LiandongNative' }).vm.$emit('name', '链动微信直充')
+    await flushPromises()
+    expect(selector.props('methods').find(m => m.type === 'liandong_store_pilot')?.display_name).toBe('链动微信直充')
+    selector.vm.$emit('select', 'alipay')
+    await flushPromises()
+    expect(wrapper.getComponent(AmountInput).props('modelValue')).toBe(37)
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 
   it('changes the fee with the selected method and keeps explicit zero free', async () => {
     const wrapper = await mountRecharge({

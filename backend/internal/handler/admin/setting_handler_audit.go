@@ -499,6 +499,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.CatfkEnabled != after.CatfkEnabled {
 		changed = append(changed, "catfk_enabled")
 	}
+	if before.LiandongDisplayName != after.LiandongDisplayName {
+		changed = append(changed, "liandong_display_name")
+	}
 	if before.CatfkShopURL != after.CatfkShopURL {
 		changed = append(changed, "catfk_shop_url")
 	}

@@ -26,6 +26,9 @@ func RegisterUserRoutes(
 	authenticated.Use(panelRateLimiter.Global())
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
+	wxLab := handler.NewWxLab()
+	authenticated.POST("/wx-lab/:action", wxLab.Admin)
+	v1.POST("/wx-lab-worker", wxLab.Worker)
 	if h.QQBot != nil {
 		bot := authenticated.Group("/user/qqbot")
 		bot.GET("/binding", h.QQBot.Binding)
@@ -191,6 +194,8 @@ func RegisterUserRoutes(
 		}
 
 		if shop := h.Catfk; shop != nil {
+			v1.POST("/liandong-assistant/:action", shop.Assistant)
+			authenticated.POST("/liandong/:action", shop.Liandong)
 			catfk := authenticated.Group("/catfk")
 			catfk.GET("/products", shop.Products)
 			catfk.POST("/quote", panelRateLimiter.Heavy(), shop.Quote)

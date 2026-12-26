@@ -86,9 +86,11 @@
                 ></div>
                 <AmountInput
                   v-model="amount"
-                  :amounts="[10, 50, 100, 200, 500, 1000]"
-                  :min="globalMinAmount"
-                  :max="globalMaxAmount"
+                  :key="shopSelected ? 'shop' : 'balance'"
+                  :amounts="shopSelected ? shopFaces : [10, 50, 100, 200, 500, 1000]"
+                  :fixed-only="shopSelected"
+                  :min="shopSelected ? 0 : globalMinAmount"
+                  :max="shopSelected ? 0 : globalMaxAmount"
                   :bonus-tiers="rechargeBonusTiers"
                   :bonus-mode="rechargeBonusMode"
                   :multiplier="balanceRechargeMultiplier"
@@ -118,10 +120,19 @@
 
                 <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
                 <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
-                <RechargeCouponPicker v-if="!['binance_pay', 'okx_pay'].includes(selectedMethod)" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+                <RechargeCouponPicker
+                  v-if="!['binance_pay', 'okx_pay'].includes(selectedMethod)"
+                  :key="couponPickerKey"
+                  :amount="validAmount"
+                  :method="selectedMethod"
+                  :currency="selectedCurrency"
+                  :disabled="submitting || liandongActive"
+                  :initial-id="Number(route.query.coupon) || undefined"
+                  @change="onCouponChange"
+                />
 
                 <div class="mt-auto space-y-4">
-                  <div v-if="!selectedCouponId || couponQuote" class="space-y-2.5 border-t border-[var(--ed-border)] pt-4 text-sm">
+                  <div v-if="(!shopSelected || !liandongActive) && (!selectedCouponId || couponQuote)" class="space-y-2.5 border-t border-[var(--ed-border)] pt-4 text-sm">
                     <div class="flex justify-between">
                       <span class="text-[var(--ed-text-secondary)]">{{ t('payment.paymentAmount') }}</span>
                       <span class="editorial-tabular" :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-[var(--ed-text)]'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
@@ -153,7 +164,19 @@
 
                   <p v-if="feeRangeVaries" class="text-xs text-[var(--ed-text-muted)]" data-testid="fee-range-hint">{{ t('payment.feeRangeHint') }}</p>
 
+                  <LiandongNative
+                    v-if="shopSelected"
+                    :face="shopFaceValid ? validAmount : 0"
+                    :coupon-id="selectedCouponId"
+                    :coupon-pay="couponQuote?.pay_amount ?? null"
+                    :coupon-blocked="Boolean(selectedCouponId && (couponPending || !couponQuote))"
+                    @name="liandongLabel = $event"
+                    @catalog="liandongCatalog = $event"
+                    @active="liandongActive = $event"
+                    @settled="onLiandongSettled"
+                  />
                   <button
+                    v-else
                     :class="['btn w-full rounded-xl py-3 text-sm font-semibold', paymentButtonClass]"
                     :disabled="!canSubmit || submitting"
                     @mouseenter="payButtonHovered = true"
@@ -349,11 +372,13 @@
           </template>
         </template>
         <div v-if="(checkout.help_text || checkout.help_image_url) && paymentPhase === 'select' && !selectedPlan" class="card p-4">
-          <div class="flex flex-col items-center gap-3">
+          <div class="flex flex-col items-center justify-center gap-5 sm:flex-row-reverse sm:gap-10 lg:gap-14">
             <img v-if="checkout.help_image_url" :src="checkout.help_image_url" alt=""
-              class="h-40 max-w-full cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
+              class="h-auto w-[220px] max-w-full shrink-0 cursor-pointer rounded-lg object-contain transition-opacity hover:opacity-80"
               @click="previewImage = checkout.help_image_url" />
-            <div v-if="checkout.help_text" class="markdown-body w-full overflow-x-auto break-words" v-html="renderedHelpText"></div>
+            <div v-if="checkout.help_text" class="markdown-body min-w-0 max-w-full overflow-x-auto break-words"
+              :class="checkout.help_image_url ? 'max-sm:text-center max-sm:!text-sm max-sm:[text-wrap:balance] [&>p]:whitespace-pre-line [&>p]:!leading-loose [&>:last-child]:!mb-0' : 'w-full'"
+              v-html="renderedHelpText"></div>
           </div>
         </div>
       </template>
@@ -398,12 +423,13 @@ import { usePaymentStore } from '@/stores/payment'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import { paymentAPI } from '@/api/payment'
+import { paymentAPI, type LiandongCatalog } from '@/api/payment'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
 import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType, SubscriptionRenewalMode } from '@/types/payment'
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
+import LiandongNative from './LiandongNative.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vue'
 import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
@@ -469,6 +495,29 @@ const errorHintMessage = ref('')
 const activeTab = ref<'recharge' | 'subscription'>('recharge')
 const amount = ref<number | null>(null)
 const selectedMethod = ref('')
+const liandongLabel = ref('链动小铺（微信支付）')
+const liandongCatalog = ref<LiandongCatalog>()
+const liandongDisabled = ref(false)
+const liandongActive = ref(false)
+const couponPickerKey = ref(0)
+const shopMethod = 'liandong_store_pilot'
+const shopProducts = new Map([[1,'1gnhd6'], [5,'m0ow5x'], [10,'iwe4b7'], [30,'54jlpj'], [50,'ube62u'], [100,'1zwblc'], [200,'c3m0iv'], [500,'h99tlh'], [1000,'bkpse6']])
+const shopFaces = [...shopProducts.keys()]
+const showShop = computed(() => !liandongDisabled.value && activeTab.value === 'recharge' && !checkout.value.balance_disabled)
+const shopSelected = computed(() => showShop.value && selectedMethod.value === shopMethod)
+const shopFaceValid = computed(() => shopSelected.value && shopProducts.has(amount.value ?? 0))
+const liandongFeeRate = computed(() => liandongCatalog.value?.fee_rate ?? 0)
+let previousAmount: number | null = null
+let previousMethod = ''
+watch(selectedMethod, (method, old) => {
+  if (method === shopMethod) {
+    previousMethod = old
+    previousAmount = amount.value
+    if (!shopProducts.has(amount.value ?? 0)) amount.value = null
+  } else if (old === shopMethod) {
+    amount.value = previousAmount
+  }
+})
 const selectedSubtype = ref('')
 const selectedPlan = ref<SubscriptionPlan | null>(null)
 const renewalMode = ref<SubscriptionRenewalMode>('restart')
@@ -666,6 +715,9 @@ const checkout = ref<CheckoutInfoResponse>({
   recharge_bonus_tiers: [], recharge_bonus_mode: 'bonus', recharge_bonus_notice: '',
 })
 
+watch(showShop, enabled => {
+  if (!enabled && selectedMethod.value === shopMethod) selectedMethod.value = previousMethod
+})
 const renderedHelpText = computed(() => DOMPurify.sanitize(
   marked.parse(checkout.value.help_text || '', { async: false, gfm: true, breaks: false }),
 ))
@@ -725,6 +777,7 @@ watch(stripeSubMethods, (methods) => {
 }, { immediate: true })
 
 function methodFeeRange(method: string) {
+  if (method === shopMethod) return { min: liandongFeeRate.value, max: liandongFeeRate.value }
   const limits = visibleMethods.value[method]
   const rates = method === 'stripe' && selectedSubtype.value
     ? limits?.sub_methods?.[selectedSubtype.value] ?? limits
@@ -834,14 +887,18 @@ const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, v
 const selectedCouponId = ref(0), couponPending = ref(false), couponQuote = ref<CouponQuote | null>(null)
 watch([selectedCurrency, selectedMethod], () => onCouponChange(0, null, false))
 function onCouponChange(id: number, quote: CouponQuote | null, pending: boolean) { selectedCouponId.value=id;couponQuote.value=quote;couponPending.value=pending }
+function onLiandongSettled() {
+  onCouponChange(0, null, false)
+  couponPickerKey.value++
+}
 const payBaseAmount = computed(() => couponQuote.value?.pay_base ?? bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => couponQuote.value?.credited ?? bonusQuote.value.credited)
 const showBonusRow = computed(() => !selectedCouponId.value && bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
-const showCreditedBalance = computed(() => !!selectedCouponId.value || balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
+const showCreditedBalance = computed(() => shopSelected.value || !!selectedCouponId.value || balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
 
-const methodOptions = computed<PaymentMethodOption[]>(() =>
-  enabledMethods.value.map((type) => {
+const methodOptions = computed<PaymentMethodOption[]>(() => {
+  const methods: PaymentMethodOption[] = enabledMethods.value.map((type) => {
     const ml = visibleMethods.value[type]
     return {
       type,
@@ -852,7 +909,9 @@ const methodOptions = computed<PaymentMethodOption[]>(() =>
       available: methodAvailableForAmount(rechargeBaseForMethod(type), type),
     }
   })
-)
+  if (showShop.value) methods.push({type: shopMethod, display_name: liandongLabel.value || '链动小铺（微信支付）', fee_rate: liandongFeeRate.value, available: true})
+  return methods
+})
 
 const selectedFeeRange = computed(() => methodFeeRange(selectedMethod.value))
 const feeRangeVaries = computed(() => selectedFeeRange.value.min !== selectedFeeRange.value.max)
@@ -875,6 +934,7 @@ function formatQuoteRange(quote: ReturnType<typeof methodQuote>, field: 'fee' | 
 }
 
 const amountError = computed(() => {
+  if (shopSelected.value) return ''
   if (validAmount.value <= 0) return ''
 	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)) {
 		return t('payment.amountPrecision', {
@@ -900,6 +960,7 @@ const stripeSubtypeReady = computed(() => selectedMethod.value !== 'stripe'
   || Object.prototype.hasOwnProperty.call(stripeSubMethods.value, selectedSubtype.value))
 
 const canSubmit = computed(() =>
+  selectedMethod.value !== shopMethod &&
   (!selectedCouponId.value || (!couponPending.value && couponQuote.value !== null)) && validAmount.value > 0
 		&& hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)
     && stripeSubtypeReady.value
@@ -940,7 +1001,7 @@ const canSubmitSubscription = computed(() =>
 
 // Auto-switch to first available method when current selection can't handle the amount
 watch(() => [payBaseAmount.value, selectedMethod.value] as const, ([amt, method]) => {
-  if (activeTab.value !== 'recharge' || amt <= 0 || methodAvailableForAmount(rechargeBaseForMethod(method), method)) return
+  if (method === shopMethod || activeTab.value !== 'recharge' || amt <= 0 || methodAvailableForAmount(rechargeBaseForMethod(method), method)) return
   const available = enabledMethods.value.find((m) => methodAvailableForAmount(rechargeBaseForMethod(m), m))
   if (available) selectedMethod.value = available
 })
@@ -1001,7 +1062,7 @@ function closeRenewalModal() {
 }
 
 async function handleSubmitRecharge() {
-  if (!canSubmit.value || submitting.value) return
+  if (selectedMethod.value === shopMethod || !canSubmit.value || submitting.value) return
   await createOrder(validAmount.value, 'balance')
 }
 
@@ -1365,6 +1426,11 @@ async function resumeWechatPaymentFromQuery() {
 }
 
 onMounted(async () => {
+  paymentAPI.liandongProducts?.().then(({ data }) => {
+    if (data?.display_name) liandongLabel.value = data.display_name
+    if (data?.channel === 'WeixinNative') liandongCatalog.value = data
+    else if (Array.isArray(data?.faces) && data.faces.length === 0 && !data.channel) liandongDisabled.value = true
+  }).catch(() => {})
   try {
     const res = await paymentAPI.getCheckoutInfo()
     checkout.value = res.data
