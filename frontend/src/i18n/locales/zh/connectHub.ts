@@ -159,7 +159,7 @@ export default {
   compatibility: '停用、到期、额度耗尽或未绑定分组的 Key 无法导入；通过 Magpie 或 CC Switch 可导入各平台分组的可用 Key，模型权限以实际授权为准。',
   manageKeys: '管理 Key、分组与额度',
   group: '主分组 / 协议',
-  multiGroup: '此 Key 绑定多个分组。示例按主分组协议生成，实际调度与模型权限由服务器决定。Magpie 不支持自动导入多分组 Key。',
+  multiGroup: '此 Key 绑定多个分组。Magpie 将合并导入各分组协议地址，实际调度与模型权限由服务器决定。',
   chooseImportMethod: '选择导入方式',
   importMethods: {
     magpieTitle: 'Magpie 导入',
@@ -176,7 +176,8 @@ export default {
     step3: '在 Magpie 的 Agents 页为 Codex、Claude Code 或 Antigravity / Gemini 客户端选用模型，新会话即生效。',
     importBtn: '一键导入到 Magpie',
     importBtnNoKey: '一键导入到 Magpie（需先选择 Key）',
-    unsupportedGroup: 'Magpie 无法自动导入多分组或仅限 Claude Code 的 Key。请选用单一分组的 Key，或切换为 CC Switch / 下方手动配置。',
+    unsupportedGroup: '当前 Key 包含仅限 Claude Code、采用聚合路由、缺少元数据或平台暂不受支持的分组，暂时无法自动导入到 Magpie。请使用手动配置。',
+    incompatibleGroups: '当前 API 地址与绑定分组的协议地址不兼容，无法自动导入到 Magpie。请检查 API 地址或使用手动配置。',
     switchToCcs: '切换到 2 · CC Switch 导入',
     invalidConfig: '当前站点地址或密钥格式无法生成 Magpie 导入链接，请改用下方手动配置。',
     importHelp: '浏览器无法确认是否成功打开 Magpie。若没有响应，请确认已安装 Magpie、允许打开应用，或使用下方手动配置。'

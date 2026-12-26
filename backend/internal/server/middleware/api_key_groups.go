@@ -175,8 +175,12 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	}
 	balanceDenied := false
 	readToolPolicyBody := isDeepseekJSONToolRequest(c)
+	messagesRoute := path == "/v1/messages" || path == "/v1/messages/count_tokens" || path == "/messages/count_tokens"
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if messagesRoute && group.Platform == service.PlatformOpenAI && !group.AllowMessagesDispatch {
+			return false
+		}
 		if toolsRoute && group.Platform != service.PlatformDeepseek && group.Platform != service.PlatformComposite {
 			return false
 		}

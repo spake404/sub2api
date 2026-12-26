@@ -527,10 +527,10 @@
             <div class="space-y-2 pt-1">
               <template v-if="selectedKey && canConfigure">
                 <div
-                  v-if="magpieImportError === 'unsupportedGroup'"
+                  v-if="magpieImportError === 'unsupportedGroup' || magpieImportError === 'incompatibleGroups'"
                   class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200"
                 >
-                  <span>{{ t('connectHub.magpie.unsupportedGroup') }}</span>
+                  <span>{{ t(`connectHub.magpie.${magpieImportError}`) }}</span>
                   <button
                     v-if="showCcSwitch"
                     type="button"
@@ -721,7 +721,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { keysAPI } from '@/api/keys'
 import { authAPI } from '@/api/auth'
-import type { ApiKey } from '@/types'
+import { userGroupsAPI } from '@/api/groups'
+import type { ApiKey, Group } from '@/types'
 import {
   CONNECT_CLIENTS,
   isConnectKeyUsable,
@@ -761,6 +762,7 @@ const { copyToClipboard } = useClipboard()
 const origin = window.location.origin
 
 const keys = ref<ApiKey[]>([])
+const availableGroups = ref<Group[]>([])
 const settings = ref<Awaited<ReturnType<typeof authAPI.getPublicSettings>> | null>(null)
 const selectedClient = ref<ConnectClient>('codex')
 const importMethod = ref<ConnectImportMethod>('magpie')
@@ -857,6 +859,7 @@ const magpieImportResult = computed(() => {
     dashboardOrigin: origin,
     baseUrl: settings.value?.api_base_url || origin,
     siteName: settings.value?.site_name,
+    groups: availableGroups.value,
     row: key
   })
 })
@@ -898,6 +901,7 @@ const ccResolvedAppLabel = computed(() => {
 
 let controller: AbortController | undefined
 let sequence = 0
+let creationSequence = 0
 let preferredKeyId = Number(route.query.key) || null
 
 function toggleOsPreview(targetOs: 'win' | 'mac') {
@@ -944,13 +948,15 @@ async function loadKeys() {
   magpieImportAttempted.value = false
   ccImportAttempted.value = false
   try {
-    const [result, publicSettings] = await Promise.all([
+    const [result, publicSettings, groups] = await Promise.all([
       keysAPI.list(page.value, pageSize, { search: search.value.trim() }, { signal: controller.signal }),
-      authAPI.getPublicSettings()
+      authAPI.getPublicSettings(),
+      userGroupsAPI.getAvailable().catch(() => [])
     ])
     if (request !== sequence) return
     const preferred = returnKeyId ? await keysAPI.getById(returnKeyId) : null
     if (request !== sequence) return
+    availableGroups.value = groups
     settings.value = publicSettings
     if (publicSettings.hide_ccs_import_button && importMethod.value === 'ccswitch') {
       importMethod.value = 'magpie'
@@ -971,6 +977,7 @@ async function loadKeys() {
   } catch {
     if (request !== sequence) return
     keys.value = []
+    availableGroups.value = []
     selectedKeyId.value = null
     settings.value = null
     error.value = true
@@ -1008,6 +1015,7 @@ watch(
     sequence++
     controller?.abort()
     keys.value = []
+    availableGroups.value = []
     settings.value = null
     selectedKeyId.value = null
     showCreateModal.value = false
@@ -1039,17 +1047,34 @@ onUnmounted(() => {
   releaseAbort.abort()
   if (copiedTimer) clearTimeout(copiedTimer)
   keys.value = []
+  availableGroups.value = []
   settings.value = null
 })
 
 async function handleKeyCreated(createdKey: ApiKey) {
+  if (!auth.user?.id) return
+  if (loading.value || error.value) {
+    preferredKeyId = createdKey.id
+    await loadKeys()
+    return
+  }
+  const request = sequence
+  const creation = ++creationSequence
+  const isStale = () => request !== sequence || creation !== creationSequence
   let hydrated = createdKey
-  if (!hydrated.group && auth.user?.id) {
+  if (!hydrated.group) {
     try {
       hydrated = await keysAPI.getById(createdKey.id)
     } catch {
       hydrated = createdKey
     }
+  }
+  if (isStale()) return
+  const ids = hydrated.group_ids?.length ? hydrated.group_ids : [hydrated.group_id]
+  if (ids.some(id => id != null && !availableGroups.value.some(group => group.id === id))) {
+    const groups = await userGroupsAPI.getAvailable().catch(() => null)
+    if (isStale()) return
+    if (groups) availableGroups.value = groups
   }
   const existingIndex = keys.value.findIndex((item) => item.id === hydrated.id)
   if (existingIndex >= 0) {

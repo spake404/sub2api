@@ -159,7 +159,7 @@ export default {
   compatibility: 'Disabled, expired, exhausted, or ungrouped Keys cannot be imported. Magpie and CC Switch can import active Keys from any provider group; model access depends on actual authorization.',
   manageKeys: 'Manage Keys, groups and limits',
   group: 'Primary group / protocol',
-  multiGroup: 'This Key binds multiple groups. Examples use the primary group protocol while the server decides routing and permissions. Magpie does not support multi-group auto-import.',
+  multiGroup: 'This key is linked to multiple groups. Magpie combines their protocol endpoints. The server determines routing and model access.',
   chooseImportMethod: 'Choose import method',
   importMethods: {
     magpieTitle: 'Import with Magpie',
@@ -176,7 +176,8 @@ export default {
     step3: 'In Magpie Agents, pick models for Codex, Claude Code, or Antigravity / Gemini. Changes apply in new sessions.',
     importBtn: 'Import into Magpie',
     importBtnNoKey: 'Import into Magpie (select a Key first)',
-    unsupportedGroup: 'Magpie cannot auto-import multi-group or Claude-Code-only Keys. Choose a single-group Key, or switch to CC Switch / manual setup below.',
+    unsupportedGroup: 'Magpie cannot automatically import this key because a group is restricted to Claude Code, uses composite routing, lacks metadata, or uses an unsupported platform. Use manual setup instead.',
+    incompatibleGroups: 'The API URL is incompatible with the endpoints of the linked groups. Check the API URL or configure Magpie manually.',
     switchToCcs: 'Switch to 2 · CC Switch',
     invalidConfig: 'Current base URL or Key format cannot build a Magpie import link. Please use manual configuration below.',
     importHelp: 'The browser cannot confirm that Magpie opened. If nothing happened, verify Magpie is installed, allow the app to open, or use manual setup below.'

@@ -12,11 +12,13 @@ import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  groups: vi.fn(),
   getById: vi.fn(),
   settings: vi.fn(),
   auth: { user: { id: 41 } as { id: number } | null, isAdmin: false }
 }))
 
+vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: mocks.groups } }))
 vi.mock('@/api/keys', () => ({ keysAPI: { list: mocks.list, getById: mocks.getById } }))
 vi.mock('@/api/auth', () => ({ authAPI: { getPublicSettings: mocks.settings } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
@@ -73,6 +75,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline-test')))
   mocks.auth = reactive({ user: { id: 41 }, isAdmin: false })
   mocks.list.mockReset().mockResolvedValue(result([key(1), key(2, 'openai'), key(3, 'gemini')]))
+  mocks.groups.mockReset().mockResolvedValue([])
   mocks.getById.mockReset()
   mocks.settings.mockReset().mockResolvedValue({
     api_base_url: 'https://gateway.example.invalid',
@@ -160,6 +163,73 @@ describe('Connection hub (two-step redesign + native Key API security)', () => {
 
     await wrapper.get('select#connect-key').setValue('1')
     expect(wrapper.find('[data-testid="connect-import-help"]').exists()).toBe(false)
+  })
+
+  it('merges Antigravity and OpenAI endpoints without exposing the key in the DOM', async () => {
+    mocks.list.mockResolvedValue(result([key(2, 'openai', { group_ids: [1, 2] })]))
+    mocks.groups.mockResolvedValue([{ id: 2, platform: 'antigravity' }])
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { wrapper } = await render()
+    await wrapper.get('select#connect-key').setValue('2')
+    expect(open).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="connect-import-magpie"]').trigger('click')
+    const query = new URL(String(open.mock.calls[0][0])).searchParams
+    const root = 'https://gateway.example.invalid'
+    expect(query.get('chat')).toBe(root + '/v1')
+    expect(query.get('responses')).toBe(root + '/v1')
+    expect(query.get('anthropic')).toBe(root)
+    expect(query.get('gemini')).toBe(root + '/v1beta')
+    expect(query.has('catalog')).toBe(false)
+    expect(wrapper.html()).not.toContain('fixture-only')
+  })
+
+  it('offers CC Switch for incompatible groups on a dedicated base', async () => {
+    mocks.settings.mockResolvedValue({ api_base_url: 'https://gateway.example.invalid/antigravity' })
+    mocks.list.mockResolvedValue(result([key(2, 'openai', { group_ids: [1, 2] })]))
+    mocks.groups.mockResolvedValue([{ id: 2, platform: 'antigravity' }])
+    const { wrapper } = await render()
+    await wrapper.get('select#connect-key').setValue('2')
+    expect(wrapper.text()).toContain('connectHub.magpie.incompatibleGroups')
+    expect(wrapper.find('[data-testid="connect-import-magpie"]').exists()).toBe(false)
+    await wrapper.findAll('button').find(b => b.text() === 'connectHub.magpie.switchToCcs')!.trigger('click')
+    expect(wrapper.find('[data-testid="connect-import"]').exists()).toBe(true)
+  })
+
+  it('refreshes missing groups for newly created keys', async () => {
+    const { wrapper } = await render()
+    mocks.groups.mockResolvedValue([{ id: 2, platform: 'gemini' }])
+    wrapper.getComponent(ConnectCreateKeyModal).vm.$emit('created', key(108, 'openai', { group_ids: [1, 2] }))
+    await flushPromises()
+    expect(mocks.groups).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="connect-import-magpie"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('keeps the newly created key when an older list finishes late', async () => {
+    let finish!: (value: ReturnType<typeof result>) => void
+    mocks.list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { wrapper } = await render()
+    const created = key(108, 'openai', { group_ids: [1, 2] })
+    mocks.getById.mockResolvedValue(created)
+    mocks.groups.mockResolvedValue([{ id: 2, platform: 'antigravity' }])
+    wrapper.getComponent(ConnectCreateKeyModal).vm.$emit('created', created)
+    await flushPromises()
+    finish(result([key(1)]))
+    await flushPromises()
+    expect((wrapper.get('select#connect-key').element as HTMLSelectElement).value).toBe('108')
+    expect(wrapper.get('[data-testid="connect-import-magpie"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('discards a pending group refresh when the owner changes', async () => {
+    const { wrapper } = await render()
+    let finish!: (groups: Group[]) => void
+    mocks.groups.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    wrapper.getComponent(ConnectCreateKeyModal).vm.$emit('created', key(108, 'openai', { group_ids: [1, 2] }))
+    mocks.auth.user = { id: 42 }
+    await flushPromises()
+    finish([{ id: 2, platform: 'antigravity' } as Group])
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Fictional Key 108')
+    expect(wrapper.html()).not.toContain('fixture-only')
   })
 
   it('honors the public CC Switch visibility setting (source SEC-11)', async () => {
