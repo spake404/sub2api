@@ -638,6 +638,7 @@ type OpenAIGatewayService struct {
 	resolver               *ModelPricingResolver
 	channelService         *ChannelService
 	balanceNotifyService   *BalanceNotifyService
+	effortFallbackCache    effortFallbackCache
 	settingService         *SettingService
 	userPlatformQuotaRepo  UserPlatformQuotaRepository
 	liveAttestation        liveattestation.Provider
