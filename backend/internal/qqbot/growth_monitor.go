@@ -26,6 +26,9 @@ func (s *Service) startGrowthMonitor(ctx context.Context) {
 					after, appID = 0, c.AppID
 				}
 				after, err = s.settleGrowthBatch(q, c, after)
+				daily, stop := context.WithTimeout(ctx, 15*time.Second)
+				err = errors.Join(err, s.scanDailySpend(daily, c, time.Now()))
+				stop()
 			}
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("qqbot growth settlement failed", "error", err)
