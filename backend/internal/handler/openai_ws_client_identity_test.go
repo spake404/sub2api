@@ -116,12 +116,12 @@ func (u *issue600Upstream) rejectedSnapshot() ([]http.Header, [][]byte) {
 	return append([]http.Header(nil), u.rejectedHeaders...), append([][]byte(nil), u.rejectedBodies...)
 }
 
-// The HTTP request builder deliberately omits thread-id. WS handshakes carry
-// its projected value. Assert each actual transport policy explicitly.
+// Codex-protocol accounts project thread-id on both WS handshakes and HTTP bridge;
+// non-Codex API-key upstreams omit Codex-exclusive protocol headers on HTTP bridge.
 func issue600ProjectedHeader(t *testing.T, mode string, header http.Header, projected string) {
 	t.Helper()
-	if mode == service.OpenAIWSIngressModeHTTPBridge {
-		require.Empty(t, header.Get("thread-id"), "HTTP bridge must keep the existing thread-header allowlist")
+	if mode == service.OpenAIWSIngressModeHTTPBridge && projected == "fixture-client-thread" {
+		require.Empty(t, header.Get("thread-id"), "HTTP bridge must omit Codex-exclusive thread-id on third-party API-key upstreams")
 	} else {
 		require.Equal(t, projected, header.Get("thread-id"), "outbound header/body projection must agree")
 	}

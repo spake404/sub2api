@@ -204,10 +204,10 @@ type SettingService struct {
 	openAIResponseHeaderTimeoutSF    singleflight.Group
 	openAIResponseHeaderTimeoutMu    sync.Mutex
 	openAIResponseHeaderTimeoutGen   uint64 // guarded by Mu; successful saves supersede in-flight reads
-
-	openAIWebSocketIngressCache atomic.Pointer[cachedOpenAIWebSocketIngress]
-	openAIWebSocketIngressSF    singleflight.Group
-	openAIWebSocketIngressMu    sync.Mutex
+	requestFailoverCache             requestFailoverSettingsCache
+	openAIWebSocketIngressCache      atomic.Pointer[cachedOpenAIWebSocketIngressMode]
+	openAIWebSocketIngressSF         singleflight.Group
+	openAIWebSocketIngressMu         sync.Mutex
 
 	channelMonitorRuntimeListenersMu sync.Mutex
 	channelMonitorRuntimeListeners   []func()

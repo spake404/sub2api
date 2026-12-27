@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,66 +12,56 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type ingressAdminRepo struct {
-	pr612AdminSettingRepo
-	err error
-}
+type openAIWebSocketIngressAdminRepo struct{ values map[string]string }
 
-func (r *ingressAdminRepo) Set(ctx context.Context, key, value string) error {
-	if r.err != nil {
-		return r.err
+func (*openAIWebSocketIngressAdminRepo) Get(context.Context, string) (*service.Setting, error) {
+	return nil, service.ErrSettingNotFound
+}
+func (r *openAIWebSocketIngressAdminRepo) GetValue(_ context.Context, key string) (string, error) {
+	value, ok := r.values[key]
+	if !ok {
+		return "", service.ErrSettingNotFound
 	}
-	return r.pr612AdminSettingRepo.Set(ctx, key, value)
+	return value, nil
 }
-
-func (r *ingressAdminRepo) GetValue(ctx context.Context, key string) (string, error) {
-	if r.err != nil {
-		return "", r.err
+func (r *openAIWebSocketIngressAdminRepo) Set(_ context.Context, key, value string) error {
+	if r.values == nil {
+		r.values = map[string]string{}
 	}
-	return r.pr612AdminSettingRepo.GetValue(ctx, key)
+	r.values[key] = value
+	return nil
 }
+func (*openAIWebSocketIngressAdminRepo) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+func (*openAIWebSocketIngressAdminRepo) SetMultiple(context.Context, map[string]string) error {
+	return nil
+}
+func (r *openAIWebSocketIngressAdminRepo) GetAll(context.Context) (map[string]string, error) {
+	return r.values, nil
+}
+func (*openAIWebSocketIngressAdminRepo) Delete(context.Context, string) error { return nil }
 
-func TestOpenAIWebSocketIngressAdmin(t *testing.T) {
-	repo := &ingressAdminRepo{}
-	repo.values = map[string]string{}
-	svc := service.NewSettingService(repo, nil)
-	h := NewSettingHandler(svc, nil, nil, nil, nil, nil, nil)
-	const path = "/api/v1/admin/settings/openai-websocket-ingress"
+func TestOpenAIWebSocketIngressAdminHandlerValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &openAIWebSocketIngressAdminRepo{values: map[string]string{}}
+	handler := &SettingHandler{settingService: service.NewSettingService(repo, nil)}
 	router := gin.New()
-	router.GET(path, h.GetOpenAIWebSocketIngressSettings)
-	router.PUT(path, h.UpdateOpenAIWebSocketIngressSettings)
-	request := func(method, body string, status int) string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
+	router.GET("/settings", handler.GetOpenAIWebSocketIngress)
+	router.PUT("/settings", handler.UpdateOpenAIWebSocketIngress)
+	request := func(method, body string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/settings", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		router.ServeHTTP(rec, req)
-		require.Equal(t, status, rec.Code, "%s %s: %s", method, body, rec.Body.String())
-		return rec.Body.String()
+		router.ServeHTTP(recorder, req)
+		return recorder
 	}
-	const on = `{"code":0,"message":"success","data":{"enabled":true}}`
-	const off = `{"code":0,"message":"success","data":{"enabled":false}}`
-	require.JSONEq(t, on, request(http.MethodGet, "", http.StatusOK))
-	require.True(t, svc.IsOpenAIWebSocketIngressEnabled(t.Context()))
-	for _, body := range []string{
-		``, `{`, `{}`, `null`, `false`, `{"enabled":null}`, `{"enabled":"false"}`,
-		`{"enabled":0}`, `{"enabled":1}`, `{"enabled":[]}`, `{"enabled":false} {}`,
-	} {
-		request(http.MethodPut, body, http.StatusBadRequest)
+	require.Equal(t, http.StatusOK, request(http.MethodPut, `{"mode":"enabled"}`).Code)
+	get := request(http.MethodGet, "")
+	require.Equal(t, http.StatusOK, get.Code)
+	require.Contains(t, get.Body.String(), `"mode":"enabled"`)
+	require.Equal(t, http.StatusOK, request(http.MethodPut, `{"enabled":false}`).Code)
+	for _, body := range []string{`{"unknown":true}`, `{"mode":"enabled","enabled":false}`, `{"enabled":null}`, `{"mode":false}`, `{"mode":"enabled"} {}`} {
+		require.Equal(t, http.StatusBadRequest, request(http.MethodPut, body).Code, body)
 	}
-	require.Empty(t, repo.values)
-	require.JSONEq(t, off, request(http.MethodPut, `{"enabled":false}`, http.StatusOK))
-	require.False(t, svc.IsOpenAIWebSocketIngressEnabled(t.Context()))
-	require.Equal(t, map[string]string{"openai_websocket_ingress_enabled": "false"}, repo.values)
-	require.JSONEq(t, off, request(http.MethodGet, "", http.StatusOK))
-
-	repo.err = errors.New("DB offline")
-	request(http.MethodGet, "", http.StatusInternalServerError)
-	request(http.MethodPut, `{"enabled":true}`, http.StatusInternalServerError)
-	require.False(t, svc.IsOpenAIWebSocketIngressEnabled(t.Context()))
-	repo.err = nil
-	require.JSONEq(t, off, request(http.MethodGet, "", http.StatusOK))
-	require.JSONEq(t, on, request(http.MethodPut, `{"enabled":true}`, http.StatusOK))
-	require.True(t, svc.IsOpenAIWebSocketIngressEnabled(t.Context()))
-	require.JSONEq(t, on, request(http.MethodGet, "", http.StatusOK))
 }

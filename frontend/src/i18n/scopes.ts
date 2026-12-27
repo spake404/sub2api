@@ -1,6 +1,6 @@
 // Adapted from kiss-kedaya/sub2api 672e62f2af972cd9aba3d645be4dd0aa8f72f729.
 // This SPA has no Nuxt runtime or subsite scopes.
-export type LocaleScope = 'core' | 'console' | 'admin'
+export type LocaleScope = 'core' | 'console' | 'admin' | 'supplier'
 type LocaleCode = 'en' | 'zh'
 
 const PUBLIC_CORE_PATHS = new Set([
@@ -11,8 +11,10 @@ const PUBLIC_CORE_PATHS = new Set([
 ])
 
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
+  if (path.startsWith('/supplier')) return ['core', 'supplier']
+  if (path === '/register') return ['core', 'supplier']
   if (PUBLIC_CORE_PATHS.has(path)) return ['core']
-  if (authenticated && administrator) return ['core', 'console', 'admin']
+  if (authenticated && administrator) return ['core', 'console', 'admin', 'supplier']
   // Unknown/new routes default to the console catalogue, preserving future pages.
   return ['core', 'console']
 }

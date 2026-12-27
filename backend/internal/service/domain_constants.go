@@ -540,10 +540,11 @@ const (
 	SettingKeyChannelMonitorEnabled = "channel_monitor_enabled"
 
 	// SettingKeyChannelMonitorMode selects exclusive implementation:
-	// "v1" active probes, "v2" passive aggregation, "v3" component status page,
-	// "v4" detailed view using the V2 backend. Defaults to "v1".
+	// "v1" active probes, "v2" passive aggregation, "v3" component status page.
+	// Default "v1" (opt-in to v2/v3).
 	SettingKeyChannelMonitorMode = "channel_monitor_mode"
 
+	// ChannelMonitorModeV1/V2/V3/V4 are the accepted mode values.
 	ChannelMonitorModeV1 = "v1"
 	ChannelMonitorModeV2 = "v2"
 	ChannelMonitorModeV3 = "v3"
@@ -631,6 +632,8 @@ const (
 
 	// The plaza may publish aggregate performance to its viewers only by explicit opt-in.
 	SettingKeyModelPlazaPerformanceEnabled = "model_plaza_performance_enabled"
+	// SettingKeyModelPlazaScoresEnabled shows bundled independent benchmark scores in V2. On unless "false".
+	SettingKeyModelPlazaScoresEnabled = "model_plaza_scores_enabled"
 
 	// SettingKeyModelPlazaRequireAuth controls whether the Model Plaza page requires a
 	// logged-in user. When false the page is public and anonymous visitors see only
@@ -685,7 +688,15 @@ const (
 	// SettingKeyOpenAIResponseHeaderTimeoutSettings stores the admin-configurable
 	// OpenAI/Codex response-header timeout and enable toggle.
 	SettingKeyOpenAIResponseHeaderTimeoutSettings = "openai_response_header_timeout_settings"
-	SettingKeyOpenAIWebSocketIngressEnabled       = "openai_websocket_ingress_enabled"
+	// SettingKeyRequestFailoverSettings stores when a request moves to another
+	// account and how long it may stay silent first.
+	SettingKeyRequestFailoverSettings       = "request_failover_settings"
+	SettingKeyOpenAIWebSocketIngressMode    = "openai_websocket_ingress_mode"
+	SettingKeyOpenAIWebSocketIngressEnabled = "openai_websocket_ingress_enabled"
+
+	OpenAIWebSocketIngressModeAuto     = "auto"
+	OpenAIWebSocketIngressModeEnabled  = "enabled"
+	OpenAIWebSocketIngressModeDisabled = "disabled"
 
 	// =========================
 	// Stream Timeout Handling

@@ -164,8 +164,10 @@ export type PaymentVisibleMethodSource =
   | ""
   | "official_alipay"
   | "easypay_alipay"
+  | "qufu_alipay"
   | "official_wxpay"
-  | "easypay_wxpay";
+  | "easypay_wxpay"
+  | "qufu_wxpay";
 export type WeChatConnectMode = "open" | "mp" | "mobile";
 
 export interface PaymentVisibleMethodSourceOption {
@@ -207,6 +209,11 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
       labelZh: "易支付支付宝",
       labelEn: "EasyPay Alipay",
     },
+    {
+      value: "qufu_alipay",
+      labelZh: "玩付宝支付宝",
+      labelEn: "Wanfubao Alipay",
+    },
   ],
   wxpay: [
     { value: "", labelZh: "未配置", labelEn: "Not configured" },
@@ -219,6 +226,11 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
       value: "easypay_wxpay",
       labelZh: "易支付微信",
       labelEn: "EasyPay WeChat Pay",
+    },
+    {
+      value: "qufu_wxpay",
+      labelZh: "玩付宝微信",
+      labelEn: "Wanfubao WeChat Pay",
     },
   ],
 };
@@ -233,6 +245,8 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     official: "official_alipay",
     easypay_alipay: "easypay_alipay",
     easypay: "easypay_alipay",
+    qufu_alipay: "qufu_alipay",
+    qufu: "qufu_alipay",
   },
   wxpay: {
     official_wxpay: "official_wxpay",
@@ -242,6 +256,8 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     official: "official_wxpay",
     easypay_wxpay: "easypay_wxpay",
     easypay: "easypay_wxpay",
+    qufu_wxpay: "qufu_wxpay",
+    qufu: "qufu_wxpay",
   },
 };
 const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
@@ -761,6 +777,8 @@ export interface SystemSettings {
   payment_balance_recharge_multiplier: number;
   payment_subscription_usd_to_cny_rate: number;
   payment_recharge_fee_rate: number;
+  payment_recharge_fee_waiver_min: number;
+  payment_usdt_recharge_fee_waiver_min: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;
@@ -842,6 +860,7 @@ export interface SystemSettings {
   model_plaza_enabled: boolean;
   model_plaza_mode?: ModelPlazaMode;
   model_plaza_performance_enabled?: boolean;
+  model_plaza_scores_enabled?: boolean;
   model_plaza_require_auth: boolean;
   model_overview_allow_anonymous: boolean;
   model_plaza_description: string;
@@ -869,7 +888,9 @@ export interface SystemSettings {
   usage_show_cache_rate: boolean;
   usage_show_cache_rate_to_users: boolean;
   usage_show_upstream_response_model_to_users: boolean;
+  sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items: string[];
+  paofu_ops_enabled?: boolean;
   request_capture_enabled: boolean;
   request_capture_quota_mib: number;
   request_capture_retention_days: number;
@@ -1166,6 +1187,8 @@ export interface UpdateSettingsRequest {
   payment_balance_recharge_multiplier?: number;
   payment_subscription_usd_to_cny_rate?: number;
   payment_recharge_fee_rate?: number;
+  payment_recharge_fee_waiver_min?: number;
+  payment_usdt_recharge_fee_waiver_min?: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;
@@ -1233,6 +1256,7 @@ export interface UpdateSettingsRequest {
   model_plaza_enabled?: boolean;
   model_plaza_mode?: ModelPlazaMode;
   model_plaza_performance_enabled?: boolean;
+  model_plaza_scores_enabled?: boolean;
   model_plaza_require_auth?: boolean;
   model_overview_allow_anonymous?: boolean;
   model_plaza_description?: string;
@@ -1259,7 +1283,9 @@ export interface UpdateSettingsRequest {
   usage_show_cache_rate?: boolean;
   usage_show_cache_rate_to_users?: boolean;
   usage_show_upstream_response_model_to_users?: boolean;
+  sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items?: string[];
+  paofu_ops_enabled?: boolean;
   request_capture_enabled?: boolean;
   request_capture_quota_mib?: number;
   request_capture_retention_days?: number;
@@ -1639,27 +1665,6 @@ export async function updateStreamTimeoutSettings(
   return data;
 }
 
-// ==================== OpenAI WebSocket Ingress ====================
-
-export interface OpenAIWebSocketIngressSettings {
-  enabled: boolean;
-}
-
-const openAIWebSocketIngressPath = "/admin/settings/openai-websocket-ingress";
-
-export async function getOpenAIWebSocketIngressSettings(): Promise<OpenAIWebSocketIngressSettings> {
-  const { data } = await apiClient.get<OpenAIWebSocketIngressSettings>(openAIWebSocketIngressPath);
-  if (!data || typeof data !== "object" || Array.isArray(data) ||
-      (data.enabled !== undefined && typeof data.enabled !== "boolean")) {
-    throw new Error("Invalid OpenAI WebSocket ingress settings");
-  }
-  return { enabled: data.enabled ?? true };
-}
-
-export async function updateOpenAIWebSocketIngressSettings({ enabled }: OpenAIWebSocketIngressSettings): Promise<void> {
-  await apiClient.put(openAIWebSocketIngressPath, { enabled });
-}
-
 // ==================== OpenAI Response Header Timeout ====================
 
 export interface OpenAIResponseHeaderTimeoutSettings {
@@ -1681,6 +1686,57 @@ export async function updateOpenAIResponseHeaderTimeoutSettings(
 ): Promise<OpenAIResponseHeaderTimeoutSettings> {
   const { data } = await apiClient.put<OpenAIResponseHeaderTimeoutSettings>(
     "/admin/settings/openai-response-header-timeout",
+    settings,
+  );
+  return data;
+}
+
+// ==================== Request failover ====================
+
+/** When a request moves to another account, and how long it may stay silent. */
+export interface RequestFailoverSettings {
+  enabled: boolean;
+  first_output_seconds: number;
+  high_effort_first_output_seconds: number;
+  max_timeout_switches: number;
+}
+
+export async function getRequestFailoverSettings(): Promise<RequestFailoverSettings> {
+  const { data } = await apiClient.get<RequestFailoverSettings>(
+    "/admin/settings/request-failover",
+  );
+  return data;
+}
+
+export async function updateRequestFailoverSettings(
+  settings: RequestFailoverSettings,
+): Promise<RequestFailoverSettings> {
+  const { data } = await apiClient.put<RequestFailoverSettings>(
+    "/admin/settings/request-failover",
+    settings,
+  );
+  return data;
+}
+
+export type OpenAIWebSocketIngressMode = "auto" | "enabled" | "disabled";
+
+export interface OpenAIWebSocketIngressSettings {
+  mode: OpenAIWebSocketIngressMode;
+  enabled: boolean;
+}
+
+export async function getOpenAIWebSocketIngressSettings(): Promise<OpenAIWebSocketIngressSettings> {
+  const { data } = await apiClient.get<OpenAIWebSocketIngressSettings>(
+    "/admin/settings/openai-websocket-ingress",
+  );
+  return data;
+}
+
+export async function updateOpenAIWebSocketIngressSettings(
+  settings: { mode: OpenAIWebSocketIngressMode },
+): Promise<OpenAIWebSocketIngressSettings> {
+  const { data } = await apiClient.put<OpenAIWebSocketIngressSettings>(
+    "/admin/settings/openai-websocket-ingress",
     settings,
   );
   return data;
@@ -1776,6 +1832,8 @@ export interface OpenAIFastPolicySettings {
  * Beta policy rule interface
  */
 export interface BetaPolicyRule {
+  allow_account_ids?: number[];
+  allow_group_ids?: number[];
   beta_token: string;
   action: "pass" | "filter" | "block";
   scope: "all" | "oauth" | "apikey" | "bedrock";
@@ -1821,7 +1879,7 @@ export async function updateBetaPolicySettings(
 // --- Web Search Emulation Config ---
 
 export interface WebSearchProviderConfig {
-  type: "brave" | "tavily" | "deepseek" | "exa";
+  type: "brave" | "tavily" | "deepseek" | "exa" | "searchapi";
   api_key: string;
   api_key_configured: boolean;
   quota_limit: number | null;
@@ -1901,10 +1959,12 @@ export const settingsAPI = {
   updatePanelRateLimitSettings,
   getStreamTimeoutSettings,
   updateStreamTimeoutSettings,
-  getOpenAIWebSocketIngressSettings,
-  updateOpenAIWebSocketIngressSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
+  getRequestFailoverSettings,
+  updateRequestFailoverSettings,
+  getOpenAIWebSocketIngressSettings,
+  updateOpenAIWebSocketIngressSettings,
   getAccountPerformanceSettings,
   updateAccountPerformanceSettings,
   getRectifierSettings,

@@ -19,6 +19,7 @@ type CustomMenuItem struct {
 	Visibility     string `json:"visibility"` // "user" or "admin"
 	SortOrder      int    `json:"sort_order"`
 	HideOpenButton bool   `json:"hide_open_button,omitempty"`
+	HideInSidebar  bool   `json:"hide_in_sidebar,omitempty"`
 }
 
 // CustomEndpoint represents an admin-configured API endpoint for quick copy.
@@ -316,6 +317,8 @@ type SystemSettings struct {
 	PaymentBalanceRechargeMultiplier float64  `json:"payment_balance_recharge_multiplier"`
 	PaymentSubscriptionUSDToCNYRate  float64  `json:"payment_subscription_usd_to_cny_rate"`
 	PaymentRechargeFeeRate           float64  `json:"payment_recharge_fee_rate"`
+	PaymentRechargeFeeWaiverMin      float64  `json:"payment_recharge_fee_waiver_min"`
+	PaymentUSDTRechargeFeeWaiverMin  float64  `json:"payment_usdt_recharge_fee_waiver_min"`
 	// 充值赠送阶梯与活动文案
 	PaymentRechargeBonusTiers  []RechargeBonusTier `json:"payment_recharge_bonus_tiers"`
 	PaymentRechargeBonusMode   string              `json:"payment_recharge_bonus_mode"`
@@ -385,6 +388,7 @@ type SystemSettings struct {
 	ModelPlazaMode               string                             `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        bool                               `json:"model_plaza_require_auth"`
 	ModelPlazaPerformanceEnabled bool                               `json:"model_plaza_performance_enabled"`
+	ModelPlazaScoresEnabled      bool                               `json:"model_plaza_scores_enabled"`
 	ModelPlazaDescription        string                             `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate       float64                            `json:"model_plaza_usd_to_cny_rate"`
 	ModelPlazaCurrency           service.ModelPlazaCurrencySettings `json:"model_plaza_currency"`
@@ -430,6 +434,7 @@ type SystemSettings struct {
 	RequestCaptureEnabled                 bool   `json:"request_capture_enabled"`
 	RequestCaptureQuotaMiB                int64  `json:"request_capture_quota_mib"`
 	RequestCaptureRetentionDays           int    `json:"request_capture_retention_days"`
+	PaofuOpsEnabled                       bool   `json:"paofu_ops_enabled"`
 	ExcelBPSImageMode                     string `json:"excel_bps_image_mode"`
 	ExcelBPSImageRelayEnabled             bool   `json:"excel_bps_image_relay_enabled"`
 	ExcelBPSImageBaseURL                  string `json:"excel_bps_image_base_url"`
@@ -446,6 +451,7 @@ type SystemSettings struct {
 	ExcelBPSImageStorageEntries           int    `json:"excel_bps_image_storage_entries"`
 	ExcelBPSImageTTLMinutes               int    `json:"excel_bps_image_ttl_minutes"`
 
+	SidebarHiddenMenuItems  []string `json:"sidebar_hidden_menu_items"`
 	SmartOpsHiddenMenuItems []string `json:"smart_ops_hidden_menu_items"`
 }
 
@@ -539,6 +545,8 @@ type PublicSettings struct {
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
 	PelicanShowcaseEnabled   bool `json:"pelican_showcase_enabled"`
 
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
+
 	SubscriptionEnabled      bool `json:"subscription_enabled"`
 	APIKeyMultiGroupEnabled  bool `json:"api_key_multi_group_enabled"`
 	PublicTransitEnabled     bool `json:"public_transit_enabled"`
@@ -625,6 +633,8 @@ type RectifierSettings struct {
 
 // BetaPolicyRule Beta 策略规则 DTO
 type BetaPolicyRule struct {
+	AllowAccountIDs      []int64  `json:"allow_account_ids,omitempty"`
+	AllowGroupIDs        []int64  `json:"allow_group_ids,omitempty"`
 	BetaToken            string   `json:"beta_token"`
 	Action               string   `json:"action"`
 	Scope                string   `json:"scope"`

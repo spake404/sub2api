@@ -219,6 +219,7 @@ const DataTableStub = {
         >
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
+        <slot name="cell-key" :value="row.key" :row="row" />
         <slot name="cell-status" :value="row.status" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row" />
         <div data-test="key-group"><slot name="cell-group" :row="row" /></div>
@@ -484,6 +485,25 @@ describe('user KeysView column settings', () => {
     await wrapper.get('[data-testid="magpie-import-button"]').trigger('click')
     expect(open).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith('keys.magpieImport.unsupportedGroup')
+  })
+
+  it('allows deleting a Pelican key but keeps app keys in the grants page', async () => {
+    setKeys(
+      { ...createApiKey(), key: '', pelican_self_test: true },
+      { ...createApiKey(), id: 2, key: '' },
+    )
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('pelicanTests.self.managedKey')
+    expect(wrapper.text()).not.toContain('keys.selectGroup')
+    expect(wrapper.findAll('a[href="/settings/app-grants"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="magpie-import-button"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.edit')
+    await getButtonByText(wrapper, 'common.delete').trigger('click')
+    const confirm = wrapper.findAllComponents({ name: 'ConfirmDialog' }).find(d => d.props('show'))!
+    expect(confirm.props('message')).toBe('pelicanTests.self.deleteKey')
+    confirm.vm.$emit('confirm')
+    await flushPromises()
+    expect(keysAPI.delete).toHaveBeenCalledWith(1)
   })
 
   it('keeps usage available alongside risk notices', async () => {
@@ -1399,6 +1419,29 @@ describe('user KeysView column settings', () => {
     }
     expect(getDashboardApiKeysUsage).toHaveBeenCalledTimes(1)
     expect(showError).toHaveBeenCalledWith('keys.invalidUsageDateRange')
+  })
+
+  it('shares the daily notice between quota rows and the form without reviving other notices', async () => {
+    auth.isAdmin = true
+    const storage = 'sub2api:new-feature-notices:v1:41'
+    localStorage.setItem(storage, JSON.stringify([NEW_FEATURE_NOTICES.apiKeyModelPolicy]))
+    setKeys({ ...createApiKey(), rate_limit_1d: 10 })
+    const wrapper = await mountView()
+    const row = '.key-usage-cell [data-testid="new-feature-badge"]'
+    const field = '[data-test="daily-quota-field"] [data-testid="new-feature-badge"]'
+    expect(wrapper.find(row).exists()).toBe(true)
+    await getButtonByText(wrapper, 'common.edit').trigger('click')
+    await wrapper.get(field).trigger('click')
+    expect(wrapper.find(row).exists()).toBe(false)
+    expect(wrapper.find(field).exists()).toBe(false)
+    wrapper.unmount()
+    const reloaded = await mountView()
+    expect(reloaded.find(row).exists()).toBe(false)
+    expect(reloaded.find('[data-test="key-usage-date-range"] [data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(JSON.parse(localStorage.getItem(storage) ?? '[]')).toEqual([
+      NEW_FEATURE_NOTICES.apiKeyModelPolicy, NEW_FEATURE_NOTICES.apiKeyDailyQuota,
+    ])
+    reloaded.unmount()
   })
 
   it('persists the admin date-range notice dismissal while older notices stay dismissed', async () => {

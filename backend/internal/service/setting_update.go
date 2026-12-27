@@ -590,6 +590,7 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)
 	updates[SettingKeyModelPlazaPerformanceEnabled] = strconv.FormatBool(settings.ModelPlazaPerformanceEnabled)
 	updates[SettingKeyModelOverviewAllowAnonymous] = strconv.FormatBool(settings.ModelOverviewAllowAnonymous)
+	updates[SettingKeyModelPlazaScoresEnabled] = strconv.FormatBool(settings.ModelPlazaScoresEnabled)
 	updates[SettingKeyModelPlazaDescription] = settings.ModelPlazaDescription
 	if settings.ModelPlazaUSDToCNYRate == 0 {
 		settings.ModelPlazaUSDToCNYRate = defaultModelPlazaUSDToCNYRate
@@ -805,12 +806,18 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyUsageShowCacheRate] = strconv.FormatBool(settings.UsageShowCacheRate)
 	updates[SettingKeyUsageShowCacheRateToUsers] = strconv.FormatBool(settings.UsageShowCacheRateToUsers)
 	updates[SettingKeyUsageShowUpstreamResponseModelToUsers] = strconv.FormatBool(settings.UsageShowUpstreamResponseModelToUsers)
+	sidebarItems, err := json.Marshal(sidebarHiddenMenuItems(settings.SidebarHiddenMenuItems, false))
+	if err != nil {
+		return nil, fmt.Errorf("marshal sidebar hidden menu items: %w", err)
+	}
+	updates[SettingKeySidebarHiddenMenuItems] = string(sidebarItems)
 	hiddenMenuItems, err := json.Marshal(normalizeSmartOpsHiddenMenuItems(settings.SmartOpsHiddenMenuItems))
 	if err != nil {
 		return nil, fmt.Errorf("marshal smart ops hidden menu items: %w", err)
 	}
 	updates[SettingKeySmartOpsHiddenMenuItems] = string(hiddenMenuItems)
 	updates[SettingKeyRequestCaptureEnabled] = strconv.FormatBool(captureConfig.Enabled)
+	updates[SettingKeyPaofuOpsEnabled] = strconv.FormatBool(settings.PaofuOpsEnabled)
 	updates[SettingKeyRequestCaptureQuotaMiB] = strconv.FormatInt(captureConfig.QuotaMiB, 10)
 	updates[SettingKeyRequestCaptureRetentionDays] = strconv.Itoa(captureConfig.RetentionDays)
 	updates[SettingKeyExcelBPSImageMode] = imageRelay.Mode

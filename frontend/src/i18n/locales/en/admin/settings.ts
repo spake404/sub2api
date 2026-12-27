@@ -25,12 +25,18 @@ export default {
         },
 
         smartOpsSidebar: {
-          title: 'Smart operations sidebar',
-          description: 'Choose which smart operations entries appear in the sidebar. Saving applies to all administrators. Hiding a menu does not stop background jobs, change feature settings, or block direct page access.',
+          title: 'Sidebar management',
+          description: 'Saving applies site-wide. Hiding a page also removes it from feature search. Access permissions and background jobs stay unchanged.',
+          user: 'User menu',
+          admin: 'Admin menu',
+          linked: 'Managed by feature settings',
+          linkedHint: 'These entries follow their feature switches. Open settings to review or change the configuration.',
+          configure: 'Open settings',
+          off: 'Not enabled',
           showAll: 'Show all',
           hideAll: 'Hide all',
           count: '{visible} / {total} entries selected',
-          hint: 'Hide all applies to the entries listed here. Existing feature requirements, such as request capture being enabled, still apply.'
+          hint: 'Bulk changes apply only to Smart Operations. Entries such as request capture still require the feature to be enabled.'
         },
         excelBpsImages: {
           mode: 'Image transport',
@@ -145,6 +151,8 @@ export default {
           modeV2Hint: 'Browse by model and open a model to compare customer prices across groups.',
           performance: 'Show group performance',
           performanceHint: 'Applies only to Model Plaza V2. Visitors can see each model’s success rate, average time to first token (TTFT) and average response time over the last 24 hours for groups they can access. This includes anonymous visitors when sign-in is optional. Model Plaza controls visibility independently. Data comes from passive Channel Monitor V2/V3 statistics. No probes are sent.',
+          scores: 'Show independent benchmark scores',
+          scoresHint: 'Only applies to Model Plaza V2. Scores and output speeds come from the Artificial Analysis data bundled with this release, and the page names the source and date. When off, the publisher’s specifications such as context length and capabilities are still shown.',
           currencyHelp: 'These settings affect plaza display only. The default is 1 wallet credit = 1 USD, preserving existing USD price cards. Configure your own reference value; recharge and billing are unchanged.',
           customerCurrency: 'Discounted customer price currency', officialCurrency: 'Default official reference currency',
           walletValue: 'Reference value of 1 wallet credit', walletCurrency: 'Wallet reference currency',
@@ -157,7 +165,7 @@ export default {
         },
         supportTickets: {
           title: 'Support Tickets',
-          description: 'Users open tickets on the site and admins answer them here. Text only; new messages show a red badge in the menu and no email is sent.',
+          description: 'Users open tickets on the site and admins answer them here. Image attachments supported; new messages show a red badge in the menu and no email is sent.',
           enabled: 'Enable support tickets',
           enabledHint: 'When off, the menu entries are hidden for users and admins. Existing tickets are kept and come back when you turn it on again.',
           openPage: 'Open ticket management',
@@ -168,9 +176,33 @@ export default {
           removeCategory: 'Remove category',
           maxOpen: 'Unclosed tickets per user',
           maxOpenHint: '1–{max}; closed tickets do not count.',
+          minAccountAgeDays: 'Minimum account age to open a ticket (days)',
+          minAccountAgeDaysHint: 'Accounts younger than this cannot open a new ticket (replies on existing tickets are unaffected). Default 7; 0 disables.',
+          minTotalRecharge: 'Minimum total recharge to open a ticket',
+          minTotalRechargeHint: 'Based on the user’s lifetime recharge total. Below it, opening a new ticket is blocked (replies on existing tickets are unaffected). Default 500; 0 disables.',
+          maxMessageChars: 'Max characters per message',
+          maxMessageCharsHint: 'Applies to titles and bodies, on creation and replies. Default 10000; 0 restores the default.',
+          maxPendingUserMessages: 'Max consecutive user messages',
+          maxPendingUserMessagesHint: 'How many messages a user may add to one ticket since the last admin reply; an admin reply resets the count. Default 5; 0 disables.',
+          violationLimit: 'Violations per punishment trigger',
+          violationWindowHours: 'Violation window (hours)',
+          tempBanHours: 'Stage-1 temporary ban (hours)',
+          punishmentHint: 'A write blocked for length or the pending cap counts once; reaching the trigger count inside the window applies stage 1 (temporary ban), then stage 2 (permanent ban until an admin lifts it). Trigger count 0 disables the ladder; window defaults to 24h and the ban to 24h, 0 restores a default.',
+          attachmentMaxSize: 'Max size per image (MB)',
+          attachmentMaxSizeHint: '1–{max} MB; PNG, JPEG, GIF and WebP only.',
+          attachmentMaxPerMessage: 'Max images per message',
+          attachmentMaxPerMessageHint: '1–{max}; applies to tickets and replies.',
           notice: 'Note above the form',
           noticePlaceholder: 'For example: we answer 9:00–21:00, usually within 2 hours',
           noticeHint: 'Shown above the new-ticket form. Optional, up to {max} characters.',
+          aiReview: 'AI Pre-review',
+          aiReviewHint: 'After a ticket is opened, a model from an in-system group asynchronously analyzes its text (summary, urgency, authenticity, relevance, injection risk). Results are visible to admins only and never affect ticket submission.',
+          aiReviewEnabled: 'Enable AI pre-review',
+          aiReviewGroup: 'Review group',
+          aiReviewGroupPlaceholder: 'Select a group',
+          aiReviewModel: 'Review model',
+          aiReviewModelPlaceholder: 'Select a model',
+          aiReviewModelHint: 'Models come from the selected group; the call uses in-system group routing, no extra API key needed.',
         },
         pluginManagement: {
           title: 'Plugin Management',
@@ -185,7 +217,7 @@ export default {
           enabled: 'Enable Risk Control',
           enabledHint: 'When off, the admin sidebar entry is hidden and gateway moderation is skipped.',
           cyberSessionBlock: 'Cyber session auto-block',
-          cyberSessionBlockHint: 'When enabled, locally block an upstream cyber_policy hit for the TTL when an explicit session ID is available. Without a session ID, an identical retry is blocked using a fingerprint of the visible request content; other requests still go upstream. IP, client type, cache keys and history length never identify a blocked session.',
+          cyberSessionBlockHint: 'When enabled, sessions hit by upstream cyber_policy or Claude Safeguard are blocked locally for the TTL. Without a session ID, identical retries are matched by a fingerprint of visible request content. Other requests remain unaffected; IP, client type, cache keys and history length never identify a blocked session.',
           riskControlUserAllowlist: 'Risk control allowlist',
           riskControlUserAllowlistHint: 'Enter any email keyword to search for matching users. Allowlisted users will not trigger account bans or local blocking, but upstream restrictions still apply. This feature is typically used for trusted downstream relays.',
           cyberSessionBlockTTL: 'Block TTL (seconds)',
@@ -908,6 +940,7 @@ export default {
         url: 'Page URL',
         urlPlaceholder: 'https://example.com/page',
         hideOpenButton: 'Hide the “Open in new tab” button',
+        hideInSidebar: 'Hide in the sidebar and feature search',
         iconSvg: 'SVG Icon',
         iconSvgPlaceholder: '<svg>...</svg>',
         iconPreview: 'Icon Preview',
@@ -950,6 +983,10 @@ export default {
           'CNY charged per 1 USD of plan price on CNY channels (e.g. 7.15). 0 or empty = disabled, plan price is charged as-is. When enabled, all plan prices must be set in USD',
         subscriptionUsdToCnyRateDisabled: 'Disabled (price charged as-is)',
         rechargeFeeRate: 'Recharge Fee Rate',
+        waiverTitle: 'Recharge fee waiver threshold',
+        waiverRegular: 'Regular top-ups',
+        waiverUSDT: 'USDT top-ups',
+        waiverHint: 'Enter amounts in the payment currency. At or above the threshold, the site waives the fee based on the amount entered before discounts and bonuses. Set 0 to disable. USDT includes on-chain USDT and Binance and OKX UID payments. Subscriptions and network fees are unaffected.',
         rechargeFeeRateHint: 'Global default fee for recharge and subscription payments. Zero means no fee; provider and payment-method overrides take precedence.',
         providerFeeTitle: 'Provider fees',
         providerFeeHint: 'A payment-method override takes precedence over the provider default, which takes precedence over the global setting. Zero means no fee; select inheritance to clear an override. Disabling a method preserves its rate; deleting a custom method removes its rate. Applies to recharge and subscription payments.',
@@ -1025,6 +1062,16 @@ export default {
         helpImagePlaceholder: 'Upload or enter image URL',
         helpTextPlaceholder: 'Enter help text...',
         providerEasypay: 'EasyPay',
+        providerQufu: 'Wanfubao',
+        qufuHint: 'Wanfubao splits payments to the configured merchant account. Online refunds are unavailable. QR and H5 require separate activation.',
+        qufuApiBaseHint: 'Enter the HTTPS gateway origin or the full /pay/gateway URL from the Wanfubao merchant portal.',
+        qufuAlipayChannelHint: 'Select 10 (QR) for Alipay scan payments, or 20 for Alipay H5. Confirm activation in Wanfubao first.',
+        qufuWxpayChannelHint: 'Select 11 (QR) for WeChat Pay scan payments, or 21 for WeChat Pay H5. Confirm activation in Wanfubao first.',
+        field_ipv6Compatibility: 'IPv6 compatibility',
+        qufuIPv6CompatibilityHint: 'Keep the original IPv6 address by default. If the gateway rejects IPv6, select IPv6 → IPv4 to send Wanfubao a synthetic compatibility address derived from it. Orders and security records keep the real IPv6 address. The synthetic address cannot establish location or identity; confirm how the platform uses it for risk checks.',
+        field_merchantKey: 'Merchant signing key',
+        field_alipayChannel: 'Alipay channel',
+        field_wxpayChannel: 'WeChat Pay channel',
         providerAlipay: 'Alipay (Direct)',
         providerWxpay: 'WeChat Pay (Direct)',
         providerStripe: 'Stripe',
@@ -1399,15 +1446,28 @@ export default {
         saved: 'Stream timeout settings saved',
         saveFailed: 'Failed to save stream timeout settings'
       },
-      openaiWebSocketIngress: {
-        title: 'OpenAI WebSocket Ingress',
-        description: 'Enabled by default. When disabled, the gateway returns HTTP 426 only for new Responses WebSocket handshakes so compatible clients can fall back to HTTP/SSE. Existing connections and regular HTTP requests are unaffected.',
-        enabled: 'Allow Responses WebSocket connections',
-        loadFailed: 'Could not load ingress settings. Refresh to try again.',
-        saved: 'OpenAI WebSocket ingress settings saved.',
-        saveFailed: 'Could not save settings. Please try again.',
-        verifyFailed: 'Settings submitted, but the current state could not be verified. Refresh before making changes.',
-        mismatch: 'The saved value differs from your selection. The switch shows the current server setting.'
+      requestFailover: {
+        title: 'Automatic account switching',
+        description:
+          'When a request fails before the customer has received anything, it moves to another account. Another provider comes first. If only the same provider is left, the request is retried with a new session ID so that provider picks a different account. Invalid parameters, oversized input and policy violations are returned without switching.',
+        enabled: 'Enable automatic switching',
+        enabledHint: 'Off by default. Existing retry and timeout rules still apply. When enabled, a rejected key or insufficient balance also pauses the pool-mode account for 2 minutes.',
+        timeoutTitle: 'First output timeout',
+        timeoutHint:
+          'A streaming request that stays silent for too long moves to another account. This timer stops after the last switch or when there is nowhere else to go. Other gateway timeouts still apply.',
+        normalSeconds: 'Normal requests (seconds)',
+        normalSecondsHint: '5–1800, default 30',
+        highEffortSeconds: 'High-effort requests (seconds)',
+        highEffortSecondsHint: '5–1800, default 120',
+        maxSwitches: 'Maximum switches',
+        maxSwitchesHint: '0–5, default 2. Set to 0 to disable this first output timeout.',
+        costHint:
+          'The upstream may still charge for the attempt that timed out, and a new session ID means its cache is built again once. Cloudflare closes a silent connection after about 100 seconds, so keep the high-effort limit at 90 or less if your site is behind it.',
+        outOfRange: '"{name}" must be a whole number from {min} to {max}',
+        highEffortTooShort: 'The limit for high-effort requests cannot be shorter than the one for normal requests',
+        saved: 'Switching settings saved. They apply everywhere within about a minute',
+        loadFailed: 'Failed to load the switching settings',
+        saveFailed: 'Failed to save the switching settings'
       },
       openaiResponseHeaderTimeout: {
         title: 'OpenAI response header timeout',
@@ -1427,6 +1487,29 @@ export default {
         saved: 'OpenAI response header timeout settings saved',
         saveFailed: 'Failed to save OpenAI response header timeout settings',
         loadFailed: 'Could not load the saved timeout. Reload before editing.'
+      },
+      openaiWebSocketIngress: {
+        title: 'OpenAI WebSocket ingress routing',
+        description: 'Control Responses WebSocket ingress handshakes and bridge to HTTP when availability changes.',
+        modes: {
+          auto: {
+            title: 'Adaptive lossless routing (recommended)',
+            description: 'Choose handshake behavior from group account capability. When no WebSocket account is available, guide the client to HTTP before the handshake. Mixed pools and upstream handshake refusals bridge to HTTP and record cooldown automatically.'
+          },
+          enabled: {
+            title: 'Always allow WebSocket ingress',
+            description: 'Always accept Responses WebSocket upgrade handshakes. Mixed pools and upstream handshake refusals still bridge back to HTTP automatically.'
+          },
+          disabled: {
+            title: 'Disable WebSocket ingress',
+            description: 'Return HTTP 426 before the 101 handshake and guide compatible clients to HTTP POST /v1/responses. Existing connections and regular HTTP requests are unaffected.'
+          }
+        },
+        saved: 'OpenAI WebSocket ingress settings saved',
+        loadFailed: 'Could not load OpenAI WebSocket ingress settings. Try again.',
+        saveFailed: 'Failed to save OpenAI WebSocket ingress settings.',
+        verifyFailed: 'Could not verify the saved OpenAI WebSocket ingress settings.',
+        mismatch: 'The server read-back value does not match the submitted value. Check the backend configuration.'
       },
       rectifier: {
         title: 'Request Rectifier',
@@ -1450,6 +1533,17 @@ export default {
       },
       betaPolicy: {
         title: 'Beta Policy',
+        allowlist: 'Beta allowlists',
+        loadFailed: 'Could not load the Beta policy. Retry before editing.',
+        allowlistHint: 'Skip filtering for this rule if the upstream account or current routing group is listed. Leave both lists empty to inherit the global policy. Explicit blocks still apply.',
+        accountAllowlist: 'Account allowlist',
+        groupAllowlist: 'Group allowlist',
+        searchAccounts: 'Search upstream accounts by name',
+        searchGroups: 'Search groups by name',
+        pickerFailed: 'Could not load options. Your selection is preserved.',
+        noMatches: 'No matches',
+        previousPage: 'Previous page',
+        nextPage: 'Next page',
         description: 'How to handle Beta features when configuring the forwarding of Anthropic API requests. Applicable only to the /v1/messages endpoint.',
         action: 'Action',
         actionPass: 'Pass (transparent)',
@@ -1590,7 +1684,7 @@ export default {
         methodLabel: '{title} visible method',
         methodHint: 'Controls whether checkout shows this method and which source key it exposes.',
         sourceLabel: 'Payment source',
-        sourceHint: 'Choose an explicit source before enabling the method. Not configured methods are not exposed.',
+        sourceHint: 'Enabled providers determine whether this payment method is available. A single provider is selected automatically; choose a source when multiple providers share the method. Adding a provider does not switch the source.',
         sourceRequiredError: 'Select a payment source before enabling {title}.'
       },
       openaiExperimentalScheduler: {

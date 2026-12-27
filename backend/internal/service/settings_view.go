@@ -268,6 +268,7 @@ type SystemSettings struct {
 	ModelPlazaMode               string                     `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth        bool                       `json:"model_plaza_require_auth"`
 	ModelPlazaPerformanceEnabled bool                       `json:"model_plaza_performance_enabled"`
+	ModelPlazaScoresEnabled      bool                       `json:"model_plaza_scores_enabled"`
 	ModelPlazaDescription        string                     `json:"model_plaza_description"`
 	ModelPlazaUSDToCNYRate       float64                    `json:"model_plaza_usd_to_cny_rate"`
 	ModelPlazaCurrency           ModelPlazaCurrencySettings `json:"model_plaza_currency"`
@@ -388,10 +389,12 @@ type SystemSettings struct {
 	// 允许终端用户在用量页查看自己的失败请求
 	ErrorRequestsBalanceMode    string
 	AllowUserViewErrorRequests  bool
+	SidebarHiddenMenuItems      []string
 	SmartOpsHiddenMenuItems     []string // Sidebar presentation only; does not disable jobs or routes.
 	RequestCaptureEnabled       bool
 	RequestCaptureQuotaMiB      int64
 	RequestCaptureRetentionDays int
+	PaofuOpsEnabled             bool
 	// 使用详情中长上下文计费 x2 徽标的展示开关（默认开启）
 	ExcelBPSImageMode                     string
 	UsageShowLongContextBadge             bool
@@ -511,6 +514,8 @@ type PublicSettings struct {
 
 	// Pelican showcase feature (user-facing gallery; limits stay admin-only)
 	PelicanShowcaseEnabled bool `json:"pelican_showcase_enabled"`
+
+	SidebarHiddenMenuItems []string `json:"sidebar_hidden_menu_items"`
 
 	// Subscription feature switch (see SystemSettings.SubscriptionEnabled)
 	SubscriptionEnabled     bool `json:"subscription_enabled"`
@@ -681,6 +686,8 @@ const (
 
 // BetaPolicyRule 单条 Beta 策略规则
 type BetaPolicyRule struct {
+	AllowAccountIDs      []int64  `json:"allow_account_ids,omitempty"`
+	AllowGroupIDs        []int64  `json:"allow_group_ids,omitempty"`
 	BetaToken            string   `json:"beta_token"`                       // beta token 值
 	Action               string   `json:"action"`                           // "pass" | "filter" | "block"
 	Scope                string   `json:"scope"`                            // "all" | "oauth" | "apikey" | "bedrock"

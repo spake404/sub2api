@@ -64,6 +64,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  supplier_id?: number | null
   id: number
   username: string
   email: string
@@ -152,6 +153,7 @@ export interface ActionCaptchaRequestProof extends Partial<TencentCaptchaRequest
 }
 
 export interface RegisterRequest {
+  supplier_invite_token?: string
   email: string
   password: string
   verify_code?: string
@@ -213,6 +215,7 @@ export interface CustomMenuItem {
   url: string
   page_slug?: string
   hide_open_button?: boolean
+  hide_in_sidebar?: boolean
   visibility: 'user' | 'admin'
   sort_order: number
 }
@@ -311,6 +314,7 @@ export interface PublicSettings {
   channel_monitor_show_quota?: boolean
   /** When true, user monitor hides the user ranking tab and /users payload. */
   channel_monitor_hide_user_ranking?: boolean
+  sidebar_hidden_menu_items?: string[]
   available_channels_enabled: boolean
   /** Opt-in user gallery of scheduled Pelican HTML results (sidebar「鹈鹕测智」). */
   pelican_showcase_enabled?: boolean
@@ -411,6 +415,7 @@ export interface AnnouncementConditionGroup {
 }
 
 export interface AnnouncementTargeting {
+  include_subsites?: boolean
   any_of?: AnnouncementConditionGroup[]
 }
 
@@ -665,6 +670,7 @@ export interface Group {
   image_price_1k: number | null
   image_price_2k: number | null
   image_price_4k: number | null
+  image_price_8k: number | null
   video_rate_independent: boolean
   video_rate_multiplier: number
   video_price_480p: number | null
@@ -711,6 +717,8 @@ export interface AdminGroup extends Group {
   free_openai_ultrafast: boolean
   // 仅允许流式请求（管理端请求策略，用户侧分组不返回）
   stream_only: boolean
+  // 对客户开放的接口；空 = 全部
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
@@ -821,6 +829,7 @@ export interface ApiKey {
   id: number
   user_id: number
   key: string
+  pelican_self_test?: boolean
   name: string
   group_id: number | null
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
@@ -921,6 +930,7 @@ export interface CreateGroupRequest {
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
   stream_only?: boolean
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
@@ -934,6 +944,7 @@ export interface CreateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
@@ -997,6 +1008,7 @@ export interface UpdateGroupRequest {
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
   stream_only?: boolean
+  api_formats?: string[]
   codex_cli_only?: boolean
   block_subagents?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
@@ -1010,6 +1022,7 @@ export interface UpdateGroupRequest {
   image_price_1k?: number | null
   image_price_2k?: number | null
   image_price_4k?: number | null
+  image_price_8k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
@@ -1062,7 +1075,19 @@ export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigrav
 export type AccountPlatform = KnownAccountPlatform | (string & {})
 export type AccountType = 'gateway' | 'oauth' | 'setup-token' | 'apikey' | 'upstream' | 'bedrock' | 'service_account'
 export type OAuthAddMethod = 'oauth' | 'setup-token'
-export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h'
+export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h' | 'ipv6'
+
+export interface NativeIpv6Status {
+  configured: boolean
+  available: boolean
+  prefix: string
+  interface: string
+  ready: number
+  pending: number
+  error?: string
+  auto_assign: boolean
+  static_pool_platform?: string
+}
 
 // Claude Model type (returned by /v1/models and account models API)
 export interface ClaudeModel {
@@ -1505,6 +1530,7 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  stream_only: boolean
   moderation_scope_eligible?: boolean
   upstream_channel_binding?: import('@/api/admin/upstreamChannels').ChannelBinding
  excel_bps_credential_state?: ExcelBPSCredentialState
@@ -1855,7 +1881,7 @@ export interface CodexUsageSnapshot {
 }
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
+export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions' | 'follow_inbound'
 export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos'
 
 export interface OpenAICompactState {
@@ -1868,6 +1894,7 @@ export interface OpenAICompactState {
 
 export interface OpenAIResponsesState {
   openai_responses_mode?: OpenAIResponsesMode
+  openai_azure_response_headers?: boolean
   openai_responses_supported?: boolean
 }
 
@@ -1880,6 +1907,7 @@ export interface CreateAccountRequest {
   notes?: string | null
   platform: AccountPlatform
   type: AccountType
+  stream_only?: boolean
   credentials: Record<string, unknown>
   extra?: Record<string, unknown>
   proxy_id?: number | null
@@ -1915,6 +1943,7 @@ export interface UpstreamGroupSyncGuard {
 export interface UpdateAccountRequest {
   upstream_group_guard?: UpstreamGroupSyncGuard
 	platform?: AccountPlatform
+	stream_only?: boolean
   name?: string
   notes?: string | null
   type?: AccountType
@@ -2512,6 +2541,7 @@ export interface ObserverSetupOptions {
 }
 
 export interface UpdateUserRequest {
+  supplier?: boolean
   /** Optional operation reason recorded by the admin audit middleware, not user notes. */
   reason?: string
   email?: string
@@ -2559,28 +2589,25 @@ export interface UserSubscription {
   group?: Group
 }
 
+export interface UsageWindowProgress {
+  limit_usd: number
+  used_usd: number
+  remaining_usd: number
+  percentage: number
+  window_start: string
+  resets_at: string
+  resets_in_seconds: number
+}
+
 export interface SubscriptionProgress {
-  subscription_id: number
-  daily: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  weekly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  monthly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  expires_at: string | null
-  days_remaining: number | null
+  id: number
+  group_name: string
+  expires_at: string
+  expires_in_days: number
+  // Inactive and reset windows are omitted from the response.
+  daily?: UsageWindowProgress
+  weekly?: UsageWindowProgress
+  monthly?: UsageWindowProgress
 }
 
 export interface AssignSubscriptionRequest {

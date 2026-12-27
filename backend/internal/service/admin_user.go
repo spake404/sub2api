@@ -181,6 +181,7 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 		input.ObserverGroupIDs = []int64{}
 	}
 	user := &User{
+		SupplierID:       input.SupplierID,
 		Email:            input.Email,
 		Username:         input.Username,
 		Notes:            input.Notes,
@@ -382,7 +383,7 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		}
 	}
 
-	if err := s.userRepo.Update(ctx, user, fields); err != nil {
+	if err := s.updateUserWithSupplier(ctx, user, fields, input.Supplier); err != nil {
 		return nil, err
 	}
 	concurrencyDiff := user.Concurrency - oldConcurrency

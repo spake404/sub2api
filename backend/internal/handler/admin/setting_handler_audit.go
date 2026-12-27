@@ -36,11 +36,17 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ErrorRequestsBalanceMode != after.ErrorRequestsBalanceMode {
 		changed = append(changed, service.SettingKeyErrorRequestsBalanceMode)
 	}
+	if !reflect.DeepEqual(before.SidebarHiddenMenuItems, after.SidebarHiddenMenuItems) {
+		changed = append(changed, service.SettingKeySidebarHiddenMenuItems)
+	}
 	if !reflect.DeepEqual(before.SmartOpsHiddenMenuItems, after.SmartOpsHiddenMenuItems) {
 		changed = append(changed, "smart_ops_hidden_menu_items")
 	}
 	if before.RequestCaptureEnabled != after.RequestCaptureEnabled {
 		changed = append(changed, "request_capture_enabled")
+	}
+	if before.PaofuOpsEnabled != after.PaofuOpsEnabled {
+		changed = append(changed, "paofu_ops_enabled")
 	}
 	if before.RequestCaptureQuotaMiB != after.RequestCaptureQuotaMiB {
 		changed = append(changed, "request_capture_quota_mib")
@@ -712,6 +718,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.ModelPlazaPerformanceEnabled != after.ModelPlazaPerformanceEnabled {
 		changed = append(changed, service.SettingKeyModelPlazaPerformanceEnabled)
+	}
+	if before.ModelPlazaScoresEnabled != after.ModelPlazaScoresEnabled {
+		changed = append(changed, service.SettingKeyModelPlazaScoresEnabled)
 	}
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")

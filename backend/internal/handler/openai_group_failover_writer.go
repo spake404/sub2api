@@ -17,7 +17,7 @@ func canOpenAIGroupForwardFailover(c *gin.Context, result *service.OpenAIForward
 	if result != nil || c.Request.Context().Err() != nil || (err == nil && !w.held) || service.InflightReservationFromContext(c.Request.Context()).Uncertain() || service.TeamRequestFromContext(c.Request.Context()).Uncertain() {
 		return false
 	}
-	if service.IsUpstreamModerationDenied(err) || service.GetOpsCyberPolicy(c) != nil || service.HasOpsClientBusinessLimited(c) || service.IsReasoningEffortPolicyDenied(err) || service.IsOpenAIRPMError(err) || errors.Is(err, service.ErrCodexTicketResponseRejected) || service.IsOpenAITurnAdmissionError(err) || service.OpenAIAgentRecoveryNoReplay(c.Request.Context()) {
+	if service.IsUpstreamModerationDenied(err) || service.GetOpsCyberPolicy(c) != nil || service.GetOpsOpenAISafety(c) != nil || service.HasOpsClientBusinessLimited(c) || service.IsReasoningEffortPolicyDenied(err) || service.IsOpenAIRPMError(err) || errors.Is(err, service.ErrCodexTicketResponseRejected) || service.IsOpenAITurnAdmissionError(err) || service.OpenAIAgentRecoveryNoReplay(c.Request.Context()) {
 		return false
 	}
 	var recovery *service.OpenAIAgentRecoveryError
