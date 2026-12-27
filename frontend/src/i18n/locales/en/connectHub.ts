@@ -121,6 +121,7 @@ export default {
     ccsWinArmDesc: 'Only for Snapdragon / ARM Windows laptops'
   },
   releases: {
+    checking: 'Checking latest release…',
     loading: 'Checking latest GitHub release…',
     error: 'Unable to fetch release metadata. Retry or open GitHub releases.',
     goLatest: 'Open latest release',

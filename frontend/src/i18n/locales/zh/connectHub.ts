@@ -121,6 +121,7 @@ export default {
     ccsWinArmDesc: '仅限骁龙等 ARM 芯片 Windows 轻薄本'
   },
   releases: {
+    checking: '正在查询最新发行版…',
     loading: '正在查询 GitHub 最新发行版…',
     error: '版本获取失败，可重试或前往 GitHub 选择对应文件。',
     goLatest: '前往最新发行版',

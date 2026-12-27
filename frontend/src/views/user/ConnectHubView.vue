@@ -108,7 +108,7 @@
                 :active-arch="activeArch"
                 :is-preview-os="!!previewOs"
                 @select-variant="selectVariant('codex', $event)"
-                @retry="loadGithubRelease('codex')"
+                @retry="loadRelease('codex')"
               />
             </div>
 
@@ -521,7 +521,7 @@
               :active-arch="activeArch"
               :is-preview-os="!!previewOs"
               @select-variant="selectVariant('magpie', $event)"
-              @retry="loadGithubRelease('magpie')"
+              @retry="loadRelease('magpie')"
             />
 
             <div class="space-y-2 pt-1">
@@ -583,7 +583,7 @@
                 <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('connectHub.ccswitch.title') }}</h3>
               </div>
               <a
-                href="https://github.com/farion1231/cc-switch/releases/latest"
+                :href="releases.ccswitch.data?.html_url || officialPortals.ccswitch"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-sm text-primary-600 underline dark:text-primary-400"
@@ -606,7 +606,7 @@
               :active-arch="activeArch"
               :is-preview-os="!!previewOs"
               @select-variant="selectVariant('ccswitch', $event)"
-              @retry="loadGithubRelease('ccswitch')"
+              @retry="loadRelease('ccswitch')"
             />
 
             <div class="space-y-3 pt-1">
@@ -739,7 +739,8 @@ import {
   detectClientArchAsync,
   detectClientOs,
   detectInitialArch,
-  fetchLatestGithubRelease,
+  fetchLatestRelease,
+  officialPortals,
   type DetectedArch,
   type DetectedOs,
   type DownloadTarget,
@@ -927,10 +928,10 @@ async function copySnippet(key: string, text: string) {
   }, 1700)
 }
 
-async function loadGithubRelease(target: 'codex' | 'magpie' | 'ccswitch') {
+async function loadRelease(target: 'codex' | 'magpie' | 'ccswitch') {
   if (releases[target]?.busy) return
   releases[target] = { busy: true }
-  const result = await fetchLatestGithubRelease(target, releaseAbort.signal)
+  const result = await fetchLatestRelease(target, releaseAbort.signal)
   if (!releaseAbort.signal.aborted) {
     releases[target] = result
   }
@@ -1036,9 +1037,9 @@ onMounted(() => {
   void detectClientArchAsync(detectedOs.value).then((arch) => {
     if (arch) detectedArch.value = arch
   })
-  void loadGithubRelease('codex')
-  void loadGithubRelease('magpie')
-  void loadGithubRelease('ccswitch')
+  void loadRelease('codex')
+  void loadRelease('magpie')
+  void loadRelease('ccswitch')
 })
 
 onUnmounted(() => {

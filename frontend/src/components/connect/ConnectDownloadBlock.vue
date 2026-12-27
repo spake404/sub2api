@@ -45,7 +45,7 @@
           {{ t('connectHub.retry') }}
         </button>
       </div>
-      <p v-else class="text-xs text-gray-500 dark:text-gray-400">{{ t('connectHub.releases.loading') }}</p>
+      <p v-else class="text-xs text-gray-500 dark:text-gray-400">{{ t(target === 'magpie' || target === 'ccswitch' ? 'connectHub.releases.checking' : 'connectHub.releases.loading') }}</p>
       <a
         :href="fallbackUrl"
         target="_blank"
@@ -124,6 +124,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   GITHUB_RELEASE_REPOS,
+  officialPortals,
   orderVariants,
   resolvePreferredVariant,
   type DetectedArch,
@@ -182,6 +183,9 @@ const primaryRepo = computed(() =>
 )
 
 const fallbackUrl = computed(() => {
+  if (!props.release.error && (props.target === 'magpie' || props.target === 'ccswitch')) {
+    return officialPortals[props.target]
+  }
   if (props.release.staticOfficial && props.release.portalUrl) return props.release.portalUrl
   return primaryRepo.value ? `https://github.com/${primaryRepo.value}/releases/latest` : '#'
 })
@@ -189,6 +193,9 @@ const fallbackUrl = computed(() => {
 const matchedAsset = computed(() => {
   const assets = props.release.data?.assets
   if (!assets?.length) return undefined
+  if (props.target === 'ccswitch' && activeVariant.value.id === 'portable' && props.activeArch === 'arm') {
+    return assets.find(asset => /^CC-Switch-.*-Windows-arm64-Portable[.]zip$/i.test(asset.name))
+  }
   for (const pattern of activeVariant.value.patterns) {
     const found = assets.find((asset) => pattern.test(asset.name))
     if (found) return found

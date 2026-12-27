@@ -1,3 +1,5 @@
+import { buildApiUrl } from '@/api/url'
+
 export type DownloadTarget = 'codex' | 'claude' | 'antigravity' | 'magpie' | 'ccswitch'
 export type DetectedOs = 'win' | 'mac' | 'linux' | 'mobile' | 'other'
 export type DetectedArch = '' | 'arm' | 'x64'
@@ -395,12 +397,77 @@ export function orderVariants(
     .map((x) => x.item)
 }
 
-export async function fetchLatestGithubRelease(
+const magpieDownloads: Record<string, string> = {
+  'magpie-windows-amd64.exe': 'windows-amd64',
+  'magpie-windows-arm64.exe': 'windows-arm64',
+  'magpie-darwin-amd64.dmg': 'mac-intel',
+  'magpie-darwin-arm64.dmg': 'mac-arm64',
+  'magpie-linux-amd64': 'linux-amd64',
+  'magpie-linux-arm64': 'linux-arm64'
+}
+
+const ccFiles = [
+  'Windows.msi', 'Windows-arm64.msi', 'Windows-Portable.zip', 'Windows-arm64-Portable.zip',
+  'macOS.dmg', 'Linux-x86_64.AppImage', 'Linux-arm64.AppImage'
+]
+
+export const officialPortals = {
+  magpie: 'https://usemagpie.ai/zh/',
+  ccswitch: 'https://ccswitch.io/'
+}
+
+async function officialRelease(target: keyof typeof officialPortals, signal?: AbortSignal): Promise<ReleaseState | undefined> {
+  const magpie = target === 'magpie'
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  const timeout = setTimeout(abort, 6000)
+  try {
+    const response = await fetch(magpie ? 'https://usemagpie.ai/api/latest' : buildApiUrl('/settings/ccswitch-manifest'), {
+      signal: controller.signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error'
+    })
+    if (!response.ok) return
+    const { version, published, assets, sizes } = await response.json()
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version) ||
+        typeof published !== 'string' || !Number.isFinite(Date.parse(published))) return
+    const tag = `v${version}`
+    const files: ReleaseAsset[] = []
+    for (const key of magpie ? Object.keys(magpieDownloads) : ccFiles) {
+      const name = magpie ? key : `CC-Switch-${tag}-${key}`
+      const size = magpie ? assets?.[name]?.size : sizes?.[key]
+      if (!Number.isSafeInteger(size) || size <= 0) return
+      if (magpie && assets[name].url !== `https://usemagpie.ai/files/${tag}/${name}`) return
+      files.push({
+        name, size,
+        browser_download_url: magpie
+          ? `https://usemagpie.ai/download/${magpieDownloads[name]}`
+          : `https://dl.ccswitch.io/${tag}/${name}`
+      })
+    }
+    return { data: { tag_name: tag, published_at: published, html_url: officialPortals[target], assets: files } }
+  } catch {
+    return undefined
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
+export async function fetchLatestRelease(
   target: 'codex' | 'magpie' | 'ccswitch',
   signal?: AbortSignal
 ): Promise<ReleaseState> {
   if (typeof fetch !== 'function') {
     return { error: 'fetch_unavailable' }
+  }
+  if (target !== 'codex') {
+    if (signal?.aborted) return {}
+    const official = await officialRelease(target, signal)
+    if (signal?.aborted) return {}
+    if (official) return official
   }
   const failures: string[] = []
   for (const repo of GITHUB_RELEASE_REPOS[target]) {
