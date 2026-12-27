@@ -4,24 +4,24 @@ package service_test
 
 import (
 	"context"
-	"errors"
-	"sync"
-
 	"database/sql"
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
-	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
@@ -73,6 +73,24 @@ func mcTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
+// 所有请求同时过闸，不能只靠单一连接串行执行。
+func mcRace(n int, fn func(int) error) []error {
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = fn(i)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}
+
 func TestMCMarketPostgres(t *testing.T) {
 	db := mcTestDB(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -100,25 +118,8 @@ func TestMCMarketPostgres(t *testing.T) {
 	r := service.MCSettlement{WorkID: "work-1", WorkKind: "model", WorkName: "多代作品", WorkVersion: 4, BuyerUserID: 2, SellerUserID: 3, RootAuthorUserID: 4, IsDerivative: true,
 		Currency: "USD", ListPriceUnits: 500000000, PaidPriceUnits: 500000000, LineageSnapshot: []byte(`{"a":1,"b":2}`)}
 
-	// 所有请求同时过闸，不能只靠单一连接串行执行。
-	race := func(n int, fn func(int) error) []error {
-		var wg sync.WaitGroup
-		start := make(chan struct{})
-		errs := make([]error, n)
-		for i := range n {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				errs[i] = fn(i)
-			}()
-		}
-		close(start)
-		wg.Wait()
-		return errs
-	}
 	results := make([]*service.MCMarketResult, 48)
-	for _, err := range race(len(results), func(i int) error {
+	for _, err := range mcRace(len(results), func(i int) error {
 		req := r
 		req.IdempotencyKey = fmt.Sprintf("race-%d", i%12)
 		res, err := svc.Settle(ctx, req)
@@ -197,7 +198,7 @@ func TestMCMarketPostgres(t *testing.T) {
 	require.EqualValues(t, 40000000, problem.Details["root_author_clawback_deficit_units"])
 	require.EqualValues(t, 4, number("SELECT count(*) FROM mc_balance_ledger"))
 	refund.ForceClawback = true
-	for _, err := range race(8, func(i int) error { _, err := svc.RefundOrder(ctx, o.ID, refund); return err }) {
+	for _, err := range mcRace(8, func(i int) error { _, err := svc.RefundOrder(ctx, o.ID, refund); return err }) {
 		require.NoError(t, err)
 	}
 	require.EqualValues(t, 1000000000, balance(2))
@@ -248,7 +249,7 @@ func TestMCMarketPostgres(t *testing.T) {
 	merged.BuyerUserID, merged.SellerUserID, merged.RootAuthorUserID = 5, 6, 6
 	merged.ListPriceUnits, merged.PaidPriceUnits = 1000000000, 1000000000
 	accepted := 0
-	for _, err := range race(16, func(i int) error {
+	for _, err := range mcRace(16, func(i int) error {
 		req := merged
 		req.IdempotencyKey = fmt.Sprintf("merged-%d", i)
 		req.WorkID = req.IdempotencyKey
@@ -277,7 +278,7 @@ func TestMCMarketPostgres(t *testing.T) {
 	broken := merged
 	broken.BuyerUserID, broken.SellerUserID, broken.RootAuthorUserID = 7, 8, 0
 	broken.IsDerivative = false
-	for _, err := range race(6, func(i int) error {
+	for _, err := range mcRace(6, func(i int) error {
 		req := broken
 		req.IdempotencyKey = fmt.Sprintf("fail-%d", i)
 		_, err := svc.Settle(ctx, req)
@@ -311,6 +312,31 @@ func TestMCMarketPostgres(t *testing.T) {
 	require.Equal(t, first.RootBalance, again.RootBalance)
 	require.Equal(t, 1, cache.ids[12])
 	require.Equal(t, 1, cache.ids[13])
+	t.Run("历史订单回填", func(t *testing.T) {
+		// 在独立事务模拟 460 的旧单状态，回填已退款的外部原作、同人原作与已完成订单。
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(ctx, `DELETE FROM mc_market_order_royalties;
+  ALTER TABLE mc_market_orders DROP COLUMN root_author_count CASCADE,
+    DROP COLUMN same_actor_royalty_merged_units CASCADE,DROP COLUMN rounding_remainder_units CASCADE;`)
+		require.NoError(t, err)
+		migration, err := migrations.FS.ReadFile("461_mc_market_multi_root_royalties.sql")
+		require.NoError(t, err)
+		for range 2 {
+			_, err = tx.ExecContext(ctx, string(migration))
+			require.NoError(t, err)
+			var n int
+			require.NoError(t, tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_market_orders o
+    JOIN mc_market_order_royalties r ON r.order_id=o.id
+    JOIN mc_balance_ledger l ON l.id=r.ledger_id AND l.user_id=r.user_id
+    LEFT JOIN mc_balance_ledger f ON f.id=r.refund_ledger_id
+    WHERE o.root_author_count=1 AND r.share_units=o.platform_fee_units
+     AND r.merged_into_seller=o.same_actor_as_root_author AND (o.status='completed' OR f.reversed_ledger_id=l.id)
+     AND r.clawback_deficit_units=o.root_author_clawback_deficit_units`).Scan(&n))
+			require.EqualValues(t, 4, n)
+		}
+	})
 	t.Run("赠金与待扣", func(t *testing.T) { testMCGiftSources(t, ctx, db, svc) })
 	t.Log("16 路不同作品争用仅 1 单成功，同人合并退款无双扣，6 路注入故障全回滚，追加约束及累计充值通过")
 }
@@ -382,4 +408,273 @@ func testMCGiftSources(t *testing.T, ctx context.Context, db *sql.DB, svc *servi
 	require.NoError(t, err)
 	require.EqualValues(t, 700000000, w.Gifts)
 	t.Log("八项赠金与授信各计一次，含待扣后可购 4 USD，超 1 单位拒绝，缺活动表可读")
+}
+
+func TestMCMarketMultiRootPostgres(t *testing.T) {
+	db := mcTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	db.SetMaxOpenConns(32)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, q, args...)
+		require.NoError(t, err)
+	}
+	number := func(q string, args ...any) int64 {
+		t.Helper()
+		var n int64
+		require.NoError(t, db.QueryRowContext(ctx, q, args...).Scan(&n))
+		return n
+	}
+	balance := func(id int64) int64 { return number("SELECT (balance*100000000)::bigint FROM users WHERE id=$1", id) }
+	exec(`INSERT INTO users(id,email,password_hash,role,balance,total_recharged)
+ SELECT i,'multi'||i||'@test.invalid','-',CASE WHEN i=100 THEN 'admin' ELSE 'user' END,
+ CASE WHEN i>=110 THEN 30 ELSE 0 END,7 FROM generate_series(100,115) i`)
+	cache := &mcCacheSpy{ids: map[int64]int{}}
+	billing := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, &config.Config{}, nil)
+	defer billing.Stop()
+	svc := service.NewMCMarketService(db, billing)
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	admin := service.NewAdminService(nil, nil, nil, nil, nil, nil, repository.NewRedeemCodeRepository(client), nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	roots := func(data string) []json.RawMessage {
+		var raw []json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(data), &raw))
+		return raw
+	}
+	r := service.MCSettlement{WorkID: "multi", WorkKind: "model", WorkName: "三方共创", WorkVersion: 1, BuyerUserID: 110, SellerUserID: 104, IsDerivative: true,
+		Currency: "USD", ListPriceUnits: 1000000, PaidPriceUnits: 1000000, MultiRootAuthors: roots(`[103,"102",{"user_id":101},102,103]`)}
+	results := make([]*service.MCMarketResult, 32)
+	for _, err := range mcRace(len(results), func(i int) error {
+		req := r
+		req.IdempotencyKey = fmt.Sprintf("multi-%d", i%8)
+		res, err := svc.Settle(ctx, req)
+		results[i] = res
+		return err
+	}) {
+		require.NoError(t, err)
+	}
+	fresh, replayed, owned := 0, 0, 0
+	o := results[0].Order
+	for _, res := range results {
+		require.Equal(t, o.ID, res.Order.ID)
+		switch {
+		case res.Replayed:
+			replayed++
+		case res.AlreadyOwned:
+			owned++
+		default:
+			fresh++
+		}
+	}
+	require.Equal(t, []int{1, 3, 28}, []int{fresh, replayed, owned})
+	require.EqualValues(t, 3, o.RootAuthorCount)
+	require.EqualValues(t, 101, o.RootAuthorUserID)
+	require.EqualValues(t, 800001, o.SellerNet)
+	require.EqualValues(t, 99999, o.RootNet)
+	require.EqualValues(t, 100000, o.PlatformFee)
+	require.Equal(t, "0.00000001", o.RoundingRemainderUSD)
+	require.EqualValues(t, 800001, balance(104))
+	require.EqualValues(t, 2999000000, balance(110))
+	require.Len(t, o.RoyaltyRecipients, 3)
+	require.EqualValues(t, 6, number("SELECT count(*) FROM mc_balance_ledger"))
+	require.Zero(t, number("SELECT sum(amount_units) FROM mc_balance_ledger"))
+	require.Equal(t, map[int64]int{101: 1, 102: 1, 103: 1, 104: 1, 110: 1}, cache.ids)
+	lookup, err := svc.Lookup(ctx, o.IdempotencyKey, 0, "")
+	require.NoError(t, err)
+	require.Equal(t, o.RoyaltyRecipients, lookup.RoyaltyRecipients)
+	r.IdempotencyKey = o.IdempotencyKey
+	changed := r
+	changed.MultiRootAuthors = roots(`[101,102,103]`)
+	_, err = svc.Settle(ctx, changed)
+	var problem *service.MCMarketError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "IDEMPOTENCY_CONFLICT", problem.Code)
+	t.Log("三原作 32 路购买仅一单，原始数组参与幂等比对，余数 1 归卖家")
+	checkReports := func(o *service.MCMarketOrder, refunded bool) {
+		t.Helper()
+		var reversed int64
+		entries := 1
+		if refunded {
+			reversed = 33333
+			entries = 2
+		}
+		for i, a := range o.RoyaltyRecipients {
+			uid := a.UserID
+			require.EqualValues(t, 101+i, uid)
+			require.EqualValues(t, 33333, a.ShareUnits)
+			require.Equal(t, "0.00033333", a.ShareUSD)
+			require.Positive(t, a.LedgerID)
+			if !refunded {
+				require.EqualValues(t, 33333, balance(uid))
+			}
+			filter := service.MCOrderFilter{Role: "root_author", RootID: uid, WorkID: "multi"}
+			page, err := svc.Orders(ctx, filter, uid, true)
+			require.NoError(t, err)
+			require.Len(t, page.Orders, 1)
+			require.Len(t, page.Ledger, entries)
+			require.Equal(t, a, page.Orders[0].RoyaltyRecipients[i])
+			for _, other := range page.Orders[0].RoyaltyRecipients {
+				if other.UserID != uid {
+					require.Zero(t, other.LedgerID)
+					require.Zero(t, other.RefundLedgerID)
+					require.Zero(t, other.ClawbackDeficitUnits)
+				}
+			}
+			creator, err := svc.GetCreatorSummary(ctx, uid, filter)
+			require.NoError(t, err)
+			recon, err := svc.GetUserReconciliation(ctx, uid, filter)
+			require.NoError(t, err)
+			for _, report := range []*service.MCCreatorReport{creator, recon} {
+				require.EqualValues(t, 33333, report.Summary.Royalties)
+				require.EqualValues(t, 33333-reversed, report.Summary.Net)
+				require.EqualValues(t, reversed, report.Summary.RoyaltyReversals)
+				require.EqualValues(t, 1000000, report.Summary.Gross)
+				require.Zero(t, report.Summary.Sales)
+				require.Len(t, report.Works, 1)
+				var work map[string]any
+				require.NoError(t, json.Unmarshal(report.Works[0], &work))
+				require.EqualValues(t, 33333, work["root_royalty_income_units"])
+				require.EqualValues(t, reversed, work["refund_reversals_units"])
+				require.EqualValues(t, 1, work["order_count"])
+				require.Len(t, report.Orders, 1)
+				require.Len(t, report.Ledger, entries)
+				require.Equal(t, o.ID, report.Orders[0].ID)
+			}
+			history, total, recharge, err := admin.GetUserBalanceHistory(ctx, uid, 1, 10, "")
+			require.NoError(t, err)
+			require.Zero(t, recharge)
+			require.EqualValues(t, entries, total)
+			require.Len(t, history, entries)
+			income, total, _, err := admin.GetUserBalanceHistory(ctx, uid, 1, 10, "model_royalty_income")
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Equal(t, a.LedgerID, income[0].MCMarket.LedgerID)
+			require.Equal(t, o.ID, income[0].MCMarket.OrderID)
+			require.Equal(t, o.OrderNo, income[0].MCMarket.OrderNo)
+			require.EqualValues(t, 33333, income[0].MCMarket.AmountUnits)
+			if refunded {
+				reversal, total, _, err := admin.GetUserBalanceHistory(ctx, uid, 1, 10, "model_royalty_refund_reversal")
+				require.NoError(t, err)
+				require.EqualValues(t, 1, total)
+				require.Equal(t, a.RefundLedgerID, reversal[0].MCMarket.LedgerID)
+				require.Equal(t, a.LedgerID, *reversal[0].MCMarket.Reversed)
+				require.EqualValues(t, -33333, reversal[0].MCMarket.AmountUnits)
+			}
+		}
+	}
+	// 已有多原作者时重入迁移不能覆盖份额、凭证或产生额外收款行。
+	migration, err := migrations.FS.ReadFile("461_mc_market_multi_root_royalties.sql")
+	require.NoError(t, err)
+	exec(string(migration))
+	lookup, err = svc.Lookup(ctx, o.IdempotencyKey, 0, "")
+	require.NoError(t, err)
+	require.Equal(t, o.RoyaltyRecipients, lookup.RoyaltyRecipients)
+	checkReports(o, false)
+	exec("UPDATE users SET balance=0.00000003 WHERE id=102")
+	refund := service.MCRefund{IdempotencyKey: "multi-refund", ActorUserID: 100, Reason: "共创退款"}
+	_, err = svc.RefundOrder(ctx, o.ID, refund)
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, 409, problem.Status)
+	require.Equal(t, "CLAWBACK_DEFICIT", problem.Code)
+	require.EqualValues(t, 33330, problem.Details["root_author_clawback_deficit_units"])
+	require.Equal(t, []map[string]int64{
+		{"user_id": 101, "clawback_deficit_units": 0},
+		{"user_id": 102, "clawback_deficit_units": 33330},
+		{"user_id": 103, "clawback_deficit_units": 0},
+	}, problem.Details["recipient_clawback_deficits"])
+	require.EqualValues(t, 6, number("SELECT count(*) FROM mc_balance_ledger"))
+	require.EqualValues(t, 2999000000, balance(110))
+	refund.ForceClawback = true
+	res, err := svc.RefundOrder(ctx, o.ID, refund)
+	require.NoError(t, err)
+	require.EqualValues(t, 33330, res.Order.RoyaltyRecipients[1].ClawbackDeficitUnits)
+	require.EqualValues(t, -33330, balance(102))
+	require.EqualValues(t, 3000000000, balance(110))
+	require.Zero(t, balance(104))
+	require.Zero(t, balance(101))
+	require.Zero(t, balance(103))
+	require.Equal(t, map[int64]int{101: 2, 102: 2, 103: 2, 104: 2, 110: 2}, cache.ids)
+	require.EqualValues(t, 6, number(`SELECT count(*) FROM mc_balance_ledger l JOIN mc_balance_ledger f
+  ON f.reversed_ledger_id=l.id AND f.amount_units=-l.amount_units AND l.user_id IS NOT DISTINCT FROM f.user_id`))
+	checkReports(res.Order, true)
+	t.Log("逐人核对收入、作品、对账、余额历史、退款凭证、缺口和缓存通过")
+	r.WorkID, r.IdempotencyKey = "merged", "merged"
+	r.SellerUserID, r.RootAuthorUserID = 102, 101
+	r.MultiRootAuthors = roots(`[101,101,102,102]`)
+	r.ListPriceUnits, r.PaidPriceUnits = 1000000000, 1000000000
+	merged, err := svc.Settle(ctx, r)
+	require.NoError(t, err)
+	o = merged.Order
+	require.EqualValues(t, 2, o.RootAuthorCount)
+	require.EqualValues(t, 850000000, o.SellerNet)
+	require.EqualValues(t, 50000000, o.RootNet)
+	require.EqualValues(t, 50000000, o.SameActorRoyaltyMergedUnits)
+	require.Equal(t, "0.50000000", o.SameActorRoyaltyMergedUSD)
+	require.EqualValues(t, 850000000-33330, balance(102))
+	require.EqualValues(t, 50000000, balance(101))
+	require.True(t, o.RoyaltyRecipients[1].MergedIntoSeller)
+	require.Equal(t, o.SellerLedgerID, o.RoyaltyRecipients[1].LedgerID)
+	require.EqualValues(t, 1, number("SELECT count(*) FROM mc_balance_ledger WHERE order_id=$1 AND user_id=102", o.ID))
+	mergedReport, err := svc.GetCreatorSummary(ctx, 102, service.MCOrderFilter{WorkID: r.WorkID})
+	require.NoError(t, err)
+	require.EqualValues(t, 850000000, mergedReport.Summary.Net)
+	require.EqualValues(t, 850000000, mergedReport.Summary.Sales)
+	require.EqualValues(t, 33333, mergedReport.Summary.Royalties)
+	require.Len(t, mergedReport.Orders, 1)
+	require.Len(t, mergedReport.Ledger, 1)
+	refund.IdempotencyKey = "merged-refund"
+	res, err = svc.RefundOrder(ctx, o.ID, refund)
+	require.NoError(t, err)
+	require.Positive(t, res.Order.RoyaltyRecipients[1].RefundLedgerID)
+	require.EqualValues(t, -33330, balance(102))
+	require.Zero(t, balance(101))
+	require.EqualValues(t, 2, number("SELECT count(*) FROM mc_balance_ledger WHERE order_id=$1 AND user_id=102", o.ID))
+	t.Log("重复来源只计两位原作者，卖家合并 85% 单笔收入及冲销通过")
+
+	// 买家同时是非首位原作者，购买与退款的重放都要返回最后一笔入账后的余额。
+	r.WorkID, r.IdempotencyKey = "buyer-root", "buyer-root"
+	r.SellerUserID = 104
+	r.MultiRootAuthors = roots(`[101,110]`)
+	r.PaidPriceUnits = 600000000
+	res, err = svc.Settle(ctx, r)
+	require.NoError(t, err)
+	require.EqualValues(t, 2430000000, res.BuyerBalance)
+	require.EqualValues(t, 30000000, res.Order.RoyaltyRecipients[1].ShareUnits)
+	require.EqualValues(t, 480000000, res.Order.SellerNet)
+	replay, err := svc.Settle(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, res.BuyerBalance, replay.BuyerBalance)
+	refund.IdempotencyKey = "buyer-root-refund"
+	refund.ForceClawback = false
+	res, err = svc.RefundOrder(ctx, res.Order.ID, refund)
+	require.NoError(t, err)
+	replay, err = svc.RefundOrder(ctx, res.Order.ID, refund)
+	require.NoError(t, err)
+	require.EqualValues(t, 3000000000, res.BuyerBalance)
+	require.Equal(t, res.BuyerBalance, replay.BuyerBalance)
+	r.RootAuthorUserID = 0
+	r.MultiRootAuthors = roots(`[107,106,105,103,102,101,100]`)
+	for _, n := range []int64{1, 5, 7, 1000000} {
+		r.WorkID = fmt.Sprintf("tiny-%d", n)
+		r.IdempotencyKey = r.WorkID
+		r.PaidPriceUnits = n
+		res, err = svc.Settle(ctx, r)
+		require.NoError(t, err)
+		require.Len(t, res.Order.RoyaltyRecipients, 7)
+		require.EqualValues(t, 10, number("SELECT count(*) FROM mc_balance_ledger WHERE order_id=$1", res.Order.ID))
+		require.Zero(t, number("SELECT sum(amount_units) FROM mc_balance_ledger WHERE order_id=$1", res.Order.ID))
+		refund.IdempotencyKey = "refund-" + r.WorkID
+		refund.ForceClawback = true
+		_, err = svc.RefundOrder(ctx, res.Order.ID, refund)
+		require.NoError(t, err)
+	}
+	r.WorkID, r.IdempotencyKey = "no-root", "no-root"
+	r.MultiRootAuthors = nil
+	res, err = svc.Settle(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, "original_90_10", res.Order.Mode)
+	require.NotNil(t, res.Order.RoyaltyRecipients)
+	require.Empty(t, res.Order.RoyaltyRecipients)
+	require.Zero(t, number("SELECT count(*) FROM users WHERE total_recharged<>7 AND id BETWEEN 100 AND 115"))
+	t.Log("买家兼非首位原作者、七人极小额分账与无原作者回退通过")
 }

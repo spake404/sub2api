@@ -6,6 +6,7 @@ import (
 )
 
 type MCBalanceHistory struct {
+	OrderID     int64  `json:"order_id"`
 	LedgerID    int64  `json:"ledger_id"`
 	OrderNo     string `json:"order_no"`
 	AmountUnits int64  `json:"amount_units"`
@@ -43,7 +44,7 @@ func (s *adminServiceImpl) listMCBalanceHistory(ctx context.Context, uid int64, 
 	if err != nil || total <= int64(offset) {
 		return nil, total, err
 	}
-	rows, err := s.entClient.QueryContext(ctx, `SELECT id,reference_order_no,amount_units,amount::text,balance_before::text,
+	rows, err := s.entClient.QueryContext(ctx, `SELECT order_id,id,reference_order_no,amount_units,amount::text,balance_before::text,
  balance_after::text,reversed_ledger_id,entry_type,note,created_at`+filter+" ORDER BY created_at DESC,id DESC OFFSET $3 LIMIT $4", uid, kind, offset, limit)
 	if err != nil {
 		return nil, 0, err
@@ -53,7 +54,7 @@ func (s *adminServiceImpl) listMCBalanceHistory(ctx context.Context, uid int64, 
 	for rows.Next() {
 		m := &MCBalanceHistory{}
 		c := RedeemCode{Status: StatusUsed, UsedBy: &uid, MCMarket: m}
-		if err := rows.Scan(&m.LedgerID, &m.OrderNo, &m.AmountUnits, &m.Amount, &m.Before, &m.After, &m.Reversed, &c.Type, &c.Notes, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&m.OrderID, &m.LedgerID, &m.OrderNo, &m.AmountUnits, &m.Amount, &m.Before, &m.After, &m.Reversed, &c.Type, &c.Notes, &c.CreatedAt); err != nil {
 			return nil, 0, err
 		}
 		c.ID, c.Code, c.UsedAt = -m.LedgerID, fmt.Sprintf("MCM-%d", m.LedgerID), &c.CreatedAt

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,28 +59,74 @@ type MCSettlement struct {
 	LineageSnapshot  json.RawMessage   `json:"lineage_snapshot"`
 }
 
+type MCRoyaltyRecipient struct {
+	UserID               int64  `json:"user_id"`
+	ShareNumerator       int    `json:"share_numerator"`
+	ShareDenominator     int    `json:"share_denominator"`
+	ShareUnits           int64  `json:"share_units"`
+	ShareUSD             string `json:"share_usd"`
+	MergedIntoSeller     bool   `json:"merged_into_seller"`
+	LedgerID             int64  `json:"ledger_id"`
+	RefundLedgerID       int64  `json:"refund_ledger_id"`
+	ClawbackDeficitUnits int64  `json:"clawback_deficit_units"`
+}
+
 type MCMarketSplit struct {
-	SameActor   bool   `json:"same_actor_as_root_author"`
-	Mode        string `json:"split_mode"`
-	SellerBPS   int    `json:"seller_share_bps"`
-	RootBPS     int    `json:"root_author_share_bps"`
-	PlatformBPS int    `json:"platform_fee_bps"`
-	Rounding    string `json:"rounding_mode"`
-	SellerNet   int64  `json:"seller_net_units"`
-	RootNet     int64  `json:"root_author_net_units"`
-	PlatformFee int64  `json:"platform_fee_units"`
+	RootAuthorCount             int                  `json:"root_author_count"`
+	SameActorRoyaltyMergedUnits int64                `json:"same_actor_royalty_merged_units"`
+	RoundingRemainderUnits      int64                `json:"rounding_remainder_units"`
+	RoyaltyRecipients           []MCRoyaltyRecipient `json:"royalty_recipients"`
+	SameActor                   bool                 `json:"same_actor_as_root_author"`
+	Mode                        string               `json:"split_mode"`
+	SellerBPS                   int                  `json:"seller_share_bps"`
+	RootBPS                     int                  `json:"root_author_share_bps"`
+	PlatformBPS                 int                  `json:"platform_fee_bps"`
+	Rounding                    string               `json:"rounding_mode"`
+	SellerNet                   int64                `json:"seller_net_units"`
+	RootNet                     int64                `json:"root_author_net_units"`
+	PlatformFee                 int64                `json:"platform_fee_units"`
+}
+
+// 直接按十进制解析，避免经过浮点数丢失大整数用户编号。
+func (r MCSettlement) rootIDs() ([]int64, error) {
+	ids := make([]int64, 0, len(r.MultiRootAuthors)+1)
+	if r.RootAuthorUserID > 0 {
+		ids = append(ids, r.RootAuthorUserID)
+	}
+	for _, raw := range r.MultiRootAuthors {
+		value := strings.TrimSpace(string(raw))
+		if strings.HasPrefix(value, "{") {
+			var obj struct {
+				UserID json.RawMessage `json:"user_id"`
+			}
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				return nil, err
+			}
+			value = string(obj.UserID)
+		}
+		if strings.HasPrefix(value, `"`) {
+			if err := json.Unmarshal([]byte(value), &value); err != nil {
+				return nil, err
+			}
+		}
+		id, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		if id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
 }
 
 func (r MCSettlement) split() (MCMarketSplit, error) {
 	var p MCMarketSplit
-	if len(r.MultiRootAuthors) > 1 || r.RoyaltyPending {
-		return p, marketError(409, "MULTI_ROOT_SPLIT_PENDING_CONFIRMATION", "检测到多个不同原作者的来源，10% 原作分成拆分规则待平台确认，暂不支持直接上架付费结算")
-	}
 	if r.BuyerUserID == r.SellerUserID {
 		return p, marketError(400, "SELF_PURCHASE", "不能购买自己的作品")
 	}
-	if r.BuyerUserID <= 0 || r.SellerUserID <= 0 || r.RootAuthorUserID < 0 || (r.IsDerivative && r.RootAuthorUserID == 0) ||
-		(!r.IsDerivative && r.RootAuthorUserID != 0 && r.RootAuthorUserID != r.SellerUserID) ||
+	if r.BuyerUserID <= 0 || r.SellerUserID <= 0 ||
 		strings.TrimSpace(r.WorkID) == "" || strings.TrimSpace(r.WorkName) == "" || strings.TrimSpace(r.WorkKind) == "" ||
 		r.WorkVersion < 1 || r.Currency != "USD" || r.PaidPriceUnits < 1 || r.PaidPriceUnits > r.ListPriceUnits ||
 		!validMCKey(r.IdempotencyKey) || len(r.WorkID) > 256 || len(r.WorkName) > 1024 || len(r.WorkKind) > 64 {
@@ -87,18 +134,51 @@ func (r MCSettlement) split() (MCMarketSplit, error) {
 	}
 	// 先除后舍入，与百分之十的半入公式等价，避免大额乘法溢出。
 	fee := r.PaidPriceUnits/10 + (r.PaidPriceUnits%10+5)/10
-	p = MCMarketSplit{Mode: "original_90_10", SellerBPS: 9000, PlatformBPS: 1000, PlatformFee: fee, Rounding: "half_up_1e8_seller_remainder"}
-	if r.IsDerivative {
-		if r.RootAuthorUserID == r.SellerUserID {
-			p.SameActor = true
-			p.Mode = "derivative_same_actor_merged_90_10"
-		} else {
-			p.Mode = "derivative_80_10_10"
-			p.SellerBPS, p.RootBPS = 8000, 1000
-			p.RootNet = min(fee, r.PaidPriceUnits-fee)
-		}
+	p = MCMarketSplit{Mode: "original_90_10", SellerBPS: 9000, PlatformBPS: 1000, PlatformFee: fee, SellerNet: r.PaidPriceUnits - fee,
+		Rounding: "half_up_1e8_equal_floor_seller_remainder", RoyaltyRecipients: []MCRoyaltyRecipient{}}
+	if !r.IsDerivative {
+		return p, nil
 	}
-	p.SellerNet = r.PaidPriceUnits - fee - p.RootNet
+	ids, err := r.rootIDs()
+	if err != nil {
+		return MCMarketSplit{}, marketError(400, "INVALID_SETTLEMENT", "原作者编号格式无效")
+	}
+	if len(ids) == 0 {
+		return p, nil
+	}
+	p.RootAuthorCount = len(ids)
+	pool := min(fee, p.SellerNet)
+	each := pool / int64(len(ids))
+	shareUSD := mcUSD(each)
+	p.RoyaltyRecipients = make([]MCRoyaltyRecipient, 0, len(ids))
+	p.RoundingRemainderUnits = pool % int64(len(ids))
+	for _, id := range ids {
+		merged := id == r.SellerUserID
+		if merged {
+			p.SameActor = true
+			p.SameActorRoyaltyMergedUnits = each
+		} else {
+			p.RootNet += each
+		}
+		p.RoyaltyRecipients = append(p.RoyaltyRecipients, MCRoyaltyRecipient{
+			UserID: id, ShareNumerator: 1, ShareDenominator: len(ids),
+			ShareUnits: each, ShareUSD: shareUSD, MergedIntoSeller: merged,
+		})
+	}
+	// 只扣外部原作实际分得的金额，同人份额和整数平分余数均留在售模收入中。
+	p.SellerNet -= p.RootNet
+	p.SellerBPS, p.RootBPS = 8000, 1000
+	switch {
+	case len(ids) == 1 && p.SameActor:
+		p.Mode = "derivative_same_actor_merged_90_10"
+		p.SellerBPS, p.RootBPS = 9000, 0
+	case len(ids) == 1:
+		p.Mode = "derivative_80_10_10"
+	case p.SameActor:
+		p.Mode = "derivative_multi_root_same_actor_merged"
+	default:
+		p.Mode = "derivative_multi_root_equal_80_10_10"
+	}
 	return p, nil
 }
 
@@ -110,27 +190,29 @@ func mcUSD(n int64) string { return decimal.New(n, -8).StringFixed(8) }
 type MCMarketOrder struct {
 	MCSettlement
 	MCMarketSplit
-	ID               int64      `json:"id"`
-	OrderNo          string     `json:"order_no"`
-	Status           string     `json:"status"`
-	BuyerLedgerID    int64      `json:"buyer_ledger_id"`
-	SellerLedgerID   int64      `json:"seller_ledger_id"`
-	RootLedgerID     int64      `json:"root_author_ledger_id,omitempty"`
-	PlatformLedgerID int64      `json:"platform_ledger_id"`
-	ListUSD          string     `json:"list_price_usd"`
-	PaidUSD          string     `json:"paid_price_usd"`
-	SellerUSD        string     `json:"seller_net_usd"`
-	RootUSD          string     `json:"root_author_net_usd"`
-	PlatformUSD      string     `json:"platform_fee_usd"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
-	RefundKey        string     `json:"refund_idempotency_key,omitempty"`
-	RefundReason     string     `json:"refund_reason,omitempty"`
-	RefundedAt       *time.Time `json:"refunded_at,omitempty"`
-	RefundBy         int64      `json:"refund_by,omitempty"`
-	ForceClawback    bool       `json:"force_clawback"`
-	SellerDeficit    int64      `json:"seller_clawback_deficit_units"`
-	RootDeficit      int64      `json:"root_author_clawback_deficit_units"`
+	SameActorRoyaltyMergedUSD string     `json:"same_actor_royalty_merged_usd"`
+	RoundingRemainderUSD      string     `json:"rounding_remainder_usd"`
+	ID                        int64      `json:"id"`
+	OrderNo                   string     `json:"order_no"`
+	Status                    string     `json:"status"`
+	BuyerLedgerID             int64      `json:"buyer_ledger_id"`
+	SellerLedgerID            int64      `json:"seller_ledger_id"`
+	RootLedgerID              int64      `json:"root_author_ledger_id,omitempty"`
+	PlatformLedgerID          int64      `json:"platform_ledger_id"`
+	ListUSD                   string     `json:"list_price_usd"`
+	PaidUSD                   string     `json:"paid_price_usd"`
+	SellerUSD                 string     `json:"seller_net_usd"`
+	RootUSD                   string     `json:"root_author_net_usd"`
+	PlatformUSD               string     `json:"platform_fee_usd"`
+	CreatedAt                 time.Time  `json:"created_at"`
+	UpdatedAt                 time.Time  `json:"updated_at"`
+	RefundKey                 string     `json:"refund_idempotency_key,omitempty"`
+	RefundReason              string     `json:"refund_reason,omitempty"`
+	RefundedAt                *time.Time `json:"refunded_at,omitempty"`
+	RefundBy                  int64      `json:"refund_by,omitempty"`
+	ForceClawback             bool       `json:"force_clawback"`
+	SellerDeficit             int64      `json:"seller_clawback_deficit_units"`
+	RootDeficit               int64      `json:"root_author_clawback_deficit_units"`
 }
 
 type MCMarketResult struct {
@@ -158,6 +240,12 @@ func decodeMCOrder(raw []byte) (*MCMarketOrder, error) {
 	}
 	o.ListUSD, o.PaidUSD = mcUSD(o.ListPriceUnits), mcUSD(o.PaidPriceUnits)
 	o.SellerUSD, o.RootUSD, o.PlatformUSD = mcUSD(o.SellerNet), mcUSD(o.RootNet), mcUSD(o.PlatformFee)
+	o.SameActorRoyaltyMergedUSD = mcUSD(o.SameActorRoyaltyMergedUnits)
+	o.RoundingRemainderUSD = mcUSD(o.RoundingRemainderUnits)
+	for i := range o.RoyaltyRecipients {
+		recipient := &o.RoyaltyRecipients[i]
+		recipient.ShareUSD = mcUSD(recipient.ShareUnits)
+	}
 	return &o, nil
 }
 
@@ -165,10 +253,15 @@ type mcQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// 单笔和分页共用相同订单快照，按原作者编号稳定排序，避免逐单查询。
+const mcOrderSelect = `SELECT to_jsonb(o) || jsonb_build_object('royalty_recipients', COALESCE(
+ (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.user_id) FROM mc_market_order_royalties r WHERE r.order_id=o.id),
+ '[]'::jsonb)) FROM mc_market_orders o WHERE `
+
 // 条件只取自本包中的固定查询，外部值均使用绑定参数。
 func mcOrder(ctx context.Context, q mcQueryer, where string, args ...any) (*MCMarketOrder, error) {
 	var raw []byte
-	err := q.QueryRowContext(ctx, `SELECT to_jsonb(o) FROM mc_market_orders o WHERE `+where, args...).Scan(&raw)
+	err := q.QueryRowContext(ctx, mcOrderSelect+where, args...).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}
@@ -185,11 +278,12 @@ func (s *MCMarketService) Lookup(ctx context.Context, key string, buyer int64, w
 	return mcOrder(ctx, s.db, "buyer_user_id=$1 AND work_id=$2 AND status='completed'", buyer, work)
 }
 
-func lockMCUsers(ctx context.Context, tx *sql.Tx, r MCSettlement, refundActor int64) (map[int64]int64, error) {
+func lockMCUsers(ctx context.Context, tx *sql.Tx, r MCSettlement, recipients []MCRoyaltyRecipient, refundActor int64) (map[int64]int64, error) {
 	ids := []int64{r.BuyerUserID, r.SellerUserID}
-	if r.IsDerivative {
-		ids = append(ids, r.RootAuthorUserID)
+	for _, recipient := range recipients {
+		ids = append(ids, recipient.UserID)
 	}
+	actorParticipates := slices.Contains(ids, refundActor)
 	// 操作员也可能是交易参与者，统一锁序，避免审计外键额外逆序锁行。
 	if refundActor > 0 {
 		ids = append(ids, refundActor)
@@ -224,7 +318,7 @@ func lockMCUsers(ctx context.Context, tx *sql.Tx, r MCSettlement, refundActor in
 		if !authorized {
 			return nil, marketError(403, "ADMIN_REQUIRED", "退款操作员必须是有效管理员")
 		}
-		if refundActor != r.BuyerUserID && refundActor != r.SellerUserID && refundActor != r.RootAuthorUserID {
+		if !actorParticipates {
 			delete(balances, refundActor)
 		}
 	}
@@ -267,6 +361,13 @@ func (s *MCMarketService) Settle(ctx context.Context, r MCSettlement) (*MCMarket
 	if err != nil {
 		return nil, err
 	}
+	// 保留已指定的兼容字段，只有多来源数组时以最小编号补齐。原始数组单独参加幂等比对。
+	if r.RootAuthorUserID <= 0 || (!r.IsDerivative && r.RootAuthorUserID != r.SellerUserID) {
+		r.RootAuthorUserID = 0
+		if p.RootAuthorCount > 0 {
+			r.RootAuthorUserID = p.RoyaltyRecipients[0].UserID
+		}
+	}
 	if len(r.LineageSnapshot) == 0 {
 		r.LineageSnapshot = json.RawMessage("{}")
 	}
@@ -304,7 +405,7 @@ func (s *MCMarketService) Settle(ctx context.Context, r MCSettlement) (*MCMarket
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	balances, err := lockMCUsers(ctx, tx, r, 0)
+	balances, err := lockMCUsers(ctx, tx, r, p.RoyaltyRecipients, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -326,11 +427,12 @@ func (s *MCMarketService) Settle(ctx context.Context, r MCSettlement) (*MCMarket
 	err = tx.QueryRowContext(ctx, `INSERT INTO mc_market_orders
  (order_no,idempotency_key,work_id,work_name,work_version,work_kind,seller_user_id,buyer_user_id,is_derivative,
  root_author_user_id,same_actor_as_root_author,split_mode,currency,list_price_units,paid_price_units,seller_share_bps,
- root_author_share_bps,platform_fee_bps,rounding_mode,seller_net_units,root_author_net_units,platform_fee_units,lineage_snapshot,multi_root_authors)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10::bigint,0),$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb,$24::jsonb)
+ root_author_share_bps,platform_fee_bps,rounding_mode,seller_net_units,root_author_net_units,platform_fee_units,lineage_snapshot,multi_root_authors,
+ root_author_count,same_actor_royalty_merged_units,rounding_remainder_units)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10::bigint,0),$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb,$24::jsonb,$25,$26,$27)
  RETURNING id`, o.OrderNo, r.IdempotencyKey, r.WorkID, r.WorkName, r.WorkVersion, r.WorkKind, r.SellerUserID, r.BuyerUserID, r.IsDerivative,
 		r.RootAuthorUserID, p.SameActor, p.Mode, r.Currency, r.ListPriceUnits, r.PaidPriceUnits, p.SellerBPS, p.RootBPS, p.PlatformBPS, p.Rounding,
-		p.SellerNet, p.RootNet, p.PlatformFee, string(r.LineageSnapshot), string(roots)).Scan(&o.ID)
+		p.SellerNet, p.RootNet, p.PlatformFee, string(r.LineageSnapshot), string(roots), p.RootAuthorCount, p.SameActorRoyaltyMergedUnits, p.RoundingRemainderUnits).Scan(&o.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -352,15 +454,19 @@ func mcPreviousResult(ctx context.Context, tx *sql.Tx, o *MCMarketOrder, replaye
 	if refund {
 		column = "reversed_ledger_id"
 	}
+	buyerLedgerID := o.BuyerLedgerID
+	// 买家可能是任意一位外部原作者，最终余额取最后入账的原作凭证。
+	for _, recipient := range o.RoyaltyRecipients {
+		if recipient.UserID == o.BuyerUserID {
+			buyerLedgerID = recipient.LedgerID
+		}
+	}
 	err := tx.QueryRowContext(ctx, `SELECT (b.balance_after*100000000)::bigint,(s.balance_after*100000000)::bigint,
  COALESCE((r.balance_after*100000000)::bigint,0)
  FROM mc_balance_ledger b JOIN mc_balance_ledger s ON s.`+column+`=$2 LEFT JOIN mc_balance_ledger r ON r.`+column+`=$3
- WHERE b.`+column+`=$1`, o.BuyerLedgerID, o.SellerLedgerID, o.RootLedgerID).Scan(&result.BuyerBalance, &result.SellerBalance, &result.RootBalance)
-	// 若买家也是最初原作者，其最后一笔是原作分成，重放应与提交后的余额一致。
+ WHERE b.`+column+`=$1`, buyerLedgerID, o.SellerLedgerID, o.RootLedgerID).Scan(&result.BuyerBalance, &result.SellerBalance, &result.RootBalance)
 	if o.RootAuthorUserID == o.SellerUserID {
 		result.RootBalance = result.SellerBalance
-	} else if o.RootAuthorUserID == o.BuyerUserID {
-		result.BuyerBalance = result.RootBalance
 	}
 	result.formatBalances()
 	return result, err

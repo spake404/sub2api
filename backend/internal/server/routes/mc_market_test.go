@@ -43,8 +43,8 @@ func TestMCMarketInternalAuth(t *testing.T) {
 		status int
 		code   string
 	}{
-		{`{"multi_root_authors":[{"id":1},{"id":2}]}`, 409, "MULTI_ROOT_SPLIT_PENDING_CONFIRMATION"},
-		{`{"royalty_split_pending_confirmation":true}`, 409, "MULTI_ROOT_SPLIT_PENDING_CONFIRMATION"},
+		{`{"buyer_user_id":3,"seller_user_id":2,"multi_root_authors":[{"user_id":1},{"user_id":2}]}`, 400, "INVALID_SETTLEMENT"},
+		{`{"buyer_user_id":3,"seller_user_id":2,"royalty_split_pending_confirmation":true}`, 400, "INVALID_SETTLEMENT"},
 		{`{"buyer_user_id":1,"seller_user_id":1}`, 400, "SELF_PURCHASE"},
 		{`{"paid_price_units":1.1}`, 400, "INVALID_REQUEST"},
 	} {

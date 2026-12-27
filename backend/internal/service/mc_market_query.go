@@ -40,17 +40,18 @@ func (f MCOrderFilter) clause(creator int64) (string, []any, error) {
 		args = append(args, arg)
 		parts = append(parts, fmt.Sprintf(cond, len(args)))
 	}
+	const rootFilter = "EXISTS (SELECT 1 FROM mc_market_order_royalties rr WHERE rr.order_id=o.id AND rr.user_id=$%[1]d)"
 	if f.reconciliationUser > 0 {
-		add("(buyer_user_id=$%[1]d OR seller_user_id=$%[1]d OR (root_author_user_id=$%[1]d AND root_author_share_bps>0))", f.reconciliationUser)
+		add("(buyer_user_id=$%[1]d OR seller_user_id=$%[1]d OR "+rootFilter+")", f.reconciliationUser)
 	}
 	if creator > 0 {
 		switch f.Role {
 		case "", "all":
-			add("(seller_user_id=$%[1]d OR (root_author_user_id=$%[1]d AND root_author_share_bps>0))", creator)
+			add("(seller_user_id=$%[1]d OR "+rootFilter+")", creator)
 		case "seller":
 			add("seller_user_id=$%d", creator)
 		case "root_author":
-			add("(root_author_user_id=$%d AND root_author_share_bps>0)", creator)
+			add(rootFilter, creator)
 		default:
 			return "", nil, marketError(400, "INVALID_ROLE", "无效的创作者角色")
 		}
@@ -68,7 +69,7 @@ func (f MCOrderFilter) clause(creator int64) (string, []any, error) {
 		add("seller_user_id=$%d", f.SellerID)
 	}
 	if f.RootID > 0 {
-		add("root_author_user_id=$%d", f.RootID)
+		add(rootFilter, f.RootID)
 	}
 	if f.Query != "" {
 		add("concat_ws(' ',order_no,work_id,work_name) ILIKE $%d", "%"+f.Query+"%")
@@ -88,14 +89,14 @@ func mcPage(ctx context.Context, tx *sql.Tx, f MCOrderFilter, creator, viewer in
 		f.Page = 1
 	}
 	page := &MCOrderPage{Pagination: MCPagination{Page: f.Page, Size: f.PageSize}, Orders: []*MCMarketOrder{}, Ledger: []json.RawMessage{}}
-	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM mc_market_orders WHERE "+where, args...).Scan(&page.Pagination.Total)
+	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM mc_market_orders o WHERE "+where, args...).Scan(&page.Pagination.Total)
 	if err != nil {
 		return nil, err
 	}
 	if page.Pagination.Total == 0 || int64(f.Page-1) > (page.Pagination.Total-1)/int64(f.PageSize) {
 		return page, nil
 	}
-	query := fmt.Sprintf("SELECT to_jsonb(o) FROM mc_market_orders o WHERE %s ORDER BY id DESC LIMIT $%d OFFSET $%d", where, len(args)+1, len(args)+2)
+	query := fmt.Sprintf(mcOrderSelect+"%s ORDER BY id DESC LIMIT $%d OFFSET $%d", where, len(args)+1, len(args)+2)
 	rows, err := tx.QueryContext(ctx, query, append(args, f.PageSize, (f.Page-1)*f.PageSize)...)
 	if err != nil {
 		return nil, err
@@ -121,8 +122,17 @@ func mcPage(ctx context.Context, tx *sql.Tx, f MCOrderFilter, creator, viewer in
 			if o.SellerUserID != viewer {
 				o.SellerLedgerID, o.SellerDeficit = 0, 0
 			}
-			if o.RootAuthorUserID != viewer {
-				o.RootLedgerID, o.RootDeficit = 0, 0
+			o.RootLedgerID, o.RootDeficit = 0, 0
+			for i := range o.RoyaltyRecipients {
+				recipient := &o.RoyaltyRecipients[i]
+				if recipient.UserID != viewer {
+					recipient.LedgerID, recipient.RefundLedgerID, recipient.ClawbackDeficitUnits = 0, 0, 0
+				} else if !recipient.MergedIntoSeller {
+					o.RootDeficit = recipient.ClawbackDeficitUnits
+					if o.RootAuthorUserID == viewer {
+						o.RootLedgerID = recipient.LedgerID
+					}
+				}
 			}
 			o.PlatformLedgerID = 0
 		}
@@ -262,11 +272,13 @@ func (s *MCMarketService) report(ctx context.Context, uid int64, f MCOrderFilter
 	// 汇总不受列表翻页或筛选影响。合并入账的同人作品只记一次售模收入。
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(paid_price_units),0),coalesce(sum(platform_fee_units),0),
  coalesce(sum(seller_net_units) FILTER(WHERE seller_user_id=$1),0),
- coalesce(sum(root_author_net_units) FILTER(WHERE root_author_user_id=$1),0),
+ coalesce(sum(r.share_units),0),
  coalesce(sum(seller_net_units) FILTER(WHERE seller_user_id=$1 AND status='refunded'),0),
- coalesce(sum(root_author_net_units) FILTER(WHERE root_author_user_id=$1 AND status='refunded'),0),
+ coalesce(sum(r.share_units) FILTER(WHERE status='refunded'),0),
  (SELECT coalesce(sum(paid_price_units),0) FROM mc_market_orders WHERE buyer_user_id=$1 AND status='completed')
- FROM mc_market_orders WHERE seller_user_id=$1 OR (root_author_user_id=$1 AND root_author_share_bps>0)`, uid).
+ FROM mc_market_orders o LEFT JOIN mc_market_order_royalties r
+ ON r.order_id=o.id AND r.user_id=$1 AND NOT r.merged_into_seller
+ WHERE seller_user_id=$1 OR r.user_id IS NOT NULL`, uid).
 		Scan(&m.Gross, &m.Fees, &m.Sales, &m.Royalties, &m.SaleReversals, &m.RoyaltyReversals, &m.Purchases)
 	if err != nil {
 		return nil, err
@@ -311,13 +323,15 @@ func (s *MCMarketService) report(ctx context.Context, uid int64, f MCOrderFilter
  'seller_sale_income_usd',(seller_sale_income_units*0.00000001)::text,
  'root_royalty_income_usd',(root_royalty_income_units*0.00000001)::text,
  'refund_reversals_usd',(refund_reversals_units*0.00000001)::text) FROM (
- SELECT work_id,(array_agg(work_name ORDER BY id DESC))[1] work_name,
- (array_agg(list_price_units ORDER BY id DESC))[1] list_price_units,
+ SELECT work_id,(array_agg(work_name ORDER BY o.id DESC))[1] work_name,
+ (array_agg(list_price_units ORDER BY o.id DESC))[1] list_price_units,
  count(*) order_count,sum(paid_price_units) gross_sales_units,
  sum(CASE WHEN seller_user_id=$%[1]d THEN seller_net_units ELSE 0 END) seller_sale_income_units,
- sum(CASE WHEN root_author_user_id=$%[1]d THEN root_author_net_units ELSE 0 END) root_royalty_income_units,
- sum(CASE WHEN status='completed' THEN 0 WHEN seller_user_id=$%[1]d THEN seller_net_units ELSE root_author_net_units END) refund_reversals_units
- FROM mc_market_orders WHERE %[2]s GROUP BY work_id ORDER BY max(id) DESC) w`, len(args)+1, where)
+ coalesce(sum(r.share_units),0) root_royalty_income_units,
+ sum(CASE WHEN status='completed' THEN 0 WHEN seller_user_id=$%[1]d THEN seller_net_units ELSE r.share_units END) refund_reversals_units
+ FROM mc_market_orders o LEFT JOIN mc_market_order_royalties r
+ ON r.order_id=o.id AND r.user_id=$%[1]d AND NOT r.merged_into_seller
+ WHERE %[2]s GROUP BY work_id ORDER BY max(o.id) DESC) w`, len(args)+1, where)
 	rows, err := tx.QueryContext(ctx, query, append(args, uid)...)
 	if err != nil {
 		return nil, err
