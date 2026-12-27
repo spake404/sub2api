@@ -60,6 +60,9 @@ func TestAutoCreditBalanceHistory(t *testing.T) {
 					AddRow(1, 1000, "1000.00000000", "999.00000000", "1999.00000000", "自动充值需索取费用", "settled", now.Add(-2*time.Hour), now.Add(2*time.Hour), 9)
 			}
 			mock.ExpectQuery(`SELECT id,amount::double precision,.*FROM auto_credit_ledger WHERE user_id=\$1 ORDER BY created_at DESC,id DESC OFFSET \$2 LIMIT \$3`).WithArgs(int64(7), tc.offset, tc.limit).WillReturnRows(rows)
+			if tc.filter == "" {
+				mock.ExpectQuery("SELECT COUNT.*FROM mc_balance_ledger").WithArgs(int64(7), "").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			}
 			codes, total, recharged, err := s.GetUserBalanceHistory(context.Background(), 7, tc.page, tc.size, tc.filter)
 			require.NoError(t, err)
 			require.Equal(t, float64(8000), recharged, "credit and collection must not count as another paid recharge")

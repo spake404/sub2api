@@ -869,11 +869,14 @@ func (s *adminServiceImpl) GetUserUsageStats(ctx context.Context, userID int64, 
 // GetUserBalanceHistory returns paginated balance/concurrency change records for a user.
 func (s *adminServiceImpl) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) ([]RedeemCode, int64, float64, error) {
 	params := pagination.PaginationParams{Page: page, PageSize: pageSize}
-	if codeType == RedeemTypeAffiliateBalance || codeType == BalanceHistoryTypeAutoCredit {
+	market := isMCBalanceHistory(codeType)
+	if market || codeType == RedeemTypeAffiliateBalance || codeType == BalanceHistoryTypeAutoCredit {
 		var codes []RedeemCode
 		var total int64
 		var err error
-		if codeType == BalanceHistoryTypeAutoCredit {
+		if market {
+			codes, total, err = s.listMCBalanceHistory(ctx, userID, codeType, params.Offset(), params.Limit())
+		} else if codeType == BalanceHistoryTypeAutoCredit {
 			codes, total, err = s.listAutoCreditBalanceHistory(ctx, userID, params.Offset(), params.Limit())
 		} else {
 			codes, total, err = s.listAffiliateBalanceHistory(ctx, userID, params)
@@ -923,13 +926,17 @@ func (s *adminServiceImpl) getAllUserBalanceHistory(ctx context.Context, userID 
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	codes := mergeBalanceHistoryCodes(redeemCodes, affiliateCodes, params, autoCreditCodes)
+	marketCodes, marketTotal, err := s.listMCBalanceHistory(ctx, userID, "", 0, needed)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	codes := mergeBalanceHistoryCodes(redeemCodes, affiliateCodes, params, autoCreditCodes, marketCodes)
 
 	totalRecharged, err := s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	return codes, redeemTotal + affiliateTotal + autoCreditTotal, totalRecharged, nil
+	return codes, redeemTotal + affiliateTotal + autoCreditTotal + marketTotal, totalRecharged, nil
 }
 
 func (s *adminServiceImpl) listRedeemBalanceHistoryForMerge(ctx context.Context, userID int64, needed int) ([]RedeemCode, int64, error) {

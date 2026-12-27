@@ -158,6 +158,9 @@ func registerRoutes(
 	panelRateLimiter := middleware2.NewPanelRateLimiter(redisClient, settingService)
 
 	// 注册各模块路由
+	if h.MCMarket != nil {
+		routes.RegisterMCMarketInternal(v1, h.MCMarket, cfg.MCMarketInternalSecret)
+	}
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)
 	routes.RegisterTeamRoutes(v1, h, jwtAuth, optionalJWTAuth, auditLog, settingService, panelRateLimiter)
 	if h.PelicanShowcase != nil {

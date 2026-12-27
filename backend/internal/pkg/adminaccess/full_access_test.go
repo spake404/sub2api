@@ -45,3 +45,16 @@ func TestFullAccessRetainsIdentityWithoutResourceRestrictions(t *testing.T) {
 	require.False(t, RouteAllowed(principal.Policy, "POST", "/api/v1/admin/accounts/data"))
 	require.False(t, RouteAllowed(principal.Policy, "GET", "/api/v1/admin/openai/accounts/:id/quota"))
 }
+
+func TestMCMarketAdminAccess(t *testing.T) {
+	for _, r := range []struct{ method, path string }{
+		{"GET", "/api/v1/admin/mc-market/orders"},
+		{"POST", "/api/v1/admin/mc-market/orders/:id/refund"},
+		{"GET", "/api/v1/admin/mc-market/reconciliation/:user_id"},
+	} {
+		require.True(t, RouteAllowed(Policy{FullAccess: true}, r.method, r.path))
+		for _, permission := range PermissionCatalog() {
+			require.False(t, RouteAllowed(Policy{GlobalPermissions: []string{permission.ID}, Rules: []Rule{{Permissions: []string{permission.ID}, AllGroups: true}}}, r.method, r.path), permission.ID)
+		}
+	}
+}

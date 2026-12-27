@@ -239,6 +239,7 @@ func ProvideUserHandler(userService *service.UserService, authService *service.A
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	db *sql.DB,
+	billingCache *service.BillingCacheService,
 	client *ent.Client,
 	settings *service.SettingService,
 	adminService service.AdminService,
@@ -285,6 +286,7 @@ func ProvideHandlers(
 ) *Handlers {
 	supplierHandler := &SupplierHandler{db: db, client: client, settings: settings, admin: adminService, accounts: accounts, probe: probe, concurrency: concurrency, ops: ops}
 	return &Handlers{
+		MCMarket:         &MCMarketHandler{Service: service.NewMCMarketService(db, billingCache)},
 		QQBot:            qqBotHandler,
 		Lottery:          lotteryHandler,
 		Auth:             authHandler,

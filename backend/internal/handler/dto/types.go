@@ -585,6 +585,7 @@ type AdminRedeemCode struct {
 
 	Notes      string                            `json:"notes"`
 	AutoCredit *service.AutoCreditBalanceHistory `json:"auto_credit,omitempty"`
+	MCMarket   *service.MCBalanceHistory         `json:"mc_market,omitempty"`
 }
 
 type NullableTimeField struct {

@@ -45,6 +45,12 @@ func RegisterAdminRoutes(
 	// 受限密钥的账户操作走独立资源校验，普通管理员保持原处理器。
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	admin.Use(h.Admin.Account.InitialOAuthProxyGuard)
+	if h.MCMarket != nil {
+		market := admin.Group("/mc-market")
+		market.GET("/orders", h.MCMarket.AdminOrders)
+		market.POST("/orders/:id/refund", gin.HandlerFunc(stepUpAuth), h.MCMarket.Refund(false))
+		market.GET("/reconciliation/:user_id", h.MCMarket.Reconciliation)
+	}
 	if h.Supplier != nil {
 		admin.GET("/suppliers", h.Supplier.AdminList)
 		admin.GET("/supplier-invite", h.Supplier.AdminInvite)

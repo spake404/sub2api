@@ -20,6 +20,7 @@ type RedeemCode struct {
 
 	// AutoCredit is populated only for the admin balance-history projection.
 	AutoCredit *AutoCreditBalanceHistory
+	MCMarket   *MCBalanceHistory
 
 	GroupID      *int64
 	ValidityDays int

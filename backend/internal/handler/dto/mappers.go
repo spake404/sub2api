@@ -701,6 +701,7 @@ func RedeemCodeFromServiceAdmin(rc *service.RedeemCode) *AdminRedeemCode {
 		RedeemCode: redeemCodeFromServiceBase(rc),
 		Notes:      rc.Notes,
 		AutoCredit: rc.AutoCredit,
+		MCMarket:   rc.MCMarket,
 	}
 }
 

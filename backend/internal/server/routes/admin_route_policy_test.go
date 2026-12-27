@@ -264,6 +264,9 @@ func TestAdminRoutePolicyAuthenticationContract(t *testing.T) {
 				{"GET", "/api/v1/admin/accounts/data", true, false, true},
 				{"POST", "/api/v1/admin/system/restart", false, false, true},
 				{"GET", "/api/v1/admin/payment/orders", false, false, true},
+				{"GET", "/api/v1/admin/mc-market/orders", false, false, true},
+				{"POST", "/api/v1/admin/mc-market/orders/1/refund", false, false, true},
+				{"GET", "/api/v1/admin/mc-market/reconciliation/1", false, false, true},
 			} {
 				want := 403
 				if identity == "admin" || identity == "observer" && tc.observer || identity == "restricted" && tc.restricted || identity == "full" && tc.full {
