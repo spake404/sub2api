@@ -1306,6 +1306,9 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 
 	// 标准化模型名称（同时兼容 "models/xxx"、VertexAI 资源名等前缀）
 	modelLower := strings.ToLower(strings.TrimSpace(modelName))
+	if base := deepSeekUFPriceKey(modelLower); base != "" {
+		return s.deepSeekUFPriceLocked(base)
+	}
 	if p := s.pricingData[modelLower]; p != nil && p.catalogSource == "manual" {
 		return p
 	}
@@ -1395,6 +1398,9 @@ func (s *PricingService) GetIdentifiedModelPricing(modelName string) *LiteLLMMod
 	defer s.mu.RUnlock()
 
 	modelLower := strings.ToLower(strings.TrimSpace(modelName))
+	if base := deepSeekUFPriceKey(modelLower); base != "" {
+		return s.deepSeekUFPriceLocked(base)
+	}
 	if p := s.pricingData[modelLower]; p != nil && p.catalogSource == "manual" {
 		return p
 	}
@@ -1979,4 +1985,11 @@ func (s *PricingService) ListModelNamesByProvider(provider string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func (s *PricingService) deepSeekUFPriceLocked(base string) *LiteLLMModelPricing {
+	if p := s.pricingData[base]; p != nil {
+		return p
+	}
+	return domesticDefaultPricing(deepSeekUFDefaultKey(base))
 }

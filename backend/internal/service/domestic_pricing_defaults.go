@@ -74,3 +74,24 @@ func domesticDefaultBillingPricing(model string) *ModelPricing {
 		LongContextOutputMultiplier:        p.LongContextOutputCostMultiplier,
 	}
 }
+
+// deepSeekUFPriceKey 仅供查价，不能用于路由、模型权限或对外模型 ID。
+func deepSeekUFPriceKey(model string) string {
+	switch model {
+	case "deepseek-v4.1-flash-1017-ultrafast-peak":
+		return "deepseek-v4.1-flash-1017"
+	case "deepseek-v4.1-flash-1214-ultrafast-peak":
+		return "deepseek-v4.1-flash-1214"
+	}
+	return ""
+}
+
+// 2026-12-27 核验 https://api-docs.deepseek.com/zh-cn/quick_start/pricing/
+// 官方 deepseek-flash 对应 Flash-1214。缺少版本专属价卡时仅使用已核验的
+// 内置基准，避免继承其他版本或外部 Flash 别名的自定义价格。
+func deepSeekUFDefaultKey(base string) string {
+	if base == "deepseek-v4.1-flash-1214" {
+		return "deepseek-flash"
+	}
+	return base
+}

@@ -1291,6 +1291,9 @@ func (s *BillingService) initFallbackPricing() {
 // getFallbackPricing 根据模型系列获取回退价格
 func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	modelLower := normalizeAntigravityClaudeTierAlias(strings.ToLower(model))
+	if base := deepSeekUFPriceKey(modelLower); base != "" {
+		return s.domesticFallbackPrices[deepSeekUFDefaultKey(base)]
+	}
 	if pricing := s.domesticFallbackPrices[modelLower]; pricing != nil {
 		return pricing
 	}
