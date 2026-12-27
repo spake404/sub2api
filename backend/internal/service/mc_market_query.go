@@ -168,16 +168,22 @@ func (s *MCMarketService) Orders(ctx context.Context, f MCOrderFilter, viewer in
 }
 
 type MCEntitlement struct {
-	WorkID      string    `json:"work_id"`
-	OrderNo     string    `json:"order_no"`
-	PurchasedAt time.Time `json:"purchased_at"`
-	Paid        int64     `json:"paid_price_units"`
-	PaidUSD     string    `json:"paid_price_usd"`
-	Currency    string    `json:"currency"`
+	ID             int64     `json:"id"`
+	BuyerUserID    int64     `json:"buyer_user_id"`
+	SellerUserID   int64     `json:"seller_user_id"`
+	Status         string    `json:"status"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	CreatedAt      time.Time `json:"created_at"`
+	WorkID         string    `json:"work_id"`
+	OrderNo        string    `json:"order_no"`
+	PurchasedAt    time.Time `json:"purchased_at"`
+	Paid           int64     `json:"paid_price_units"`
+	PaidUSD        string    `json:"paid_price_usd"`
+	Currency       string    `json:"currency"`
 }
 
 func (s *MCMarketService) Entitlements(ctx context.Context, uid int64) ([]MCEntitlement, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT work_id,order_no,created_at,paid_price_units,paid_price::text,currency
+	rows, err := s.db.QueryContext(ctx, `SELECT id,buyer_user_id,seller_user_id,status,idempotency_key,work_id,order_no,created_at,paid_price_units,paid_price::text,currency
  FROM mc_market_orders WHERE buyer_user_id=$1 AND status='completed' ORDER BY id DESC`, uid)
 	if err != nil {
 		return nil, err
@@ -186,9 +192,10 @@ func (s *MCMarketService) Entitlements(ctx context.Context, uid int64) ([]MCEnti
 	out := []MCEntitlement{}
 	for rows.Next() {
 		var e MCEntitlement
-		if err = rows.Scan(&e.WorkID, &e.OrderNo, &e.PurchasedAt, &e.Paid, &e.PaidUSD, &e.Currency); err != nil {
+		if err = rows.Scan(&e.ID, &e.BuyerUserID, &e.SellerUserID, &e.Status, &e.IdempotencyKey, &e.WorkID, &e.OrderNo, &e.CreatedAt, &e.Paid, &e.PaidUSD, &e.Currency); err != nil {
 			return nil, err
 		}
+		e.PurchasedAt = e.CreatedAt
 		out = append(out, e)
 	}
 	return out, rows.Err()

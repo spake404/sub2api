@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
@@ -17,6 +18,20 @@ func testMCSettlement() MCSettlement {
 	return MCSettlement{IdempotencyKey: "k", WorkID: "w", WorkName: "多代作品", WorkKind: "model", WorkVersion: 4,
 		SellerUserID: 4, BuyerUserID: 5, Currency: "USD", ListPriceUnits: 100, PaidPriceUnits: 100,
 		LineageSnapshot: json.RawMessage(`{"sources":[1,2,3]}`)}
+}
+
+func TestMCMarketEntitlementRecovery(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`SELECT id,buyer_user_id,seller_user_id,status,idempotency_key,work_id,order_no,created_at,paid_price_units,paid_price::text,currency FROM mc_market_orders WHERE buyer_user_id=\$1 AND status='completed' ORDER BY id DESC`).WithArgs(int64(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "buyer_user_id", "seller_user_id", "status", "idempotency_key", "work_id", "order_no", "created_at", "paid_price_units", "paid_price", "currency"}).AddRow(7, 2, 3, "completed", "once", "work", "MCM-7", now, 500000000, "5.00000000", "USD"))
+	rows, err := NewMCMarketService(db, nil).Entitlements(context.Background(), 2)
+	require.NoError(t, err)
+	data, err := json.Marshal(rows)
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"id":7,"buyer_user_id":2,"seller_user_id":3,"status":"completed","idempotency_key":"once","work_id":"work","order_no":"MCM-7","created_at":"2026-12-28T00:00:00Z","purchased_at":"2026-12-28T00:00:00Z","paid_price_units":500000000,"paid_price_usd":"5.00000000","currency":"USD"}]`, string(data))
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestMCMarketSplits(t *testing.T) {
