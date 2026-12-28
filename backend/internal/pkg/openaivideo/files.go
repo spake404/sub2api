@@ -24,15 +24,15 @@ import (
 )
 
 const (
-	// DefaultMaxFileBytes bounds a single uploaded MP4 file (32 MiB).
-	DefaultMaxFileBytes int64 = 32 << 20
-	// DefaultMaxTotalBytes bounds stored plus in-flight upload memory (128 MiB).
-	DefaultMaxTotalBytes int64 = 128 << 20
+	// DefaultMaxFileBytes bounds a single uploaded MP4 file (256 MiB).
+	DefaultMaxFileBytes int64 = 256 << 20
+	// DefaultMaxTotalBytes bounds stored plus in-flight upload memory (2 GiB).
+	DefaultMaxTotalBytes int64 = 2048 << 20
 	// DefaultMaxFiles bounds the total number of stored plus pending files.
 	DefaultMaxFiles = 1024
-	// DefaultMaxOwnerBytes bounds one caller's stored plus in-flight bytes (64 MiB)
+	// DefaultMaxOwnerBytes bounds one caller's stored plus in-flight bytes (512 MiB)
 	// so a single caller cannot exhaust the shared staging budget.
-	DefaultMaxOwnerBytes int64 = 64 << 20
+	DefaultMaxOwnerBytes int64 = 512 << 20
 	// DefaultMaxOwnerFiles bounds one caller's stored plus in-flight uploads.
 	DefaultMaxOwnerFiles = 64
 	// DefaultMaxWorkingBytes bounds shared in-flight memory across concurrent
