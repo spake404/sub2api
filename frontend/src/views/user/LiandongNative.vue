@@ -116,7 +116,7 @@ onBeforeUnmount(()=>{closed=true;clearTimeout(timer);emit('active',false)})
     </template>
     <template v-else-if="ready">
       <p class="text-xs leading-relaxed text-gray-600 dark:text-gray-300">
-        链动支付暂不支持自选金额。
+        请选择具体金额进行充值
       </p>
       <button type="button" class="btn btn-primary w-full" :disabled="!canOrder || busy" @click="submit">
         {{busy?'正在生成微信收款码…':!available?'请先选择左侧充值面额':couponBlocked?'正在核对优惠券…':'确认微信支付 ¥'+quoteTotal.toFixed(2)}}
