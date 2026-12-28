@@ -19,7 +19,7 @@ import (
 
 const (
 	DeepseekASRFileLimit      = 8 << 20
-	DeepseekDocumentFileLimit = 100 << 20
+	DeepseekDocumentFileLimit = 256 << 20
 	DeepseekMultipartOverhead = 1 << 20
 )
 

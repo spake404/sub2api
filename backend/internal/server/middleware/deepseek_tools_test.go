@@ -35,11 +35,11 @@ func TestDeepseekToolsBodyLimits(t *testing.T) {
 	}{
 		{"/v1/tools/search", textLimit, false}, {"/v1/tools/fetch", textLimit, false},
 		{"/v1/tools/tts", textLimit, false}, {"/v1/tools/asr", 9 << 20, false},
-		{"/v1/tools/ocr", 101 << 20, false}, {"/v1/files", 101 << 20, false}, {"/v1/files", 101 << 20, true},
+		{"/v1/tools/ocr", 257 << 20, false}, {"/v1/files", 257 << 20, false}, {"/v1/files", 257 << 20, true},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			r := gin.New()
-			r.Use(DeepseekToolsBodyLimit(textLimit, 256<<20))
+			r.Use(DeepseekToolsBodyLimit(textLimit, 257<<20))
 			r.POST(tc.path, func(c *gin.Context) { c.Status(204) })
 			for _, extra := range []int64{0, 1} {
 				w := httptest.NewRecorder()
