@@ -15,6 +15,8 @@ import (
 func TestMCMarketMaskEmail(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"a@b.cn", "*@*.cn"},
+		{"€@b.cn", "*@*.cn"},
+		{"∑@b.cn", "*@*.cn"},
 		{"ab@qq.com", "a*@q*.com"},
 		{"abc@163.com", "a**@1**.com"},
 		{"john@gmail.com", "j**n@g***.com"},
