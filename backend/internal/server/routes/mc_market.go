@@ -7,6 +7,7 @@ import (
 
 func RegisterMCMarketInternal(v1 *gin.RouterGroup, h *handler.MCMarketHandler, secret string) {
 	m := v1.Group("/internal/mc-market", handler.MCMarketInternalAuth(secret))
+	m.GET("/author-profiles", h.AuthorProfiles)
 	m.POST("/settle", h.Settle)
 	m.GET("/orders/lookup", h.Lookup)
 	m.GET("/buyer/:user_id/entitlements", h.Entitlements)

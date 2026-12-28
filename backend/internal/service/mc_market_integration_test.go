@@ -678,3 +678,34 @@ func TestMCMarketMultiRootPostgres(t *testing.T) {
 	require.Zero(t, number("SELECT count(*) FROM users WHERE total_recharged<>7 AND id BETWEEN 100 AND 115"))
 	t.Log("买家兼非首位原作者、七人极小额分账与无原作者回退通过")
 }
+
+func TestMCMarketPostgresAuthorProfiles(t *testing.T) {
+	db := mcTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := db.ExecContext(ctx, `INSERT INTO users (id, username, email, password_hash, deleted_at) VALUES
+ (101, '', 'alice123@gmail.com', '-', NULL),
+ (102, '', 'a@b.cn', '-', NULL),
+ (103, '', 'oauth@oidc-connect.invalid', '-', NULL),
+ (104, '  方块匠人  ', 'ab@qq.com', '-', NULL),
+ (105, '联系a＠b.cn', 'abc@163.com', '-', NULL),
+ (106, '已删除', 'deleted@test.invalid', '-', NOW())`)
+	require.NoError(t, err)
+	svc := service.NewMCMarketService(db, nil)
+	profiles, err := svc.GetAuthorProfiles(ctx, []int64{101, 102, 103, 104, 105, 106, 107, 0, -1, 104})
+	require.NoError(t, err)
+	require.Equal(t, map[string]*service.MCMarketAuthorProfile{
+		"101": {UserID: 101, MaskedEmail: "al***3@g***.com", DefaultDisplayName: "al***3@g***.com", FallbackSource: "masked_email"},
+		"102": {UserID: 102, MaskedEmail: "*@*.cn", DefaultDisplayName: "*@*.cn", FallbackSource: "masked_email"},
+		"103": {UserID: 103, DefaultDisplayName: "创作者 #103", FallbackSource: "anonymous_id"},
+		"104": {UserID: 104, UsernameDisplay: "方块匠人", MaskedEmail: "a*@q*.com", DefaultDisplayName: "方块匠人", FallbackSource: "username"},
+		"105": {UserID: 105, UsernameDisplay: "联系*@*.cn", MaskedEmail: "a**@1**.com", DefaultDisplayName: "联系*@*.cn", FallbackSource: "username"},
+	}, profiles)
+
+	_, err = db.ExecContext(ctx, "UPDATE users SET username=$1 WHERE id=104", "新昵称")
+	require.NoError(t, err)
+	updated, err := svc.GetAuthorProfiles(ctx, []int64{104})
+	require.NoError(t, err)
+	require.Equal(t, "新昵称", updated["104"].UsernameDisplay)
+	require.Equal(t, "新昵称", updated["104"].DefaultDisplayName)
+}

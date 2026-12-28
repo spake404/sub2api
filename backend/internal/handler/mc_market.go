@@ -51,7 +51,14 @@ func MCMarketInternalAuth(secret string) gin.HandlerFunc {
 			mcFailure(c, 503, "MARKET_UNAVAILABLE", "未配置模型交易内部密钥", nil)
 			return
 		}
-		supplied := sha256.Sum256([]byte(c.GetHeader("X-MC-Market-Secret")))
+		key := c.GetHeader("X-MC-Market-Secret")
+		// 仅作者资料接口兼容 v16.2 契约头，其他路由继续使用原密钥头。
+		if strings.HasSuffix(c.FullPath(), "/mc-market/author-profiles") {
+			if internal := c.GetHeader("X-MC-Market-Internal-Secret"); internal != "" {
+				key = internal
+			}
+		}
+		supplied := sha256.Sum256([]byte(key))
 		if subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
 			mcFailure(c, 401, "INVALID_MARKET_SECRET", "内部认证失败", nil)
 			return
@@ -97,6 +104,30 @@ func (h *MCMarketHandler) Settle(c *gin.Context) {
 	}
 	res, err := h.Service.Settle(c.Request.Context(), r)
 	mcReply(c, res, err)
+}
+
+func (h *MCMarketHandler) AuthorProfiles(c *gin.Context) {
+	values := c.QueryArray("user_ids")
+	if len(values) != 1 {
+		mcFailure(c, http.StatusBadRequest, "INVALID_USER_IDS", "请提供一组作者编号", nil)
+		return
+	}
+	var ids []int64
+	for part := range strings.SplitSeq(values[0], ",") {
+		part = strings.TrimSpace(part)
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || strings.HasPrefix(part, "+") {
+			mcFailure(c, http.StatusBadRequest, "INVALID_USER_IDS", "作者编号格式无效", nil)
+			return
+		}
+		ids = append(ids, id)
+	}
+	profiles, err := h.Service.GetAuthorProfiles(c.Request.Context(), ids)
+	if err != nil {
+		mcReply(c, nil, err)
+		return
+	}
+	response.Success(c, gin.H{"profiles": profiles})
 }
 
 func (h *MCMarketHandler) Lookup(c *gin.Context) {
