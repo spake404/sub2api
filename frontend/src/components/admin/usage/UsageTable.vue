@@ -1,8 +1,8 @@
 <template>
-  <div :class="flat ? '' : 'card overflow-hidden'">
+  <div class="usage-table-shell" :class="[flat ? 'usage-table-flat' : 'md:card md:overflow-hidden', isMobile ? 'usage-table-mobile' : 'usage-table-desktop']">
     <div
       v-if="showIpGeoToolbar"
-      class="flex items-center justify-end gap-2 border-b border-gray-200 px-4 py-2 dark:border-dark-700"
+      class="hidden items-center justify-end gap-2 border-b border-gray-200 px-4 py-2 dark:border-dark-700 md:flex"
     >
       <span v-if="pendingIpCount > 0" class="text-xs text-gray-500 dark:text-gray-400">
         {{ t('usage.ipGeo.pending', { count: pendingIpCount }) }}
@@ -16,7 +16,7 @@
         {{ ipGeoBatchLoading ? t('usage.ipGeo.batchFetching') : t('usage.ipGeo.batchFetch') }}
       </button>
     </div>
-    <div class="overflow-auto">
+    <div class="overflow-x-auto">
       <DataTable
         :columns="columns"
         :data="data"
@@ -24,30 +24,40 @@
         :server-side-sort="serverSideSort"
         :default-sort-key="defaultSortKey"
         :default-sort-order="defaultSortOrder"
+        :sticky-first-column="false"
         @sort="(key, order) => $emit('sort', key, order)"
       >
         <template #cell-user="{ row }">
-          <div class="text-sm">
-            <span v-if="observerMode" class="font-medium text-gray-900 dark:text-white">{{ row.user?.email || "-" }}</span>
+          <div :class="isMobile ? 'text-right text-sm' : 'flex max-w-[144px] flex-col items-start gap-0.5 text-left'">
+            <span
+              v-if="observerMode"
+              class="font-medium text-gray-900 dark:text-white"
+              :class="isMobile ? '' : 'block max-w-full truncate text-[12.5px]'"
+              :title="row.user?.email || undefined"
+            >{{ row.user?.email || "-" }}</span>
             <button
               v-else-if="row.user?.email"
+              type="button"
               class="font-medium text-primary-600 underline decoration-dashed underline-offset-2 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
+              :class="isMobile ? 'break-all text-right text-sm' : 'block max-w-full truncate text-left text-[12.5px]'"
               @click="$emit('userClick', row.user_id, row.user?.email)"
-              :title="t('admin.usage.clickToViewBalance')"
+              :title="`${row.user.email} (${t('admin.usage.clickToViewBalance')})`"
             >
               {{ row.user.email }}
             </button>
             <span v-else class="font-medium text-gray-900 dark:text-white">-</span>
-            <span v-if="row.user?.deleted_at" class="ml-1 inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30">
-              {{ t('admin.usage.userDeletedBadge') }}
+            <span :class="isMobile ? 'ml-1 inline-flex items-center gap-1' : 'inline-flex items-center gap-1'">
+              <span v-if="row.user?.deleted_at" class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30">
+                {{ t('admin.usage.userDeletedBadge') }}
+              </span>
+              <span class="text-[11px] tabular-nums text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
             </span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">#{{ row.user_id }}</span>
           </div>
         </template>
 
         <template #cell-username="{ row }">
-          <span v-if="row.user?.username?.trim()" class="text-sm text-gray-900 dark:text-white">{{ row.user.username.trim() }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <span v-if="row.user?.username?.trim()" class="text-[13px] text-gray-900 dark:text-white">{{ row.user.username.trim() }}</span>
+          <span v-else class="text-[13px] text-gray-400 dark:text-gray-500">-</span>
         </template>
 
         <template #cell-api_key="{ row }">
@@ -55,47 +65,55 @@
         </template>
 
         <template #cell-account="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.account?.name || '-' }}</span>
+          <span class="text-[12.5px] font-mono text-gray-900 dark:text-white">{{ row.account?.name || '-' }}</span>
         </template>
 
         <template #cell-model="{ row }">
-          <div class="space-y-0.5 text-xs">
+          <div class="space-y-0.5 text-xs" :class="isMobile ? 'text-right' : 'max-w-[172px] text-left'">
             <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
               <div v-for="(step, i) in row.model_mapping_chain.split('→')" :key="i"
-                   class="break-all"
-                   :class="i === 0 ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
-                   :style="i > 0 ? `padding-left: ${i * 0.75}rem` : ''">
+                   :class="[
+                     isMobile ? 'break-all' : 'truncate',
+                     i === 0 ? 'text-[12.5px] font-medium text-gray-900 dark:text-white' : 'text-[11px] text-gray-500 dark:text-gray-400',
+                   ]"
+                   :title="step"
+                   :style="!isMobile && i > 0 ? `padding-left: ${i * 0.5}rem` : ''">
                 <span v-if="i > 0" class="mr-0.5">↳</span>{{ step }}
               </div>
             </div>
             <div v-else-if="row.upstream_model && row.upstream_model !== row.model" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
+              <div :class="isMobile ? 'break-all text-[13.5px]' : 'truncate text-[12.5px]'" class="font-medium text-gray-900 dark:text-white" :title="row.model">
                 {{ row.model }}
               </div>
-              <div class="break-all text-gray-500 dark:text-gray-400">
+              <div :class="isMobile ? 'break-all' : 'truncate'" class="text-[11px] text-gray-500 dark:text-gray-400" :title="row.upstream_model">
                 <span class="mr-0.5">↳</span>{{ row.upstream_model }}
               </div>
             </div>
             <div v-else-if="row.response_model && row.response_model !== row.model && !userVisibleResponseModel(row)" class="space-y-0.5">
-              <div class="break-all font-medium text-gray-900 dark:text-white">
+              <div :class="isMobile ? 'break-all text-[13.5px]' : 'truncate text-[12.5px]'" class="font-medium text-gray-900 dark:text-white" :title="row.model">
                 {{ row.model }}
               </div>
-              <div class="break-all text-gray-500 dark:text-gray-400" :title="t('usage.responseModel')">
+              <div :class="isMobile ? 'break-all' : 'truncate'" class="text-[11px] text-gray-500 dark:text-gray-400" :title="`${t('usage.responseModel')}: ${row.response_model}`">
                 <span class="mr-0.5">↳</span>{{ row.response_model }}
               </div>
             </div>
-            <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
+            <span v-else :class="isMobile ? 'break-all text-[13.5px]' : 'block truncate text-[12.5px]'" class="font-medium text-gray-900 dark:text-white" :title="row.model">{{ row.model }}</span>
             <div
               v-if="userVisibleResponseModel(row)"
-              class="break-all text-gray-500 dark:text-gray-400"
+              :class="isMobile ? 'break-all' : 'truncate'"
+              class="text-[11px] text-gray-500 dark:text-gray-400"
+              :title="userVisibleResponseModel(row)"
               data-testid="user-upstream-response-model"
             >
               <span class="mr-0.5">↳</span>{{ t('usage.upstreamResponseModel') }}: {{ userVisibleResponseModel(row) }}
             </div>
             <div
               v-if="row.upstream_model_mismatch === true && row.upstream_response_model"
-              class="break-all pl-3 text-[11px]"
-              :class="isLikelyModelVariant(row) ? 'text-amber-600 dark:text-amber-400' : 'text-orange-600 dark:text-orange-400'"
+              :class="[
+                isMobile ? 'break-all' : 'truncate pl-2',
+                'text-[11px]',
+                isLikelyModelVariant(row) ? 'text-amber-600 dark:text-amber-400' : 'text-orange-600 dark:text-orange-400',
+              ]"
               :title="modelAuditTitle(row)"
             >
               <span class="mr-1">↳ {{ t('usage.upstreamResponseModel') }}:</span>{{ row.upstream_response_model }}
@@ -116,44 +134,44 @@
             <div class="font-medium text-gray-900 dark:text-white">
               {{ formatReasoningEffort(row.reasoning_effort) }}
             </div>
-            <div class="text-gray-500 dark:text-gray-400">
+            <div class="text-[11px] text-gray-500 dark:text-gray-400">
               <span class="mr-0.5">↳</span>{{ formatReasoningEffort(row.upstream_reasoning_effort) }}
             </div>
           </div>
-          <span v-else data-testid="reasoning-effort-cell" class="text-sm text-gray-900 dark:text-white">
+          <span v-else data-testid="reasoning-effort-cell" class="text-[13px] text-gray-700 dark:text-gray-200">
             {{ formatReasoningEffort(row.reasoning_effort) }}
           </span>
         </template>
 
         <template #cell-endpoint="{ row }">
-          <div class="max-w-[320px] space-y-1 text-xs">
-            <div class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
+          <div :class="isMobile ? 'space-y-0.5 text-right text-[13px]' : 'max-w-[178px] space-y-0.5 text-left text-[11.5px] leading-[1.45]'">
+            <div :class="isMobile ? 'break-all' : 'truncate'" class="text-gray-700 dark:text-gray-300" :title="`${t('usage.inbound')}: ${row.inbound_endpoint?.trim() || '-'}`">
+              <span class="font-normal text-gray-400 dark:text-gray-500">{{ t('usage.inbound') }}:</span>
               <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
             </div>
-            <div v-if="showUpstreamEndpoint" class="break-all text-gray-700 dark:text-gray-300">
-              <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
+            <div v-if="showUpstreamEndpoint" :class="isMobile ? 'break-all' : 'truncate'" class="text-gray-700 dark:text-gray-300" :title="`${t('usage.upstream')}: ${row.upstream_endpoint?.trim() || '-'}`">
+              <span class="font-normal text-gray-400 dark:text-gray-500">{{ t('usage.upstream') }}:</span>
               <span class="ml-1">{{ row.upstream_endpoint?.trim() || '-' }}</span>
             </div>
           </div>
         </template>
 
         <template #cell-group="{ row }">
-          <span v-if="row.group" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
+          <span v-if="row.group" class="inline-flex items-center rounded-[6px] bg-[#e3e8ff] px-2.5 py-0.5 text-xs font-medium text-[#4338ca] dark:bg-indigo-500/20 dark:text-indigo-200">
             {{ row.group.name }}
           </span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
 
         <template #cell-stream="{ row }">
-          <div class="flex flex-wrap items-center gap-1">
-            <span data-testid="request-type-badge" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
+          <div class="flex flex-wrap items-center gap-1" :class="isMobile ? 'justify-end' : ''">
+            <span data-testid="request-type-badge" class="inline-flex items-center rounded-[6px] px-2 py-0.5 text-xs font-medium" :class="getRequestTypeBadgeClass(row)">
               {{ getRequestTypeLabel(row) }}
             </span>
             <span
               v-if="row.native_compaction_v2"
               data-testid="native-compaction-badge"
-              class="inline-flex items-center rounded bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-800 dark:bg-teal-900 dark:text-teal-200"
+              class="inline-flex items-center rounded-[6px] bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-800 dark:bg-teal-900/50 dark:text-teal-200"
             >
               {{ t('usage.nativeCompactionV2') }}
             </span>
@@ -161,14 +179,14 @@
         </template>
 
         <template #cell-billing_mode="{ row }">
-          <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
+          <span class="inline-flex items-center rounded-[6px] px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
             {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
           </span>
         </template>
 
         <template #cell-tokens="{ row }">
           <!-- 图片生成请求（仅按次计费时显示图片格式） -->
-          <div v-if="isImageUsage(row)" class="flex items-center gap-1.5">
+          <div v-if="isImageUsage(row)" class="flex items-center gap-1.5" :class="isMobile ? 'justify-end' : ''">
             <svg class="h-4 w-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
@@ -176,12 +194,13 @@
             <span class="text-gray-400">({{ formatImageBillingSize(row, t) }})</span>
           </div>
           <!-- Token 请求 -->
-          <button v-else type="button" class="group relative flex items-center gap-1.5 text-left focus-visible:outline focus-visible:outline-primary-500"
+          <button v-else type="button" class="group relative inline-flex items-center gap-1.5 focus-visible:outline focus-visible:outline-primary-500"
+            :class="isMobile ? 'justify-end text-right' : 'text-left'"
             :aria-label="t('usage.tokenDetails')" :aria-expanded="tokenTooltipVisible && tokenTooltipData === row"
             @mouseenter="!isMobile && showTokenTooltip($event, row)"
             @mouseleave="!isMobile && scheduleHide(hideTokenTooltip)"
             @click="showTokenTooltip($event, row)">
-            <div class="space-y-1 text-sm">
+            <div class="space-y-0.5 text-[13px] tabular-nums" :class="isMobile ? 'flex flex-col items-end' : ''">
               <div class="flex items-center gap-2">
                 <div class="inline-flex items-center gap-1">
                   <Icon name="arrowDown" size="sm" class="h-3.5 w-3.5 text-emerald-500" />
@@ -219,7 +238,7 @@
               </div>
             </div>
             <!-- Token Detail Tooltip -->
-            <span class="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700" aria-hidden="true">
+            <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-gray-100 dark:border-dark-600 dark:bg-dark-700" aria-hidden="true">
               <Icon name="infoCircle" size="xs" class="text-gray-400" />
             </span>
           </button>
@@ -230,13 +249,14 @@
             class="mb-1 block text-xs font-medium text-red-600 dark:text-red-400">
             {{ t(row.image_failure_reason === 'safety_rejected' ? 'usage.imageSafetyRejected' : 'usage.imageGenerationFailed') }}
           </span>
-          <button type="button" class="group relative text-left text-sm focus-visible:outline focus-visible:outline-primary-500"
+          <button type="button" class="group relative inline-flex flex-col gap-0.5 text-sm focus-visible:outline focus-visible:outline-primary-500"
+            :class="isMobile ? 'items-end text-right' : 'items-start text-left'"
             :aria-label="t('usage.costDetails')" :aria-expanded="tooltipVisible && tooltipData === row"
             @mouseenter="!isMobile && showTooltip($event, row)"
             @mouseleave="!isMobile && scheduleHide(hideTooltip)"
             @click="showTooltip($event, row)">
             <span class="flex items-center gap-1.5">
-              <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
+              <span class="font-semibold tabular-nums text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
                 v-if="showLongContextBadge && row.long_context_billing_applied"
                 data-testid="long-context-billing-marker"
@@ -244,64 +264,137 @@
                 class="inline-flex items-center rounded px-1 py-px text-[10px] font-semibold leading-tight bg-amber-100 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/30"
               >{{ t('admin.usage.longContext') }}</span>
               <!-- Cost Detail Tooltip -->
-              <span class="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700" aria-hidden="true">
+              <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-gray-100 dark:border-dark-600 dark:bg-dark-700" aria-hidden="true">
                 <Icon name="infoCircle" size="xs" class="text-gray-400" />
               </span>
             </span>
-            <span v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 block text-[11px] text-orange-500 dark:text-orange-400">
+            <span v-if="showAccountBilling && row.account_rate_multiplier != null" class="block text-[11px] font-medium tabular-nums text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
+            </span>
+            <span
+              v-if="showCostCacheRatePill(row)"
+              data-testid="latency-cache-rate"
+              class="mt-0.5 inline-flex items-center rounded-[6px] border border-emerald-200 bg-emerald-50 px-2 py-px text-[11px] font-medium tabular-nums text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400"
+              :title="cacheRateTitle(row)"
+            >
+              {{ t('usage.latencyCacheRate') }} {{ formatUsageCacheRate(row) }}
             </span>
           </button>
         </template>
 
-        <!-- 状态列：首字/总耗时/TPS 用左侧色条表示健康度。缓存率百分数为绿色，色条延伸到这一行，但不改变上面三段的健康色。 -->
+        <!-- 延迟双列：左侧健康竖线 + 左列（请求体大小/请求上传/累计排队/三色分段条）+ 右列（请求首字/账号首字/总耗时/TPS） -->
         <template #cell-latency="{ row }">
-          <div class="grid grid-cols-[0.25rem_max-content_max-content] items-baseline gap-x-2 gap-y-0.5 text-left text-xs">
+          <div class="usage-latency-block" :class="isMobile ? 'usage-latency-mobile' : 'usage-latency-desktop'">
             <span
               data-testid="latency-bar"
-              class="col-start-1 row-start-1 w-1 self-stretch rounded-full"
-              :class="[showCacheRate ? 'row-span-4' : 'row-span-3', latencyBarClasses(row)]"
-              :style="cacheRateBarStyle(row)"
+              class="w-[2.5px] shrink-0 self-stretch rounded-full"
+              :class="latencyBarClasses(row)"
               aria-hidden="true"
             ></span>
-            <span class="col-start-2 row-start-1 text-gray-400 dark:text-gray-500">{{ t('usage.latencyFirstToken') }}</span>
-            <span v-if="firstTokenQueueInclusive(row) != null" class="col-start-3 row-start-1 font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(firstTokenQueueInclusive(row) ?? 0)]" :title="row.queue_timing?.status === 'measured' ? t('usage.latencyFirstTokenHint') : undefined">
-              {{ formatDuration(firstTokenQueueInclusive(row)) }}
-            </span>
-            <span v-else class="col-start-3 row-start-1 text-gray-400 dark:text-gray-500">-</span>
-            <span class="col-start-2 row-start-2 text-gray-400 dark:text-gray-500">{{ t('usage.latencyDuration') }}</span>
-            <span class="col-start-3 row-start-2 font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[durationSeverity(durationQueueInclusive(row) ?? 0)]" :title="row.queue_timing?.status === 'measured' ? t('usage.latencyDurationHint') : undefined">
-              {{ formatDuration(durationQueueInclusive(row)) }}
-            </span>
-            <span class="col-start-2 row-start-3 text-gray-400 dark:text-gray-500">{{ t('usage.latencyTps') }}</span>
-            <span
-              v-if="formatUsageOutputTps(row)"
-              data-testid="latency-tps"
-              class="col-start-3 row-start-3 font-medium tabular-nums"
-              :class="LATENCY_TEXT_CLASSES[tpsSeverity(usageOutputTps(row) ?? 0)]"
-              :title="t('usage.latencyTpsHint')"
-            >{{ formatUsageOutputTps(row) }}</span>
-            <span v-else data-testid="latency-tps" class="col-start-3 row-start-3 text-gray-400 dark:text-gray-500">-</span>
-            <template v-if="showCacheRate">
-              <span class="col-start-2 row-start-4 text-gray-400 dark:text-gray-500">{{ t('usage.latencyCacheRate') }}</span>
-              <span
-                v-if="formatUsageCacheRate(row)"
-                data-testid="latency-cache-rate"
-                class="col-start-3 row-start-4 font-medium tabular-nums text-emerald-600 dark:text-emerald-400"
-                :title="cacheRateTitle(row)"
-              >{{ formatUsageCacheRate(row) }}</span>
-              <span v-else data-testid="latency-cache-rate" class="col-start-3 row-start-4 text-gray-400 dark:text-gray-500">-</span>
-            </template>
-            <template v-for="metric in bodyMetrics(row)" :key="metric.label">
-              <span aria-hidden="true" class="col-start-1 w-1 self-stretch rounded-full bg-current" :class="metric.color"></span>
-              <span class="col-start-2 text-gray-400 dark:text-gray-500" :title="metric.hint">{{ metric.label }}</span>
-              <span class="col-start-3 font-medium tabular-nums" :class="metric.color" :title="metric.hint">{{ metric.value }}</span>
-            </template>
+            <div class="usage-latency-cols">
+              <div class="usage-latency-col-left">
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k" :title="t('usage.requestSizeScale')">{{ t('usage.requestBodySize') }}</span>
+                  <span class="usage-latency-v tabular-nums" :class="bodySizeClass(row)" :title="t('usage.requestSizeScale')">{{ bodySizeText(row) }}</span>
+                </div>
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k" :title="uploadHint">{{ t('usage.latencyUpload') }}</span>
+                  <span class="usage-latency-v tabular-nums" :class="uploadClass(row)" :title="uploadHint">{{ uploadText(row) }}</span>
+                </div>
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k">{{ t('usage.latencyQueue') }}</span>
+                  <span class="usage-latency-v tabular-nums" :class="queueClass(row)">{{ queueText(row) }}</span>
+                </div>
+                <div
+                  data-testid="latency-segments"
+                  class="mt-0.5 flex h-[4.5px] w-full overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700"
+                  :title="segmentBarTitle(row)"
+                >
+                  <span
+                    v-if="latencySegments(row).uploadPct > 0"
+                    class="h-full bg-amber-500"
+                    :style="{ width: `${latencySegments(row).uploadPct.toFixed(1)}%` }"
+                  ></span>
+                  <span
+                    v-if="latencySegments(row).queuePct > 0"
+                    class="h-full bg-violet-500"
+                    :style="{ width: `${latencySegments(row).queuePct.toFixed(1)}%` }"
+                  ></span>
+                  <span
+                    v-if="latencySegments(row).execPct > 0"
+                    class="h-full bg-emerald-500"
+                    :style="{ width: `${latencySegments(row).execPct.toFixed(1)}%` }"
+                  ></span>
+                </div>
+              </div>
+              <div class="usage-latency-col-right">
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k">{{ t('usage.latencyRequestFirstToken') }}</span>
+                  <span
+                    v-if="firstTokenQueueInclusive(row) != null"
+                    data-testid="latency-first-token"
+                    class="usage-latency-v tabular-nums"
+                    :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(firstTokenQueueInclusive(row) ?? 0)]"
+                    :title="row.queue_timing?.status === 'measured' ? t('usage.latencyFirstTokenHint') : undefined"
+                  >{{ formatDuration(firstTokenQueueInclusive(row)) }}</span>
+                  <span v-else data-testid="latency-first-token" class="usage-latency-v text-gray-400 dark:text-gray-500">-</span>
+                </div>
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k">{{ t('usage.latencyAccountFirstToken') }}</span>
+                  <span
+                    v-if="accountFirstTokenMs(row) != null"
+                    data-testid="latency-account-first-token"
+                    class="usage-latency-v tabular-nums"
+                    :class="LATENCY_TEXT_CLASSES[firstTokenSeverity(accountFirstTokenMs(row) ?? 0)]"
+                  >{{ formatDuration(accountFirstTokenMs(row)) }}</span>
+                  <span v-else data-testid="latency-account-first-token" class="usage-latency-v text-gray-400 dark:text-gray-500">-</span>
+                </div>
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k">{{ t('usage.latencyDurationShort') }}</span>
+                  <span
+                    v-if="durationQueueInclusive(row) != null"
+                    data-testid="latency-duration"
+                    class="usage-latency-v tabular-nums"
+                    :class="LATENCY_TEXT_CLASSES[durationSeverity(durationQueueInclusive(row) ?? 0)]"
+                    :title="row.queue_timing?.status === 'measured' ? t('usage.latencyDurationHint') : undefined"
+                  >{{ formatDuration(durationQueueInclusive(row)) }}</span>
+                  <span v-else data-testid="latency-duration" class="usage-latency-v text-gray-400 dark:text-gray-500">-</span>
+                </div>
+                <div class="usage-latency-row">
+                  <span class="usage-latency-k">{{ t('usage.latencyTpsShort') }}</span>
+                  <span
+                    v-if="formatTpsDisplay(row)"
+                    data-testid="latency-tps"
+                    class="inline-flex items-center gap-1 font-semibold tabular-nums"
+                    :class="LATENCY_TEXT_CLASSES[tpsSeverity(usageOutputTps(row) ?? 0)]"
+                    :title="t('usage.latencyTpsHint')"
+                  >
+                    <span class="underline decoration-current/75 underline-offset-2">{{ formatTpsDisplay(row) }}</span>
+                    <svg class="h-[11px] w-[11px] shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12.7 2.4c.3 2.5-.6 4.5-2.1 6.1-.8.8-1.4 1.6-1.6 2.6-.3-1-.5-2-.2-3.2C6.4 9.7 5 12.2 5 14.9 5 18.9 8.1 22 12 22s7-3.1 7-7.1c0-4.4-2.8-8.9-6.3-12.5zm-.7 17.1c-1.9 0-3.4-1.5-3.4-3.4 0-1.6 1-2.9 2.3-3.9.2 1.2.9 2.1 1.8 2.6.6-.9.9-1.9.8-3 1.2 1.1 2 2.6 2 4.3 0 1.9-1.6 3.4-3.5 3.4z" />
+                    </svg>
+                  </span>
+                  <span v-else data-testid="latency-tps" class="usage-latency-v text-gray-400 dark:text-gray-500">-</span>
+                </div>
+              </div>
+            </div>
           </div>
         </template>
 
-        <template #cell-created_at="{ value }">
-          <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</span>
+        <template #cell-created_at="{ row, value }">
+          <div class="inline-flex items-center gap-2 whitespace-nowrap" :class="isMobile ? 'justify-end' : ''">
+            <span class="tabular-nums text-gray-600 dark:text-gray-400" :class="isMobile ? 'text-[13px]' : 'text-xs'">
+              {{ formatDateTime(value) }}
+            </span>
+            <button
+              type="button"
+              data-testid="usage-row-detail-btn"
+              class="rounded-[6px] border border-gray-300 bg-white px-2 py-0.5 text-[11.5px] font-medium leading-[1.45] text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700 dark:hover:text-white"
+              @click.stop="openDetailModal(row)"
+            >
+              {{ t('usage.details') }}
+            </button>
+          </div>
         </template>
 
         <template #cell-request_id="{ row }">
@@ -581,12 +674,26 @@
         </div>
       </div>
   </UsageDetailPopover>
+
+  <UsageRecordDetailModal
+    :show="detailModalVisible"
+    :row="detailModalRow"
+    :show-account-billing="showAccountBilling"
+    :show-upstream-endpoint="showUpstreamEndpoint"
+    :show-cache-rate="showCacheRate"
+    :is-admin="isAdminView"
+    :user-visible-response-model-text="detailModalRow ? userVisibleResponseModel(detailModalRow) : ''"
+    @close="closeDetailModal"
+    @copy-request-id="copyRequestId"
+    @copy-upstream-request-id="copyUpstreamRequestId"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, inject, onUnmounted } from 'vue'
 import { useWindowSize } from '@vueuse/core'
 import UsageDetailPopover from './UsageDetailPopover.vue'
+import UsageRecordDetailModal from './UsageRecordDetailModal.vue'
 import UsageApiKeyName from './UsageApiKeyName.vue'
 import { observerUsageContext } from './observerUsageContext'
 import { useI18n } from 'vue-i18n'
@@ -604,9 +711,8 @@ import {
   durationSeverity,
   firstTokenSeverity,
   tpsSeverity,
-  type LatencySeverity,
 } from '@/utils/latencyHealth'
-import { formatUsageOutputTps, usageOutputTps } from '@/utils/usageTps'
+import { usageOutputTps } from '@/utils/usageTps'
 import { formatUsageCacheRate, showUsageCacheRate, usageCacheRateParts } from '@/utils/usageCacheRate'
 import {
   BILLING_MODE_TOKEN,
@@ -688,7 +794,22 @@ const appStore = useAppStore()
 const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
+const isAdminView = computed(() => showAccountBilling && !observerMode)
 const ipGeoBatchLoading = ref(false)
+
+// Detail modal state
+const detailModalVisible = ref(false)
+const detailModalRow = ref<AdminUsageLog | null>(null)
+const openDetailModal = (row: AdminUsageLog) => {
+  hideTooltip()
+  hideTokenTooltip()
+  detailModalRow.value = row
+  detailModalVisible.value = true
+}
+const closeDetailModal = () => {
+  detailModalVisible.value = false
+  detailModalRow.value = null
+}
 
 // 长上下文计费 x2 徽标展示开关（公开设置，默认开启；未加载/缺失时按开启处理）
 const showLongContextBadge = computed(() => appStore.cachedPublicSettings?.usage_show_long_context_badge !== false)
@@ -826,9 +947,9 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
   const requestType = resolveUsageRequestType(row)
   if (requestType === 'cyber') return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
   if (requestType === 'live') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200'
-  if (requestType === 'ws_v2') return 'bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-200'
-  if (requestType === 'stream') return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
-  if (requestType === 'sync') return 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'
+  if (requestType === 'ws_v2') return 'bg-[#ede9fe] text-[#7c3aed] dark:bg-violet-500/20 dark:text-violet-300'
+  if (requestType === 'stream') return 'bg-[#e0f0ff] text-[#2563eb] dark:bg-blue-500/20 dark:text-blue-300'
+  if (requestType === 'sync') return 'bg-slate-100 text-slate-600 dark:bg-slate-700/60 dark:text-slate-200'
   return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
 }
 
@@ -841,29 +962,98 @@ const formatUserAgent = (ua: string): string => {
 // 超过 1 分钟简化为 "Xm Ys"，免去人工换算（超过 1 小时再进位为 "Xh Ym"）
 const formatDuration = (ms: number | null | undefined): string => {
   if (ms == null) return '-'
-  if (ms < 1000) return `${ms}ms`
+  if (ms < 1000) return `${Math.round(ms)}ms`
   if (ms < 60_000) return `${(ms / 1000).toFixed(2)}s`
   const totalSec = Math.round(ms / 1000)
   if (totalSec < 3600) return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`
   return `${Math.floor(totalSec / 3600)}h ${Math.floor((totalSec % 3600) / 60)}m`
 }
 
-function metricColor(value: number | null | undefined, medium: number, high: number) {
-  if (value == null) return 'text-gray-400 dark:text-gray-500'
-  if (value >= high) return LATENCY_TEXT_CLASSES.critical
-  if (value >= medium) return LATENCY_TEXT_CLASSES.warn
+const uploadHint = computed(() => `${t('usage.requestBodyHint')} ${t('usage.requestUploadScale')}`)
+
+const bodySizeText = (row: AdminUsageLog): string => {
+  const bytes = row.queue_timing?.request_body_bytes
+  return bytes == null ? '-' : formatBytes(bytes)
+}
+
+const bodySizeClass = (row: AdminUsageLog): string => {
+  const bytes = row.queue_timing?.request_body_bytes
+  if (bytes == null) return 'text-gray-400 dark:text-gray-500'
+  if (bytes >= 1024 * 1024) return 'text-gray-900 dark:text-gray-100'
+  return 'text-gray-900 dark:text-gray-100'
+}
+
+const uploadText = (row: AdminUsageLog): string => {
+  const ms = row.queue_timing?.request_body_read_ms
+  if (ms == null) return '-'
+  if (ms > 0 && ms < 1) return '<1ms'
+  return formatDuration(Math.round(ms))
+}
+
+const uploadClass = (row: AdminUsageLog): string => {
+  const ms = row.queue_timing?.request_body_read_ms
+  if (ms == null) return 'text-gray-400 dark:text-gray-500'
+  if (ms >= 1000) return LATENCY_TEXT_CLASSES.critical
   return LATENCY_TEXT_CLASSES.good
 }
 
-function bodyMetrics(row: AdminUsageLog) {
-  const bytes = row.queue_timing?.request_body_bytes
-  const ms = row.queue_timing?.request_body_read_ms
-  return [
-    { label: t('usage.requestBodySize'), hint: t('usage.requestSizeScale'),
-      value: bytes == null ? '—' : formatBytes(bytes), color: metricColor(bytes, 256 * 1024, 1024 * 1024) },
-    { label: t('usage.requestBodyTime'), hint: t('usage.requestBodyHint') + ' ' + t('usage.requestUploadScale'),
-      value: ms == null ? '—' : ms < 1 ? '<1ms' : formatDuration(Math.round(ms)), color: metricColor(ms, 200, 1000) },
-  ]
+const queueMsValue = (row: AdminUsageLog): number | null => {
+  const q = row.queue_wait_ms
+  return q != null && q > 0 ? q : null
+}
+
+const queueText = (row: AdminUsageLog): string => {
+  const q = queueMsValue(row)
+  return q == null ? '-' : formatDuration(q)
+}
+
+const queueClass = (row: AdminUsageLog): string => {
+  const q = queueMsValue(row)
+  if (q == null) return 'text-gray-400 dark:text-gray-500'
+  if (q >= 1500) return LATENCY_TEXT_CLASSES.warn
+  return 'text-gray-900 dark:text-gray-100'
+}
+
+const accountFirstTokenMs = (row: AdminUsageLog): number | null =>
+  row.queue_timing?.status === 'measured' ? row.queue_timing.forward_first_token_ms : null
+
+const formatTpsDisplay = (row: AdminUsageLog): string | null => {
+  const tps = usageOutputTps(row)
+  if (tps == null) return null
+  return `${tps >= 100 ? Math.round(tps) : tps.toFixed(1)} tok/s`
+}
+
+const showCostCacheRatePill = (row: AdminUsageLog): boolean => {
+  if (!showCacheRate.value) return false
+  if (!formatUsageCacheRate(row)) return false
+  // 手机端个人卡片保持精简（仅在 Token 行显示缓存量），桌面端与管理员端均展示费用下方缓存率徽标
+  if (isMobile.value && props.cacheRateAudience === 'user') return false
+  return true
+}
+
+const latencySegments = (row: AdminUsageLog): { uploadPct: number; queuePct: number; execPct: number } => {
+  const total = durationQueueInclusive(row)
+  if (total == null || total <= 0) return { uploadPct: 0, queuePct: 0, execPct: 0 }
+  const up = Math.max(row.queue_timing?.request_body_read_ms ?? 0, 0)
+  const q = Math.max(queueMsValue(row) ?? 0, 0)
+  let uploadPct = up > 0 ? Math.max((up / total) * 100, 4) : 0
+  let queuePct = q > 0 ? Math.max((q / total) * 100, 5) : 0
+  if (uploadPct + queuePct > 85) {
+    const scale = 85 / (uploadPct + queuePct)
+    uploadPct *= scale
+    queuePct *= scale
+  }
+  const execPct = Math.max(100 - uploadPct - queuePct, 0)
+  return { uploadPct, queuePct, execPct }
+}
+
+const segmentBarTitle = (row: AdminUsageLog): string | undefined => {
+  const total = durationQueueInclusive(row)
+  if (total == null || total <= 0) return undefined
+  const up = row.queue_timing?.request_body_read_ms
+  const q = queueMsValue(row)
+  const exec = Math.max(total - Math.max(up ?? 0, 0) - Math.max(q ?? 0, 0), 0)
+  return `${t('usage.latencyUpload')} ${uploadText(row)} · ${t('usage.latencyQueue')} ${queueText(row)} · ${t('usage.recordDetailExecSegment')} ${formatDuration(exec)}`
 }
 
 const cacheRateTitle = (row: AdminUsageLog): string | undefined => {
@@ -874,13 +1064,6 @@ const cacheRateTitle = (row: AdminUsageLog): string | undefined => {
     read: parts.read.toLocaleString(),
     write: parts.write.toLocaleString(),
   })
-}
-
-const LATENCY_BAR_COLORS: Record<LatencySeverity, string> = {
-  good: '#10b981',
-  warn: '#fbbf24',
-  slow: '#f97316',
-  critical: '#ef4444',
 }
 
 // Persisted boundary observations account for protocol-specific legacy overlap.
@@ -901,7 +1084,7 @@ const latencySeverities = (row: AdminUsageLog) => {
   }
 }
 
-// 延迟色条三段依次对应首字/总耗时/TPS（30%/50%/70% 分别落在三行内）；无首字或无 TPS 的段沿用总耗时档。
+// 延迟色条三段依次对应首字/总耗时/TPS；无首字或无 TPS 的段沿用总耗时档。
 const latencyBarClasses = (row: AdminUsageLog): string[] => {
   const severity = latencySeverities(row)
   return [
@@ -910,19 +1093,6 @@ const latencyBarClasses = (row: AdminUsageLog): string[] => {
     LATENCY_BAR_VIA_CLASSES[severity.duration],
     LATENCY_BAR_TO_CLASSES[severity.tps],
   ]
-}
-
-// 有缓存率时色条盖住四行：前三行仍用三行停点的相对位置，第四行固定绿色，不把缓存率算进健康度。
-const cacheRateBarStyle = (row: AdminUsageLog): Record<string, string> | undefined => {
-  if (!showCacheRate.value) return undefined
-  const severity = latencySeverities(row)
-  const first = LATENCY_BAR_COLORS[severity.first]
-  const duration = LATENCY_BAR_COLORS[severity.duration]
-  const tps = LATENCY_BAR_COLORS[severity.tps]
-  const cache = LATENCY_BAR_COLORS.good
-  return {
-    backgroundImage: `linear-gradient(to bottom, ${first} 22.5%, ${duration} 37.5%, ${tps} 52.5%, ${tps} 75%, ${cache} 75%, ${cache} 100%)`,
-  }
 }
 
 // Leave a small bridge between the trigger and the scrollable desktop popover.
@@ -948,3 +1118,253 @@ const showTokenTooltip = (event: Event, row: AdminUsageLog) => {
   tokenTooltipVisible.value = true
 }
 </script>
+
+<style scoped>
+/* 桌面端横向多行表格：紧凑列宽、垂直居中、避免左截断 */
+.usage-table-desktop :deep(.table-wrapper th) {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.usage-table-desktop :deep(.table-wrapper td) {
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  vertical-align: middle;
+}
+
+.usage-table-desktop :deep(.table-wrapper th:first-child),
+.usage-table-desktop :deep(.table-wrapper td:first-child) {
+  padding-left: 0.875rem;
+}
+
+.usage-table-desktop :deep(.table-wrapper th:last-child),
+.usage-table-desktop :deep(.table-wrapper td:last-child) {
+  padding-right: 0.875rem;
+}
+
+/* 延迟双列（桌面 & 手机共用结构） */
+.usage-latency-block {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  text-align: left;
+}
+
+.usage-latency-desktop .usage-latency-cols {
+  display: grid;
+  grid-template-columns: minmax(122px, auto) minmax(118px, auto);
+  column-gap: 12px;
+  align-items: stretch;
+}
+
+.usage-latency-col-left,
+.usage-latency-col-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.5px;
+  min-width: 0;
+}
+
+.usage-latency-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.32;
+}
+
+.usage-latency-k {
+  font-size: 11px;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+:global(.dark) .usage-latency-k {
+  color: #7c8496;
+}
+
+.usage-latency-v {
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* 手机端独立浅边框卡片与排序栏（严格对齐参考图与 v3 预览） */
+.usage-table-mobile.usage-table-flat {
+  padding: 0.625rem;
+  background: var(--ed-bg, #f6f5f2);
+}
+
+.usage-table-mobile :deep(.mobile-data-table) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.usage-table-mobile :deep([data-test="mobile-sort-controls"]) {
+  border-radius: 14px;
+  border-color: rgba(17, 24, 39, 0.10);
+  padding: 0.5625rem 0.75rem;
+  gap: 0.625rem;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
+}
+
+:global(.dark) .usage-table-mobile :deep([data-test="mobile-sort-controls"]) {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: var(--ed-surface, #202228);
+}
+
+.usage-table-mobile :deep([data-test="mobile-sort-controls"] label) {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.usage-table-mobile :deep([data-test="mobile-sort-controls"] select) {
+  height: 2.25rem;
+  border-radius: 9999px;
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+  font-size: 14px;
+  background: var(--ed-surface-subtle, #faf9f6);
+}
+
+.usage-table-mobile :deep([data-test="mobile-sort-controls"] button) {
+  height: 2.25rem;
+  width: 2.25rem;
+  border-radius: 10px;
+}
+
+.usage-table-mobile :deep(.mobile-data-table > div:not([data-test="mobile-sort-controls"])) {
+  border-radius: 14px;
+  border-color: rgba(17, 24, 39, 0.10);
+  padding: 0.875rem 0.9375rem;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.03);
+}
+
+:global(.dark) .usage-table-mobile :deep(.mobile-data-table > div:not([data-test="mobile-sort-controls"])) {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: var(--ed-surface, #202228);
+}
+
+.usage-table-mobile :deep([data-field]) {
+  gap: 0.75rem;
+}
+
+.usage-table-mobile :deep([data-field] > span:first-child) {
+  font-size: 13px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #6b7280;
+}
+
+:global(.dark) .usage-table-mobile :deep([data-field] > span:first-child) {
+  color: #9ca3af;
+}
+
+.usage-table-mobile :deep([data-field="tokens"] > span:first-child) {
+  text-transform: uppercase;
+}
+
+.usage-table-mobile :deep([data-field="api_key"] .mobile-cell-value > div) {
+  width: auto;
+  max-width: 100%;
+}
+
+.usage-table-mobile :deep([data-field="api_key"] button) {
+  text-align: right;
+}
+
+/* 手机端延迟行：左侧两字竖排 + 绿色竖线 + 双列含中间细竖线 */
+.usage-table-mobile :deep([data-field="latency"]) {
+  align-items: stretch;
+  gap: 9px;
+}
+
+.usage-table-mobile :deep([data-field="latency"] > span:first-child) {
+  width: 15px;
+  max-width: 15px;
+  line-height: 1.45;
+  word-break: break-all;
+  padding-top: 1px;
+}
+
+.usage-table-mobile :deep([data-field="latency"] .mobile-cell-value) {
+  flex: 1 1 0%;
+  min-width: 0;
+  text-align: left;
+}
+
+.usage-latency-mobile {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+}
+
+.usage-latency-mobile .usage-latency-cols {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.usage-latency-mobile .usage-latency-col-left {
+  padding-right: 9px;
+  border-right: 1px solid rgba(17, 24, 39, 0.08);
+  gap: 3px;
+}
+
+:global(.dark) .usage-latency-mobile .usage-latency-col-left {
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+
+.usage-latency-mobile .usage-latency-col-right {
+  padding-left: 9px;
+  gap: 3px;
+}
+
+.usage-latency-mobile .usage-latency-row {
+  gap: 4px;
+}
+
+@media (max-width: 374px) {
+  .usage-table-mobile :deep(.mobile-data-table > div:not([data-test="mobile-sort-controls"])) {
+    padding: 0.75rem 0.6875rem;
+  }
+
+  .usage-table-mobile :deep([data-field="latency"]) {
+    gap: 6px;
+  }
+
+  .usage-latency-mobile {
+    gap: 6px;
+  }
+
+  .usage-latency-mobile .usage-latency-col-left {
+    padding-right: 6px;
+  }
+
+  .usage-latency-mobile .usage-latency-col-right {
+    padding-left: 6px;
+  }
+
+  .usage-latency-mobile .usage-latency-k {
+    font-size: 10.5px;
+  }
+
+  .usage-latency-mobile .usage-latency-v {
+    font-size: 11px;
+  }
+}
+</style>

@@ -37,6 +37,13 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'requestTiming.semanticShort': enTiming.semanticShort,
     'requestTiming.textShort': enTiming.textShort,
     'requestTiming.contentOrigin': enTiming.contentOrigin,
+    'usage.latencyUpload': enDashboard.usage.latencyUpload,
+    'usage.latencyQueue': enDashboard.usage.latencyQueue,
+    'usage.latencyRequestFirstToken': enDashboard.usage.latencyRequestFirstToken,
+    'usage.latencyAccountFirstToken': enDashboard.usage.latencyAccountFirstToken,
+    'usage.latencyTpsShort': enDashboard.usage.latencyTpsShort,
+    'usage.details': enDashboard.usage.details,
+    'usage.requestBodySize': enDashboard.usage.requestBodySize,
     'usage.latencyFirstTokenHint': enDashboard.usage.latencyFirstTokenHint,
     'usage.latencyDurationHint': enDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': enDashboard.usage.latencyFirstToken,
@@ -59,6 +66,13 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'requestTiming.semanticShort': zhTiming.semanticShort,
     'requestTiming.textShort': zhTiming.textShort,
     'requestTiming.contentOrigin': zhTiming.contentOrigin,
+    'usage.latencyUpload': zhDashboard.usage.latencyUpload,
+    'usage.latencyQueue': zhDashboard.usage.latencyQueue,
+    'usage.latencyRequestFirstToken': zhDashboard.usage.latencyRequestFirstToken,
+    'usage.latencyAccountFirstToken': zhDashboard.usage.latencyAccountFirstToken,
+    'usage.latencyTpsShort': zhDashboard.usage.latencyTpsShort,
+    'usage.details': zhDashboard.usage.details,
+    'usage.requestBodySize': zhDashboard.usage.requestBodySize,
     'usage.latencyFirstTokenHint': zhDashboard.usage.latencyFirstTokenHint,
     'usage.latencyDurationHint': zhDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': zhDashboard.usage.latencyFirstToken,
@@ -249,11 +263,11 @@ describe('admin UsageTable tooltip', () => {
       },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
-    expect(wrapper.findAll('[data-testid="latency-tps"]').map(cell => cell.text())).toEqual(['50.0 t/s', '-', '-'])
-    expect(wrapper.text()).toContain('Avg TPS')
+    expect(wrapper.findAll('[data-testid="latency-tps"]').map(cell => cell.text())).toEqual(['50.0 tok/s', '-', '-'])
+    expect(wrapper.text()).toContain('TPS')
   })
 
-  it('keeps queue-inclusive first token without disclosing the queue portion', () => {
+  it('shows queue wait, request TTFT, account TTFT and server total when measured', () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, duration_ms: 20_000, first_token_ms: 2_000, queue_wait_ms: 30_000,
       queue_timing: { status: 'measured', source: 'ws_frame_ctx_pool', scope: 'pre_final_forward', queue_clamped: false,
         server_first_token_ms: 32_000, server_duration_ms: 50_000, forward_first_token_ms: 2_000, forward_duration_ms: 20_000 } }
@@ -261,9 +275,10 @@ describe('admin UsageTable tooltip', () => {
       props: { data: [row], loading: false, columns: [{ key: 'latency', label: 'Latency' }] },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
-    expect(wrapper.text()).toContain('32.00s')
-    expect(wrapper.text()).toContain('50.00s')
-    expect(wrapper.text()).not.toContain('30.00s')
+    expect(wrapper.get('[data-testid="latency-first-token"]').text()).toBe('32.00s')
+    expect(wrapper.get('[data-testid="latency-account-first-token"]').text()).toBe('2.00s')
+    expect(wrapper.get('[data-testid="latency-duration"]').text()).toBe('50.00s')
+    expect(wrapper.text()).toContain('30.00s')
     expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
   })
 
@@ -275,7 +290,7 @@ describe('admin UsageTable tooltip', () => {
     expect(wrapper.text()).toContain('32.00s')
     expect(wrapper.text()).toContain('50.00s')
     expect(wrapper.text()).not.toContain('62.00s')
-    expect(wrapper.get('[data-testid="latency-tps"]').text()).toBe('2.0 t/s')
+    expect(wrapper.get('[data-testid="latency-tps"]').text()).toBe('2.0 tok/s')
     expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -1198,6 +1213,7 @@ const DataTableStubWithLatency = {
   template: `
     <div>
       <div v-for="row in data" :key="row.request_id" :data-row="row.request_id">
+        <slot name="cell-cost" :row="row" />
         <slot name="cell-latency" :row="row" />
       </div>
     </div>
@@ -1247,28 +1263,28 @@ describe('admin UsageTable latency TPS', () => {
       { request_id: 'req-tps-stream', output_tokens: 872, duration_ms: 31_260, first_token_ms: 2_910 },
     ])
 
-    expect(wrapper.text()).toContain('Avg TPS')
+    expect(wrapper.text()).toContain('TPS')
     const cell = tpsCell(wrapper, 'req-tps-stream')
-    expect(cell.text()).toBe('27.9 t/s')
+    expect(cell.text()).toBe('27.9 tok/s')
     expect(cell.attributes('title')).toBe('usage.latencyTpsHint')
     expect(cell.classes()).toContain('text-emerald-600')
   })
 
   it('colors the TPS text and the bottom bar segment red below 10 t/s and yellow below 20 t/s', () => {
     const wrapper = mountLatency([
-      // first token 12s (warn), total 17s (good), 1.5 t/s (critical)
+      // first token 12s (warn), total 17s (good), 1.5 tok/s (critical)
       { request_id: 'req-tps-slow', output_tokens: 25, duration_ms: 17_000, first_token_ms: 12_000 },
-      // first token 2s (good), total 12s (good), 12.5 t/s (warn)
+      // first token 2s (good), total 12s (good), 12.5 tok/s (warn)
       { request_id: 'req-tps-mid', output_tokens: 150, duration_ms: 12_000, first_token_ms: 2_000 },
     ])
 
-    expect(tpsCell(wrapper, 'req-tps-slow').text()).toBe('1.5 t/s')
+    expect(tpsCell(wrapper, 'req-tps-slow').text()).toBe('1.5 tok/s')
     expect(tpsCell(wrapper, 'req-tps-slow').classes()).toContain('text-red-600')
     expect(barClasses(wrapper, 'req-tps-slow')).toEqual(
       expect.arrayContaining(['from-amber-400', 'via-emerald-500', 'to-red-500']),
     )
 
-    expect(tpsCell(wrapper, 'req-tps-mid').text()).toBe('12.5 t/s')
+    expect(tpsCell(wrapper, 'req-tps-mid').text()).toBe('12.5 tok/s')
     expect(tpsCell(wrapper, 'req-tps-mid').classes()).toContain('text-amber-600')
     expect(barClasses(wrapper, 'req-tps-mid')).toEqual(
       expect.arrayContaining(['from-emerald-500', 'via-emerald-500', 'to-amber-400']),
@@ -1277,7 +1293,7 @@ describe('admin UsageTable latency TPS', () => {
 
   it('lets bar segments without first-token or TPS data follow the total-duration color', () => {
     const wrapper = mountLatency([
-      // no first token, total 70s (warn), 1400 tokens / 70s = 20 t/s (good)
+      // no first token, total 70s (warn), 1400 tokens / 70s = 20 tok/s (good)
       { request_id: 'req-bar-sync', output_tokens: 1_400, duration_ms: 70_000, first_token_ms: null },
       // image row: no first token and no TPS, total 40s (good)
       { ...baseImageRow, request_id: 'req-bar-image', duration_ms: 40_000, first_token_ms: null },
@@ -1297,7 +1313,7 @@ describe('admin UsageTable latency TPS', () => {
     ])
 
     const cell = tpsCell(wrapper, 'req-tps-sync')
-    expect(cell.text()).toBe('50.0 t/s')
+    expect(cell.text()).toBe('50.0 tok/s')
     expect(cell.attributes('title')).toBe('usage.latencyTpsHint')
   })
 
@@ -1308,9 +1324,9 @@ describe('admin UsageTable latency TPS', () => {
       { request_id: 'req-tps-same-ms', output_tokens: 73, duration_ms: 6_760, first_token_ms: 6_760 },
     ])
 
-    expect(tpsCell(wrapper, 'req-tps-buffered').text()).toBe('118 t/s')
+    expect(tpsCell(wrapper, 'req-tps-buffered').text()).toBe('118 tok/s')
     for (const requestId of ['req-tps-terminal', 'req-tps-same-ms']) {
-      expect(tpsCell(wrapper, requestId).text()).toBe('10.8 t/s')
+      expect(tpsCell(wrapper, requestId).text()).toBe('10.8 tok/s')
       expect(tpsCell(wrapper, requestId).attributes('title')).toBe('usage.latencyTpsHint')
       expect(tpsCell(wrapper, requestId).classes()).toContain('text-amber-600')
       expect(barClasses(wrapper, requestId)).toContain('to-amber-400')
@@ -1334,7 +1350,7 @@ describe('admin UsageTable latency TPS', () => {
     expect(tpsCell(wrapper, 'req-tps-image').text()).toBe('-')
   })
 
-  it('shows that request cache rate beside first token, duration, and TPS', () => {
+  it('shows that request cache rate as a green pill under cost and omits it when empty', () => {
     const wrapper = mountLatency([
       { request_id: 'req-cache-hit', input_tokens: 4_057, cache_read_tokens: 278_272, cache_creation_tokens: 4, output_tokens: 101, duration_ms: 345, first_token_ms: 12 },
       { request_id: 'req-cache-miss', input_tokens: 1_200, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 20, duration_ms: 1_000, first_token_ms: 100 },
@@ -1342,27 +1358,23 @@ describe('admin UsageTable latency TPS', () => {
     ])
 
     const hit = wrapper.find('[data-row="req-cache-hit"] [data-testid="latency-cache-rate"]')
-    expect(wrapper.text()).toContain('Cache rate')
-    expect(hit.text()).toBe('98.6%')
+    expect(hit.text()).toContain('Cache rate')
+    expect(hit.text()).toContain('98.6%')
     expect(hit.attributes('title')).toBe('cache rate hint')
     expect(hit.classes()).toContain('text-emerald-600')
-    expect(wrapper.find('[data-row="req-cache-miss"] [data-testid="latency-cache-rate"]').classes()).toContain('text-emerald-600')
-    expect(wrapper.find('[data-row="req-cache-miss"] [data-testid="latency-cache-rate"]').text()).toBe('0%')
-    expect(wrapper.find('[data-row="req-cache-empty"] [data-testid="latency-cache-rate"]').text()).toBe('-')
-    expect(wrapper.find('[data-row="req-cache-empty"] [data-testid="latency-cache-rate"]').attributes('title')).toBeUndefined()
+    expect(wrapper.find('[data-row="req-cache-miss"] [data-testid="latency-cache-rate"]').text()).toContain('0%')
+    expect(wrapper.find('[data-row="req-cache-empty"] [data-testid="latency-cache-rate"]').exists()).toBe(false)
     const bar = wrapper.find('[data-row="req-cache-hit"] [data-testid="latency-bar"]')
-    expect(bar.classes()).toEqual(expect.arrayContaining(['row-span-4', 'from-emerald-500', 'via-emerald-500', 'to-emerald-500']))
-    expect(bar.attributes('style')).toContain('linear-gradient(to bottom, #10b981 22.5%, #10b981 37.5%, #10b981 52.5%, #10b981 75%, #10b981 75%, #10b981 100%)')
+    expect(bar.classes()).toEqual(expect.arrayContaining(['from-emerald-500', 'via-emerald-500', 'to-emerald-500']))
   })
 
-  it('keeps the latency bar segments beside first token, duration, and TPS when cache rate is shown', () => {
+  it('keeps the latency bar health gradient independent of cache rate pill', () => {
     const wrapper = mountLatency([
       { request_id: 'req-cache-bar', input_tokens: 100, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 25, duration_ms: 17_000, first_token_ms: 12_000 },
     ])
 
     const bar = wrapper.find('[data-row="req-cache-bar"] [data-testid="latency-bar"]')
-    expect(bar.classes()).toContain('row-span-4')
-    expect(bar.attributes('style')).toContain('#fbbf24 22.5%, #10b981 37.5%, #ef4444 52.5%, #ef4444 75%, #10b981 75%')
+    expect(bar.classes()).toEqual(expect.arrayContaining(['from-amber-400', 'via-emerald-500', 'to-red-500']))
   })
 
   const cacheHitRow = { request_id: 'req-cache-visibility', input_tokens: 4_057, cache_read_tokens: 278_272, cache_creation_tokens: 4, output_tokens: 101, duration_ms: 345, first_token_ms: 12 }
@@ -1371,7 +1383,6 @@ describe('admin UsageTable latency TPS', () => {
     appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: false, usage_show_cache_rate_to_users: true }
     const wrapper = mountLatency([cacheHitRow])
     expect(wrapper.find('[data-testid="latency-cache-rate"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Cache rate')
     appStoreMocks.cachedPublicSettings = undefined
   })
 
@@ -1382,15 +1393,14 @@ describe('admin UsageTable latency TPS', () => {
 
     appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: true, usage_show_cache_rate_to_users: true }
     const shown = mountLatency([cacheHitRow], { cacheRateAudience: 'user' })
-    expect(shown.find('[data-testid="latency-cache-rate"]').text()).toBe('98.6%')
+    expect(shown.find('[data-testid="latency-cache-rate"]').text()).toContain('98.6%')
     appStoreMocks.cachedPublicSettings = undefined
   })
 })
 
-for (const [language, first, total] of [['en', 'Server TTFT', 'Server total'], ['zh', '服务端首字', '服务端总耗时']] as const) {
-  it(`keeps the original four latency rows and omits typed-content timing in ${language}`, () => {
+for (const [language, first, total] of [['en', 'Req TTFT', 'Total'], ['zh', '请求首字', '总耗时']] as const) {
+  it(`renders the two-column latency block and omits typed-content timing in ${language}`, () => {
     locale = language
-    const dashboardMessages = language === 'en' ? enDashboard : zhDashboard
     appStoreMocks.cachedPublicSettings = { usage_show_cache_rate: true }
     const wrapper = mount(UsageTable, {
       props: { data: [{ ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 100, duration_ms: 20_000, first_token_ms: 2_000, queue_wait_ms: 30_000,
@@ -1402,12 +1412,6 @@ for (const [language, first, total] of [['en', 'Server TTFT', 'Server total'], [
     expect(wrapper.text()).toContain(total)
     expect(wrapper.text()).toContain('32.00s')
     expect(wrapper.text()).toContain('50.00s')
-    expect(wrapper.findAll('[class*="col-start-2"][class*="row-start-"]').map(node => node.text())).toEqual([
-      dashboardMessages.usage.latencyFirstToken,
-      dashboardMessages.usage.latencyDuration,
-      dashboardMessages.usage.latencyTps,
-      dashboardMessages.usage.latencyCacheRate,
-    ])
     expect(wrapper.find('[data-testid="typed-content-timing"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="latency-e2e-uncollected"]').exists()).toBe(false)
     wrapper.unmount()
@@ -1416,7 +1420,7 @@ for (const [language, first, total] of [['en', 'Server TTFT', 'Server total'], [
   })
 }
 
-it('keeps queue-inclusive admin latency compact and explains server boundaries on hover', () => {
+it('keeps queue-inclusive server latency and explains server boundaries on hover', () => {
   const row = {
     ...baseImageRow,
     image_count: 0,
@@ -1441,18 +1445,13 @@ it('keeps queue-inclusive admin latency compact and explains server boundaries o
     global: { stubs: { DataTable: DataTableStubWithLatency, EmptyState: true, Icon: true, Teleport: true } },
   })
 
-  expect(wrapper.text()).toContain('Server TTFT')
-  expect(wrapper.text()).toContain('Server total')
-  expect(wrapper.text()).toContain('32.00s')
-  expect(wrapper.text()).toContain('50.00s')
-  expect(wrapper.text()).not.toContain('incl. pre-forward wait')
-  expect(wrapper.text()).not.toContain('30.00s')
-  const firstValue = wrapper.findAll('span').find((span) => span.text() === '32.00s')
-  const totalValue = wrapper.findAll('span').find((span) => span.text() === '50.00s')
-  expect(firstValue?.attributes('title')).not.toContain('30.00s')
-  expect(firstValue?.attributes('title')).toContain('sampled server boundaries')
-  expect(totalValue?.attributes('title')).not.toContain('30.00s')
-  expect(totalValue?.attributes('title')).toContain('sampled server boundaries')
+  expect(wrapper.text()).toContain('Req TTFT')
+  expect(wrapper.text()).toContain('Total')
+  expect(wrapper.get('[data-testid="latency-first-token"]').text()).toBe('32.00s')
+  expect(wrapper.get('[data-testid="latency-account-first-token"]').text()).toBe('2.00s')
+  expect(wrapper.get('[data-testid="latency-duration"]').text()).toBe('50.00s')
+  expect(wrapper.get('[data-testid="latency-first-token"]').attributes('title')).toContain('sampled server boundaries')
+  expect(wrapper.get('[data-testid="latency-duration"]').attributes('title')).toContain('sampled server boundaries')
   wrapper.unmount()
 })
 
