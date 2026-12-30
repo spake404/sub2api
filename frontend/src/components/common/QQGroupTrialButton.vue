@@ -1,8 +1,9 @@
 <template>
-  <div v-if="prefs.qqGroupTrialEnabled" class="relative">
+  <template v-if="prefs.qqGroupTrialEnabled">
     <button
+      v-if="!hideTrigger"
       type="button"
-      class="editorial-trial-btn hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors sm:inline-flex"
+      class="editorial-trial-btn inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
       @click="openTrial"
     >
       <Icon name="gift" size="xs" aria-hidden="true" />
@@ -61,7 +62,7 @@
         </div>
       </div>
     </Teleport>
-  </div>
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -70,6 +71,15 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAuthStore } from '@/stores/auth'
 import { sanitizeQrImageSrc, useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
+
+withDefaults(
+  defineProps<{
+    hideTrigger?: boolean
+  }>(),
+  {
+    hideTrigger: false,
+  }
+)
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -103,6 +113,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
 })
+
+defineExpose({ openTrial })
 </script>
 
 <style scoped>

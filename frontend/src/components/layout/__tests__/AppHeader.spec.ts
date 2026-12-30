@@ -184,3 +184,76 @@ describe('AppHeader user ID', () => {
     expect(copyToClipboard).not.toHaveBeenCalled()
   })
 })
+
+describe('AppHeader adaptive overflow menu', () => {
+  const originalInnerWidth = window.innerWidth
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    summary.value = null
+    authStore.isSimpleMode = false
+    authStore.user = {
+      id: 42,
+      username: 'Example',
+      email: 'example@example.com',
+      role: 'admin',
+      balance: 128.5,
+    }
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: originalInnerWidth })
+  })
+
+  async function setHeaderWidth(wrapper: ReturnType<typeof mountHeader>, containerW: number, viewportW = containerW) {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: viewportW })
+    const inner = wrapper.get('header > div').element as HTMLElement
+    Object.defineProperty(inner, 'clientWidth', { configurable: true, value: containerW })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+  }
+
+  it('keeps hamburger button shrink-0 and folds overflow secondary tools into More at 980px for admin', async () => {
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 980, 980)
+
+    const toggleBtn = wrapper.get('button[aria-label="切换菜单"]')
+    expect(toggleBtn.classes()).toContain('shrink-0')
+    expect(toggleBtn.element.parentElement?.className).toContain('shrink-0')
+
+    // Core priority tools remain inline
+    expect(wrapper.get('[data-testid="header-balance"]').text()).toContain('$128.50')
+    expect(wrapper.find('button[aria-label="用户菜单"]').exists()).toBe(true)
+
+    // Overflow tools folded into More menu
+    const moreBtn = wrapper.get('[data-testid="header-more-button"]')
+    await moreBtn.trigger('click')
+    expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-qq-trial"]').exists()).toBe(true)
+  })
+
+  it('enforces admin-only permission inside More menu so regular users never see public-transit', async () => {
+    authStore.user!.role = 'user'
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 390, 390)
+
+    await wrapper.get('[data-testid="header-more-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="more-item-winter"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-locale"]').exists()).toBe(true)
+  })
+
+  it('shows admin public-transit inside More menu at 768px and hides More button on wide desktop', async () => {
+    authStore.user!.role = 'admin'
+    const wrapper = mountHeader()
+    await setHeaderWidth(wrapper, 768, 768)
+
+    await wrapper.get('[data-testid="header-more-button"]').trigger('click')
+    expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(true)
+
+    // Wide desktop: all items fit inline, More button disappears
+    await setHeaderWidth(wrapper, 1500, 1756)
+    expect(wrapper.find('[data-testid="header-more-button"]').exists()).toBe(false)
+  })
+})

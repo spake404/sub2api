@@ -1,17 +1,20 @@
 <template>
-  <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
-    <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
-      <!-- Left: Mobile Menu Toggle + Page Title -->
-      <div class="flex min-w-0 items-center gap-2 sm:gap-4">
+  <header class="glass sticky top-0 z-30 max-w-full border-b border-gray-200/50 dark:border-dark-700/50">
+    <div
+      ref="headerInnerRef"
+      class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6"
+    >
+      <!-- Left: Mobile Menu Toggle (never shrinks below lg) + Page Title -->
+      <div class="flex shrink-0 items-center gap-2 sm:gap-4 lg:min-w-0 lg:shrink">
         <button
           @click="toggleMobileSidebar"
-          class="btn-ghost btn-icon lg:hidden"
+          class="btn-ghost btn-icon shrink-0 lg:hidden"
           :aria-label="t('common.toggleMenu')"
         >
           <Icon name="menu" size="md" />
         </button>
 
-        <div v-if="route.path !== '/dashboard' && route.path !== '/keys' && route.path !== '/usage' && route.path !== '/purchase' && route.path !== '/affiliate' && route.path !== '/profile' && route.path !== '/security-records' && route.path !== '/security'" class="hidden min-w-0 lg:block">
+        <div v-if="showPageTitle" class="hidden min-w-0 lg:block">
           <h1 class="truncate text-lg font-semibold text-gray-900 dark:text-white">
             {{ pageTitle }}
           </h1>
@@ -23,70 +26,73 @@
 
       <AnnouncementTicker v-if="user" @open="announcementBell?.openDetail($event)" />
 
-      <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="flex shrink-0 items-center gap-1 sm:gap-3">
-        <!-- QQ Group Trial Button -->
-        <QQGroupTrialButton v-if="user" />
-        <!-- Public data shortcut: keep this discoverable without adding another
-             primary navigation item to the admin sidebar. -->
+      <!-- Right: Adaptive secondary tools + core priority tools (Notifications, Balance, More, Avatar) -->
+      <div class="flex shrink-0 items-center gap-1 sm:gap-2.5">
+        <!-- Secondary Tools (rendered inline only when space permits; overflowed items move into More menu) -->
+        <QQGroupTrialButton v-if="user && prefs.qqGroupTrialEnabled && !isOverflowed('qqTrial')" />
+
         <router-link
-          v-if="authStore.isAdmin"
+          v-if="authStore.isAdmin && !isOverflowed('publicTransit')"
           to="/admin/public-transit"
-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+          class="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
         >
           <Icon name="globe" size="sm" />
-          <span class="hidden sm:inline">{{ t('publicTransit.nav') }}</span>
+          <span>{{ t('publicTransit.nav') }}</span>
         </router-link>
-        <NewFeatureBadge v-if="authStore.isAdmin" class="hidden sm:inline-flex" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" />
+        <NewFeatureBadge
+          v-if="authStore.isAdmin && !isOverflowed('publicTransit')"
+          class="inline-flex shrink-0"
+          :notice-id="NEW_FEATURE_NOTICES.publicTransit"
+          :user-id="authStore.user?.id"
+        />
 
-        <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user" ref="announcementBell" />
-
-        <!-- Docs Link -->
         <a
-          v-if="docUrl"
+          v-if="docUrl && !isOverflowed('docs')"
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+          class="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
         >
           <Icon name="book" size="sm" />
-          <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
+          <span>{{ t('nav.docs') }}</span>
         </a>
 
-        <!-- Model Plaza Entry (icon only below sm) -->
         <router-link
-          v-if="user && modelPlazaEnabled"
+          v-if="user && modelPlazaEnabled && !isOverflowed('modelPlaza')"
           :to="{ path: '/model-overview', query: { embedded: '1' } }"
           :title="t('nav.modelOverview')"
           :aria-label="t('nav.modelOverview')"
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+          class="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:px-2.5"
         >
           <Icon name="grid" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.modelOverview') }}</span>
         </router-link>
 
-        <WinterToggleButton />
+        <WinterToggleButton v-if="!isOverflowed('winter')" />
 
-        <ThemePicker />
+        <SubscriptionProgressMini
+          v-if="user && subscriptionFeatureEnabled && !isOverflowed('subscription')"
+          @active-change="handleActiveSubscriptionsChange"
+        />
 
-        <!-- Language Switcher -->
-        <LocaleSwitcher />
+        <ThemePicker v-if="!isOverflowed('theme')" />
 
-        <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
+        <LocaleSwitcher v-if="!isOverflowed('locale')" />
 
-        <!-- Balance Display -->
+        <!-- Core Priority 1: Announcement / Notification Bell -->
+        <AnnouncementBell v-if="user" ref="announcementBell" />
+
+        <!-- Core Priority 2: Balance Display (always visible across mobile and desktop) -->
         <div
           v-if="user"
-          class="editorial-balance editorial-tabular group relative hidden items-center gap-2 rounded-full px-3 py-1.5 sm:flex"
+          class="editorial-balance editorial-tabular group relative flex items-center gap-1.5 rounded-full px-2.5 py-1 sm:gap-2 sm:px-3 sm:py-1.5"
         >
-          <span class="text-sm font-semibold" data-testid="header-balance">
+          <span class="max-w-[96px] truncate text-xs font-semibold sm:max-w-none sm:text-sm" data-testid="header-balance">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
-            v-if="frozenBalance > 0"
-            class="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
+            v-if="frozenBalance > 0 && showInlineFrozenBadge"
+            class="whitespace-nowrap rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
           >
             {{ balanceFrozenLabel }}
           </span>
@@ -110,7 +116,198 @@
           </div>
         </div>
 
-        <!-- User Dropdown -->
+        <!-- Overflow "More" Menu (auto-appears when secondary tools exceed available width) -->
+        <div v-if="hasOverflowTools" class="relative" ref="moreMenuRef">
+          <button
+            type="button"
+            data-testid="header-more-button"
+            class="btn-ghost btn-icon relative shrink-0"
+            :aria-label="t('common.more')"
+            :title="t('common.more')"
+            aria-haspopup="menu"
+            :aria-expanded="moreMenuOpen"
+            @click.stop="toggleMoreMenu"
+          >
+            <Icon name="more" size="md" />
+            <span
+              v-if="authStore.isAdmin && isOverflowed('publicTransit')"
+              class="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+              aria-hidden="true"
+            />
+          </button>
+
+          <!-- Headless popover hosts anchored to More button (take 0px flex space via contents) -->
+          <ThemePicker v-if="isOverflowed('theme')" ref="themePickerHostRef" hide-trigger />
+          <SubscriptionProgressMini
+            v-if="user && subscriptionFeatureEnabled && isOverflowed('subscription')"
+            ref="subscriptionHostRef"
+            hide-trigger
+            @active-change="handleActiveSubscriptionsChange"
+          />
+
+          <transition name="dropdown">
+            <div
+              v-if="moreMenuOpen"
+              data-testid="header-more-menu"
+              role="menu"
+              class="dropdown fixed right-2 top-16 z-50 mt-1 w-64 max-w-[calc(100vw-1rem)] sm:absolute sm:right-0 sm:top-full"
+            >
+              <div class="py-1">
+                <!-- QQ Group Trial -->
+                <button
+                  v-if="user && prefs.qqGroupTrialEnabled && isOverflowed('qqTrial')"
+                  type="button"
+                  role="menuitem"
+                  data-testid="more-item-qq-trial"
+                  class="dropdown-item w-full justify-between"
+                  @click.stop="openOverflowQQTrial"
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <Icon name="gift" size="sm" class="shrink-0 text-amber-500" />
+                    <span class="truncate">{{ t('editorial.qqTrial.button') }}</span>
+                  </span>
+                </button>
+
+                <!-- Admin-only Public Data Shortcut -->
+                <router-link
+                  v-if="authStore.isAdmin && isOverflowed('publicTransit')"
+                  to="/admin/public-transit"
+                  role="menuitem"
+                  data-testid="more-item-public-transit"
+                  class="dropdown-item justify-between"
+                  @click="closeMoreMenu"
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <Icon name="globe" size="sm" class="shrink-0" />
+                    <span class="truncate">{{ t('publicTransit.nav') }}</span>
+                  </span>
+                  <NewFeatureBadge
+                    class="shrink-0"
+                    :notice-id="NEW_FEATURE_NOTICES.publicTransit"
+                    :user-id="authStore.user?.id"
+                  />
+                </router-link>
+
+                <!-- Docs Link -->
+                <a
+                  v-if="docUrl && isOverflowed('docs')"
+                  :href="docUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  role="menuitem"
+                  data-testid="more-item-docs"
+                  class="dropdown-item"
+                  @click="closeMoreMenu"
+                >
+                  <Icon name="book" size="sm" class="shrink-0" />
+                  <span class="truncate">{{ t('nav.docs') }}</span>
+                </a>
+
+                <!-- Model Overview -->
+                <router-link
+                  v-if="user && modelPlazaEnabled && isOverflowed('modelPlaza')"
+                  :to="{ path: '/model-overview', query: { embedded: '1' } }"
+                  role="menuitem"
+                  data-testid="more-item-model-plaza"
+                  class="dropdown-item"
+                  @click="closeMoreMenu"
+                >
+                  <Icon name="grid" size="sm" class="shrink-0" />
+                  <span class="truncate">{{ t('nav.modelOverview') }}</span>
+                </router-link>
+
+                <!-- Subscription Progress -->
+                <button
+                  v-if="user && subscriptionFeatureEnabled && activeSubscriptionCount > 0 && isOverflowed('subscription')"
+                  type="button"
+                  role="menuitem"
+                  data-testid="more-item-subscription"
+                  class="dropdown-item w-full justify-between"
+                  @click.stop="openOverflowSubscriptions"
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <Icon name="creditCard" size="sm" class="shrink-0 text-purple-600 dark:text-purple-400" />
+                    <span class="truncate">{{ t('subscriptionProgress.title') }}</span>
+                  </span>
+                  <span class="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
+                    {{ activeSubscriptionCount }}
+                  </span>
+                </button>
+
+                <!-- Winter Atmosphere Toggle -->
+                <button
+                  v-if="isOverflowed('winter')"
+                  type="button"
+                  role="menuitem"
+                  data-testid="more-item-winter"
+                  class="dropdown-item w-full justify-between"
+                  :aria-pressed="winterState.enabled"
+                  @click.stop="toggleWinter"
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <span class="text-sm leading-none" aria-hidden="true">❄️</span>
+                    <span class="truncate">{{ winterLabel }}</span>
+                  </span>
+                  <span class="inline-flex shrink-0 items-center gap-1.5 text-xs text-gray-500 dark:text-dark-400">
+                    <span>{{ winterState.enabled ? winterOnLabel : winterOffLabel }}</span>
+                    <span
+                      class="h-2 w-2 rounded-full"
+                      :class="winterState.enabled ? 'bg-emerald-500' : 'bg-gray-400/60'"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+
+                <!-- Theme Picker Trigger -->
+                <button
+                  v-if="isOverflowed('theme')"
+                  type="button"
+                  role="menuitem"
+                  data-testid="more-item-theme"
+                  class="dropdown-item w-full justify-between"
+                  @click.stop="openOverflowThemePicker"
+                >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <Icon name="sun" size="sm" class="shrink-0" />
+                    <span class="truncate">{{ themePickerLabel }}</span>
+                  </span>
+                  <Icon name="chevronRight" size="xs" class="shrink-0 text-gray-400" />
+                </button>
+
+                <!-- Language Switcher Section -->
+                <div
+                  v-if="isOverflowed('locale')"
+                  data-testid="more-item-locale"
+                  class="mt-1 border-t border-gray-100 px-3 pb-1.5 pt-2 dark:border-dark-700"
+                >
+                  <div class="mb-1.5 px-1 text-[11px] font-medium text-gray-500 dark:text-dark-400">
+                    {{ languageLabel }}
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="item in availableLocales"
+                      :key="item.code"
+                      type="button"
+                      role="menuitemradio"
+                      :aria-checked="item.code === locale"
+                      :disabled="localeSwitching"
+                      class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+                      :class="item.code === locale
+                        ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-500/60 dark:bg-primary-900/30 dark:text-primary-300'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:text-dark-300 dark:hover:bg-dark-700'"
+                      @click.stop="selectOverflowLocale(item.code)"
+                    >
+                      <span>{{ item.name }}</span>
+                      <Icon v-if="item.code === locale" name="check" size="xs" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </transition>
+        </div>
+
+        <!-- Core Priority 3: User Dropdown (Avatar always visible) -->
         <div v-if="user" class="relative" ref="dropdownRef">
           <button
             @click="toggleDropdown"
@@ -129,15 +326,15 @@
               </div>
               <WinterHollyWreath />
             </div>
-            <div class="hidden text-left md:block">
-              <div class="text-sm font-medium text-gray-900 dark:text-white">
+            <div v-if="showUserMeta" class="hidden text-left md:block">
+              <div class="max-w-[120px] truncate text-sm font-medium text-gray-900 dark:text-white">
                 {{ displayName }}
               </div>
               <div class="text-xs text-gray-500 dark:text-dark-400">
                 {{ t('admin.users.roles.' + user.role) }}
               </div>
             </div>
-            <Icon name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
+            <Icon v-if="showUserMeta" name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
           </button>
 
           <!-- Dropdown Menu -->
@@ -168,8 +365,22 @@
                 </div>
               </div>
 
-              <!-- Balance (mobile only) -->
-              <div class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
+              <!-- Balance details (shown when frozen badge is folded or on compact mobile) -->
+              <div
+                v-if="frozenBalance > 0 && !showInlineFrozenBadge"
+                class="border-b border-gray-100 px-4 py-2 dark:border-dark-700"
+              >
+                <div class="text-xs text-gray-500 dark:text-dark-400">
+                  {{ t('common.balance') }}
+                </div>
+                <div class="text-sm font-semibold text-primary-600 dark:text-primary-400">
+                  {{ formatHeaderMoney(availableBalance) }}
+                </div>
+                <div class="mt-1 text-xs text-amber-600 dark:text-amber-300">
+                  {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
+                </div>
+              </div>
+              <div v-else class="border-b border-gray-100 px-4 py-2 dark:border-dark-700 sm:hidden">
                 <div class="text-xs text-gray-500 dark:text-dark-400">
                   {{ t('common.balance') }}
                 </div>
@@ -280,6 +491,12 @@
         </div>
       </div>
     </div>
+    <!-- Headless modal host when QQ trial trigger is folded into More menu -->
+    <QQGroupTrialButton
+      v-if="user && prefs.qqGroupTrialEnabled && isOverflowed('qqTrial')"
+      ref="qqTrialHostRef"
+      hide-trigger
+    />
     <WinterGarlandBar />
   </header>
 </template>
@@ -289,7 +506,7 @@ import ThemePicker from './ThemePicker.vue'
 import WinterToggleButton from '@/components/winter/WinterToggleButton.vue'
 import WinterGarlandBar from '@/components/winter/WinterGarlandBar.vue'
 import WinterHollyWreath from '@/components/winter/WinterHollyWreath.vue'
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
@@ -303,12 +520,36 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useCustomerSummary } from '@/composables/useCustomerSummary'
 import { useClipboard } from '@/composables/useClipboard'
+import { useWorkbenchPreferences } from '@/composables/useWorkbenchPreferences'
+import { useWinterTheme } from '@/composables/useWinterTheme'
+import { setLocale, availableLocales } from '@/i18n'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { getCustomMenuLabel } from '@/utils/customMenu'
+
+type SecondaryToolKey =
+  | 'theme'
+  | 'locale'
+  | 'subscription'
+  | 'winter'
+  | 'modelPlaza'
+  | 'docs'
+  | 'publicTransit'
+  | 'qqTrial'
+
+const HIDE_TITLE_PATHS = new Set([
+  '/dashboard',
+  '/keys',
+  '/usage',
+  '/purchase',
+  '/affiliate',
+  '/profile',
+  '/security-records',
+  '/security',
+])
 
 const router = useRouter()
 const route = useRoute()
@@ -318,9 +559,22 @@ const authStore = useAuthStore()
 const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
+const { prefs } = useWorkbenchPreferences()
+const { winterState, toggleWinter } = useWinterTheme()
 
+const headerInnerRef = ref<HTMLElement | null>(null)
+const moreMenuRef = ref<HTMLElement | null>(null)
 const announcementBell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
+const qqTrialHostRef = ref<InstanceType<typeof QQGroupTrialButton> | null>(null)
+const themePickerHostRef = ref<InstanceType<typeof ThemePicker> | null>(null)
+const subscriptionHostRef = ref<InstanceType<typeof SubscriptionProgressMini> | null>(null)
 const dropdownOpen = ref(false)
+const moreMenuOpen = ref(false)
+const localeSwitching = ref(false)
+const activeSubscriptionCount = ref(0)
+const headerInnerWidth = ref(0)
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 0)
+let headerResizeObserver: ResizeObserver | null = null
 // Share the dashboard and billing snapshot so opening the menu never starts a ranking query.
 const { stats: customerSummary, refresh: refreshCustomerSummary } = useCustomerSummary()
 const beijingCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -369,8 +623,134 @@ const displayName = computed(() => {
   return user.value.username || user.value.email?.split('@')[0] || ''
 })
 
-// 订阅功能关闭时不挂载顶栏订阅徽章（组件 onMounted 会拉取订阅接口）。
 const subscriptionFeatureEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.subscription))
+const showPageTitle = computed(() => !HIDE_TITLE_PATHS.has(route.path))
+const isZh = computed(() => locale.value.startsWith('zh'))
+const winterLabel = computed(() => (isZh.value ? '冬日氛围' : 'Winter mood'))
+const winterOnLabel = computed(() => (isZh.value ? '已开启' : 'On'))
+const winterOffLabel = computed(() => (isZh.value ? '已关闭' : 'Off'))
+const themePickerLabel = computed(() => (isZh.value ? '外观与主题' : 'Appearance & theme'))
+const languageLabel = computed(() => (isZh.value ? '切换语言' : 'Language'))
+
+/**
+ * Adaptive header toolbar budget:
+ * - Always prioritizes hamburger button (<1024px) + Notification Bell + Balance + User Avatar.
+ * - Dynamically packs secondary tools in priority order based on actual header container width
+ *   so sidebar expand/collapse and narrow viewports never cause overlap or horizontal overflow.
+ * - When headerInnerWidth === 0 (SSR / unmeasured jsdom), keeps all tools inline by default.
+ */
+const adaptiveLayout = computed(() => {
+  const containerW = headerInnerWidth.value
+  const vpW = viewportWidth.value || containerW
+  if (containerW <= 0) {
+    return {
+      overflowSet: new Set<SecondaryToolKey>(),
+      showUserMeta: true,
+      showInlineFrozenBadge: true,
+    }
+  }
+
+  const isDesktopLg = vpW >= 1024
+  const isSm = vpW >= 640
+  const isMd = vpW >= 768
+  const hPad = isMd ? 48 : isSm ? 32 : 16
+  const gap = isSm ? 10 : 4
+  const leftReserve = !isDesktopLg ? 52 : showPageTitle.value ? 148 : 0
+  const rightBudget = Math.max(0, containerW - hPad - leftReserve - 8)
+
+  const hasUser = Boolean(user.value)
+  const balanceTextLen = formatHeaderMoney(availableBalance.value).length
+  const balanceBaseW = hasUser ? Math.max(72, Math.min(116, balanceTextLen * 9 + (isSm ? 28 : 22))) : 0
+  const bellW = hasUser ? 36 : 0
+  const avatarW = hasUser ? 44 : 0
+  const coreCount = hasUser ? 3 : 0
+  const coreUsed = bellW + balanceBaseW + avatarW + Math.max(0, coreCount - 1) * gap
+
+  const userMetaW =
+    hasUser && isMd ? Math.min(156, Math.max(108, displayName.value.length * 8 + 44)) : 0
+  const frozenBadgeW = hasUser && frozenBalance.value > 0 && isSm ? 120 : 0
+
+  // Ordered from highest priority (stays inline longest) to lowest priority (folds into More first).
+  const activeSecondary: Array<{ key: SecondaryToolKey; width: number }> = [
+    { key: 'theme', width: 40 },
+    { key: 'locale', width: 96 },
+  ]
+  if (hasUser && subscriptionFeatureEnabled.value && activeSubscriptionCount.value > 0) {
+    activeSecondary.push({ key: 'subscription', width: 90 })
+  }
+  activeSecondary.push({ key: 'winter', width: isSm ? 112 : 56 })
+  if (hasUser && modelPlazaEnabled.value) {
+    activeSecondary.push({ key: 'modelPlaza', width: isSm ? 102 : 40 })
+  }
+  if (docUrl.value) {
+    activeSecondary.push({ key: 'docs', width: 82 })
+  }
+  if (authStore.isAdmin) {
+    activeSecondary.push({ key: 'publicTransit', width: 164 })
+  }
+  if (hasUser && prefs.qqGroupTrialEnabled) {
+    activeSecondary.push({ key: 'qqTrial', width: 186 })
+  }
+
+  const totalSecondaryW = activeSecondary.reduce((sum, item) => sum + item.width + gap, 0)
+  if (coreUsed + userMetaW + frozenBadgeW + totalSecondaryW <= rightBudget) {
+    return {
+      overflowSet: new Set<SecondaryToolKey>(),
+      showUserMeta: userMetaW > 0,
+      showInlineFrozenBadge: frozenBadgeW > 0,
+    }
+  }
+
+  const moreBtnW = 40 + gap
+  let avail = rightBudget - coreUsed - moreBtnW
+  let showUserMeta = false
+  if (userMetaW > 0 && avail >= userMetaW + 140) {
+    showUserMeta = true
+    avail -= userMetaW
+  }
+
+  const overflowSet = new Set<SecondaryToolKey>()
+  for (const item of activeSecondary) {
+    const need = item.width + gap
+    if (avail >= need) {
+      avail -= need
+    } else {
+      overflowSet.add(item.key)
+    }
+  }
+
+  let showInlineFrozenBadge = false
+  if (frozenBadgeW > 0 && avail >= frozenBadgeW) {
+    showInlineFrozenBadge = true
+    avail -= frozenBadgeW
+  }
+
+  return { overflowSet, showUserMeta, showInlineFrozenBadge }
+})
+
+const hasOverflowTools = computed(() => adaptiveLayout.value.overflowSet.size > 0)
+const showUserMeta = computed(() => adaptiveLayout.value.showUserMeta)
+const showInlineFrozenBadge = computed(() => adaptiveLayout.value.showInlineFrozenBadge)
+
+function isOverflowed(key: SecondaryToolKey): boolean {
+  return adaptiveLayout.value.overflowSet.has(key)
+}
+
+function handleActiveSubscriptionsChange(count: number) {
+  activeSubscriptionCount.value = count
+}
+
+function updateHeaderMetrics() {
+  if (typeof window !== 'undefined') {
+    viewportWidth.value = window.innerWidth
+  }
+  if (headerInnerRef.value) {
+    const measured = Math.round(headerInnerRef.value.clientWidth)
+    if (measured > 0) {
+      headerInnerWidth.value = measured
+    }
+  }
+}
 
 // /purchase 的标题/描述随站点计费模式切换，与 document.title 共用同一解析。
 const routeMetaKeys = computed(() => resolveRouteMetaKeys(route, {
@@ -407,10 +787,58 @@ function toggleMobileSidebar() {
 
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
+  if (dropdownOpen.value) {
+    moreMenuOpen.value = false
+  }
 }
 
 function closeDropdown() {
   dropdownOpen.value = false
+}
+
+function toggleMoreMenu() {
+  moreMenuOpen.value = !moreMenuOpen.value
+  if (moreMenuOpen.value) {
+    dropdownOpen.value = false
+  }
+}
+
+function closeMoreMenu() {
+  moreMenuOpen.value = false
+}
+
+function openOverflowQQTrial() {
+  closeMoreMenu()
+  qqTrialHostRef.value?.openTrial()
+}
+
+function openOverflowThemePicker() {
+  closeMoreMenu()
+  void nextTick(() => {
+    themePickerHostRef.value?.openPicker()
+  })
+}
+
+function openOverflowSubscriptions() {
+  closeMoreMenu()
+  void nextTick(() => {
+    subscriptionHostRef.value?.openTooltip()
+  })
+}
+
+async function selectOverflowLocale(code: string) {
+  if (localeSwitching.value || code === locale.value) {
+    closeMoreMenu()
+    return
+  }
+  localeSwitching.value = true
+  try {
+    await setLocale(code)
+    closeMoreMenu()
+    window.location.reload()
+  } finally {
+    localeSwitching.value = false
+  }
 }
 
 async function handleLogout() {
@@ -435,13 +863,33 @@ function formatHeaderMoney(value: number) {
 }
 
 function handleClickOutside(event: MouseEvent) {
-  if (dropdownRef.value && !dropdownRef.value.contains(event.target as Node)) {
+  const target = event.target as Node
+  if (dropdownRef.value && !dropdownRef.value.contains(target)) {
     closeDropdown()
+  }
+  if (moreMenuRef.value && !moreMenuRef.value.contains(target)) {
+    closeMoreMenu()
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    closeDropdown()
+    closeMoreMenu()
   }
 }
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
+  window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', updateHeaderMetrics)
+  updateHeaderMetrics()
+  if (typeof ResizeObserver !== 'undefined' && headerInnerRef.value) {
+    headerResizeObserver = new ResizeObserver(() => {
+      updateHeaderMetrics()
+    })
+    headerResizeObserver.observe(headerInnerRef.value)
+  }
   if (user.value && !authStore.isAdmin && !authStore.isSimpleMode && !appStore.backendModeEnabled) {
     void refreshCustomerSummary()
   }
@@ -449,6 +897,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
+  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', updateHeaderMetrics)
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = null
 })
 </script>
 
