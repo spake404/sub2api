@@ -71,13 +71,15 @@ type PaymentConfig struct {
 	// RechargeBonusMode 阶梯模式：bonus（赠金）/ discount（折扣），已归一化。
 	RechargeBonusMode string `json:"recharge_bonus_mode"`
 	// RechargeBonusNotice 充值页展示的 Markdown 活动文案；空表示不展示。
-	RechargeBonusNotice  string `json:"recharge_bonus_notice"`
-	LoadBalanceStrategy  string `json:"load_balance_strategy"`
-	ProductNamePrefix    string `json:"product_name_prefix"`
-	ProductNameSuffix    string `json:"product_name_suffix"`
-	HelpImageURL         string `json:"help_image_url"`
-	HelpText             string `json:"help_text"`
-	StripePublishableKey string `json:"stripe_publishable_key,omitempty"`
+	RechargeBonusStartsAt string `json:"recharge_bonus_starts_at"`
+	RechargeBonusEndsAt   string `json:"recharge_bonus_ends_at"`
+	RechargeBonusNotice   string `json:"recharge_bonus_notice"`
+	LoadBalanceStrategy   string `json:"load_balance_strategy"`
+	ProductNamePrefix     string `json:"product_name_prefix"`
+	ProductNameSuffix     string `json:"product_name_suffix"`
+	HelpImageURL          string `json:"help_image_url"`
+	HelpText              string `json:"help_text"`
+	StripePublishableKey  string `json:"stripe_publishable_key,omitempty"`
 
 	// Cancel rate limit settings
 	CancelRateLimitEnabled bool   `json:"cancel_rate_limit_enabled"`
@@ -108,14 +110,16 @@ type UpdatePaymentConfigRequest struct {
 	RechargeFeeWaiverMin      *float64 `json:"recharge_fee_waiver_min"`
 	USDTRechargeFeeWaiverMin  *float64 `json:"usdt_recharge_fee_waiver_min"`
 	// RechargeBonusTiers nil 表示不更新；空切片表示清空阶梯。
-	RechargeBonusTiers  *[]RechargeBonusTier `json:"recharge_bonus_tiers"`
-	RechargeBonusMode   *string              `json:"recharge_bonus_mode"`
-	RechargeBonusNotice *string              `json:"recharge_bonus_notice"`
-	LoadBalanceStrategy *string              `json:"load_balance_strategy"`
-	ProductNamePrefix   *string              `json:"product_name_prefix"`
-	ProductNameSuffix   *string              `json:"product_name_suffix"`
-	HelpImageURL        *string              `json:"help_image_url"`
-	HelpText            *string              `json:"help_text"`
+	RechargeBonusTiers    *[]RechargeBonusTier `json:"recharge_bonus_tiers"`
+	RechargeBonusMode     *string              `json:"recharge_bonus_mode"`
+	RechargeBonusStartsAt *string              `json:"recharge_bonus_starts_at"`
+	RechargeBonusEndsAt   *string              `json:"recharge_bonus_ends_at"`
+	RechargeBonusNotice   *string              `json:"recharge_bonus_notice"`
+	LoadBalanceStrategy   *string              `json:"load_balance_strategy"`
+	ProductNamePrefix     *string              `json:"product_name_prefix"`
+	ProductNameSuffix     *string              `json:"product_name_suffix"`
+	HelpImageURL          *string              `json:"help_image_url"`
+	HelpText              *string              `json:"help_text"`
 
 	// Cancel rate limit settings
 	CancelRateLimitEnabled *bool   `json:"cancel_rate_limit_enabled"`
@@ -250,7 +254,7 @@ func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentCo
 		SettingPaymentEnabled, SettingMinRechargeAmount, SettingMaxRechargeAmount,
 		SettingDailyRechargeLimit, SettingOrderTimeoutMinutes, SettingMaxPendingOrders,
 		SettingEnabledPaymentTypes, SettingBalancePayDisabled, SettingBalanceRechargeMult, SettingSubscriptionUSDToCNYRate, SettingRechargeFeeRate, SettingRechargeFeeWaiverMin, SettingUSDTRechargeFeeWaiverMin, SettingLoadBalanceStrategy,
-		SettingRechargeBonusTiers, SettingRechargeBonusMode, SettingRechargeBonusNotice,
+		SettingRechargeBonusTiers, SettingRechargeBonusMode, SettingRechargeBonusNotice, SettingRechargeBonusStartsAt, SettingRechargeBonusEndsAt,
 		SettingProductNamePrefix, SettingProductNameSuffix,
 		SettingHelpImageURL, SettingHelpText,
 		SettingCancelRateLimitOn, SettingCancelRateLimitMax,
@@ -284,6 +288,8 @@ func (s *PaymentConfigService) parsePaymentConfig(vals map[string]string) *Payme
 		RechargeFeeWaiverMin:      parseRechargeWaiver(vals[SettingRechargeFeeWaiverMin]),
 		USDTRechargeFeeWaiverMin:  parseRechargeWaiver(vals[SettingUSDTRechargeFeeWaiverMin]),
 		RechargeBonusTiers:        parseRechargeBonusTiers(vals[SettingRechargeBonusTiers]),
+		RechargeBonusStartsAt:     vals[SettingRechargeBonusStartsAt],
+		RechargeBonusEndsAt:       vals[SettingRechargeBonusEndsAt],
 		RechargeBonusNotice:       vals[SettingRechargeBonusNotice],
 		LoadBalanceStrategy:       vals[SettingLoadBalanceStrategy],
 		ProductNamePrefix:         vals[SettingProductNamePrefix],
@@ -400,6 +406,9 @@ func (s *PaymentConfigService) UpdatePaymentConfig(ctx context.Context, req Upda
 		}
 	}
 	m := make(map[string]string)
+	if err := s.updateRechargeBonusWindow(ctx, req, m); err != nil {
+		return err
+	}
 	if req.Enabled != nil {
 		m[SettingPaymentEnabled] = formatBoolOrEmpty(req.Enabled)
 	}

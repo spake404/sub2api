@@ -21,6 +21,12 @@ const (
 	FieldInviteConfig = "invite_config"
 	// FieldThresholdUnits holds the string denoting the threshold_units field in the database.
 	FieldThresholdUnits = "threshold_units"
+	// FieldCreditBasis holds the string denoting the credit_basis field in the database.
+	FieldCreditBasis = "credit_basis"
+	// FieldGrantStartsAt holds the string denoting the grant_starts_at field in the database.
+	FieldGrantStartsAt = "grant_starts_at"
+	// FieldGrantEndsAt holds the string denoting the grant_ends_at field in the database.
+	FieldGrantEndsAt = "grant_ends_at"
 	// FieldGrantEnabled holds the string denoting the grant_enabled field in the database.
 	FieldGrantEnabled = "grant_enabled"
 	// FieldDrawEnabled holds the string denoting the draw_enabled field in the database.
@@ -48,6 +54,9 @@ var Columns = []string{
 	FieldMode,
 	FieldInviteConfig,
 	FieldThresholdUnits,
+	FieldCreditBasis,
+	FieldGrantStartsAt,
+	FieldGrantEndsAt,
 	FieldGrantEnabled,
 	FieldDrawEnabled,
 	FieldRuleLocked,
@@ -75,6 +84,10 @@ var (
 	ModeValidator func(string) error
 	// ThresholdUnitsValidator is a validator for the "threshold_units" field. It is called by the builders before save.
 	ThresholdUnitsValidator func(int64) error
+	// DefaultCreditBasis holds the default value on creation for the "credit_basis" field.
+	DefaultCreditBasis string
+	// CreditBasisValidator is a validator for the "credit_basis" field. It is called by the builders before save.
+	CreditBasisValidator func(string) error
 	// DefaultGrantEnabled holds the default value on creation for the "grant_enabled" field.
 	DefaultGrantEnabled bool
 	// DefaultDrawEnabled holds the default value on creation for the "draw_enabled" field.
@@ -112,6 +125,21 @@ func ByMode(opts ...sql.OrderTermOption) OrderOption {
 // ByThresholdUnits orders the results by the threshold_units field.
 func ByThresholdUnits(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldThresholdUnits, opts...).ToFunc()
+}
+
+// ByCreditBasis orders the results by the credit_basis field.
+func ByCreditBasis(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCreditBasis, opts...).ToFunc()
+}
+
+// ByGrantStartsAt orders the results by the grant_starts_at field.
+func ByGrantStartsAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGrantStartsAt, opts...).ToFunc()
+}
+
+// ByGrantEndsAt orders the results by the grant_ends_at field.
+func ByGrantEndsAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGrantEndsAt, opts...).ToFunc()
 }
 
 // ByGrantEnabled orders the results by the grant_enabled field.

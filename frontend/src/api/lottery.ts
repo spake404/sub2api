@@ -53,7 +53,10 @@ export interface LotteryInvitation {
 }
 
 export const isInvitationPool = (pool: Pick<LotteryPool, 'mode'>) => pool.mode.startsWith('invite_')
-export const lotteryRuleKey = (pool: Pick<LotteryPool, 'mode'>) => `lottery.${pool.mode}Rule`
+export const lotteryRuleKey = (pool: Pick<LotteryPool, 'mode' | 'credit_basis'>) =>
+  pool.credit_basis === 'paid_principal_cny'
+    ? (pool.mode === 'single' ? 'lottery.paidSingleRule' : 'lottery.paidCumulativeRule')
+    : `lottery.${pool.mode}Rule`
 export const lotteryRuleParams = (pool: LotteryPool) => ({ amount: pool.threshold, count: pool.invite_config?.tickets ?? 1 })
 
 export interface LotteryPool {
@@ -62,6 +65,9 @@ export interface LotteryPool {
   mode: LotteryMode
   invite_config?: LotteryInviteConfig
   threshold: number
+  credit_basis?: 'credited_usd' | 'paid_principal_cny'
+  grant_starts_at?: string | null
+  grant_ends_at?: string | null
   grant_enabled: boolean
   draw_enabled: boolean
   rule_locked: boolean
@@ -84,8 +90,8 @@ export interface LotteryLedger {
   id: number
   pool_id: number
   user_id: number
-  action: 'recharge' | 'refund' | 'draw' | 'invite'
-  source_type: 'payment' | 'redeem' | 'admin' | 'draw' | 'invite_visit' | 'invite_signup' | 'invite_recharge'
+  action: 'recharge' | 'refund' | 'draw' | 'invite' | 'migrate_out' | 'migrate_in' | 'migrate_rollback_out' | 'migrate_rollback_in'
+  source_type: 'migration' | 'payment' | 'redeem' | 'admin' | 'draw' | 'invite_visit' | 'invite_signup' | 'invite_recharge'
   source_id: string
   amount: number
   ticket_delta: number
@@ -104,6 +110,9 @@ export type PoolInput = Pick<
   | 'name'
   | 'mode'
   | 'threshold'
+  | 'credit_basis'
+  | 'grant_starts_at'
+  | 'grant_ends_at'
   | 'grant_enabled'
   | 'draw_enabled'
   | 'sort_order'

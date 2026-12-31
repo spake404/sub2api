@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
@@ -230,4 +231,38 @@ func valueOrEmpty(v *string) string {
 		return ""
 	}
 	return *v
+}
+
+func TestCreateOrderInTxPaidPrincipalAndLockedBonus(t *testing.T) {
+	ctx := t.Context()
+	client := newPaymentConfigServiceTestClient(t)
+	u := client.User.Create().SetEmail("promo@example.invalid").SetPasswordHash("fixture").SaveX(ctx)
+	svc := &PaymentService{entClient: client}
+	cfg := &PaymentConfig{MaxPendingOrders: 10, BalanceRechargeMultiplier: 1, RechargeBonusStartsAt: "2027-01-01T00:00:00+08:00", RechargeBonusEndsAt: "2027-01-02T00:00:00+08:00", RechargeBonusTiers: []RechargeBonusTier{{MinAmount: 50, BonusPercent: 12}}}
+	start, _ := time.Parse(time.RFC3339, cfg.RechargeBonusStartsAt)
+	end, _ := time.Parse(time.RFC3339, cfg.RechargeBonusEndsAt)
+	p := &dbent.LotteryPool{GrantEnabled: true, GrantStartsAt: &start, GrantEndsAt: &end}
+	for _, tc := range []struct {
+		provider, currency string
+		created, completed time.Time
+		bonus              float64
+		eligible           bool
+	}{
+		{payment.TypeEasyPay, "CNY", start.Add(-time.Second), start, 0, true},
+		{payment.TypeBEpusdt, "CNY", start, end, 6, false},
+		{payment.TypeBEpusdt, "USD", start, start, 6, false},
+	} {
+		quote := quoteRechargeBonusAt(cfg, 50, tc.currency, tc.created)
+		sel := &payment.InstanceSelection{ProviderKey: tc.provider, InstanceID: "1", Config: map[string]string{"currency": tc.currency}}
+		o, err := svc.createOrderInTx(ctx, CreateOrderRequest{OrderType: payment.OrderTypeBalance, UserID: u.ID, Amount: 50, PaymentType: tc.provider}, &User{ID: u.ID, Email: u.Email}, nil, cfg, quote.Credited, quote.PayBase, 3, 51.50, quote.Bonus, sel)
+		require.NoError(t, err)
+		o = client.PaymentOrder.GetX(ctx, o.ID)
+		require.Equal(t, tc.bonus, o.BonusAmount)
+		require.Equal(t, tc.eligible, poolGrantWindowActive(p, tc.completed) && PaymentOrderPaidPrincipalCNY(o) > 0)
+		if tc.currency == "CNY" {
+			require.Equal(t, 50.0, o.ProviderSnapshot["paid_principal_cny"])
+		} else {
+			require.NotContains(t, o.ProviderSnapshot, "paid_principal_cny")
+		}
+	}
 }

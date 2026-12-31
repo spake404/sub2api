@@ -3,7 +3,9 @@ package service
 import (
 	"math"
 	"testing"
+	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,4 +52,34 @@ func TestLotteryWeightedSelection(t *testing.T) {
 		require.Equal(t, expected, selectLotteryPrize(prizes, int64(n)).ID)
 	}
 	require.Nil(t, selectLotteryPrize(prizes, 5))
+}
+
+func TestLotteryPoolVisibilityBeforeStart(t *testing.T) {
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	end := time.Date(2027, 1, 2, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	activated := start.Add(-3 * time.Hour)
+
+	staged := &dbent.LotteryPool{
+		ActivatedAt:   &activated,
+		GrantEnabled:  true,
+		DrawEnabled:   false,
+		GrantStartsAt: &start,
+		GrantEndsAt:   &end,
+	}
+	require.False(t, poolVisibleToUser(staged, false, start.Add(-time.Second)))
+	require.True(t, poolVisibleToUser(staged, true, start.Add(-time.Second)))
+	require.True(t, poolVisibleToUser(staged, false, start))
+	require.False(t, poolGrantWindowActive(staged, start.Add(-time.Second)))
+	require.True(t, poolGrantWindowActive(staged, start))
+	require.False(t, poolGrantWindowActive(staged, end))
+
+	ended := &dbent.LotteryPool{
+		ActivatedAt:   &activated,
+		GrantEnabled:  false,
+		DrawEnabled:   true,
+		GrantStartsAt: &start,
+		GrantEndsAt:   &end,
+	}
+	require.True(t, poolVisibleToUser(ended, false, end.Add(time.Hour)))
+	require.False(t, poolGrantWindowActive(ended, end.Add(time.Hour)))
 }

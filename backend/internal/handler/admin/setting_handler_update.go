@@ -357,14 +357,16 @@ type UpdateSettingsRequest struct {
 	PaymentRechargeFeeWaiverMin      *float64 `json:"payment_recharge_fee_waiver_min"`
 	PaymentUSDTRechargeFeeWaiverMin  *float64 `json:"payment_usdt_recharge_fee_waiver_min"`
 	// nil 表示不更新；空数组表示清空阶梯
-	PaymentRechargeBonusTiers  *[]dto.RechargeBonusTier `json:"payment_recharge_bonus_tiers"`
-	PaymentRechargeBonusMode   *string                  `json:"payment_recharge_bonus_mode"`
-	PaymentRechargeBonusNotice *string                  `json:"payment_recharge_bonus_notice"`
-	PaymentLoadBalanceStrat    *string                  `json:"payment_load_balance_strategy"`
-	PaymentProductNamePrefix   *string                  `json:"payment_product_name_prefix"`
-	PaymentProductNameSuffix   *string                  `json:"payment_product_name_suffix"`
-	PaymentHelpImageURL        *string                  `json:"payment_help_image_url"`
-	PaymentHelpText            *string                  `json:"payment_help_text"`
+	PaymentRechargeBonusTiers    *[]dto.RechargeBonusTier `json:"payment_recharge_bonus_tiers"`
+	PaymentRechargeBonusMode     *string                  `json:"payment_recharge_bonus_mode"`
+	PaymentRechargeBonusStartsAt *string                  `json:"payment_recharge_bonus_starts_at"`
+	PaymentRechargeBonusEndsAt   *string                  `json:"payment_recharge_bonus_ends_at"`
+	PaymentRechargeBonusNotice   *string                  `json:"payment_recharge_bonus_notice"`
+	PaymentLoadBalanceStrat      *string                  `json:"payment_load_balance_strategy"`
+	PaymentProductNamePrefix     *string                  `json:"payment_product_name_prefix"`
+	PaymentProductNameSuffix     *string                  `json:"payment_product_name_suffix"`
+	PaymentHelpImageURL          *string                  `json:"payment_help_image_url"`
+	PaymentHelpText              *string                  `json:"payment_help_text"`
 
 	// Cancel rate limit
 	PaymentCancelRateLimitEnabled *bool   `json:"payment_cancel_rate_limit_enabled"`
@@ -2873,6 +2875,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			USDTRechargeFeeWaiverMin:      req.PaymentUSDTRechargeFeeWaiverMin,
 			RechargeBonusTiers:            rechargeBonusTiersFromDTO(req.PaymentRechargeBonusTiers),
 			RechargeBonusMode:             req.PaymentRechargeBonusMode,
+			RechargeBonusStartsAt:         req.PaymentRechargeBonusStartsAt,
+			RechargeBonusEndsAt:           req.PaymentRechargeBonusEndsAt,
 			RechargeBonusNotice:           req.PaymentRechargeBonusNotice,
 			LoadBalanceStrategy:           req.PaymentLoadBalanceStrat,
 			ProductNamePrefix:             req.PaymentProductNamePrefix,
@@ -3191,6 +3195,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PaymentUSDTRechargeFeeWaiverMin:                        updatedPaymentCfg.USDTRechargeFeeWaiverMin,
 		PaymentRechargeBonusTiers:                              rechargeBonusTiersToDTO(updatedPaymentCfg.RechargeBonusTiers),
 		PaymentRechargeBonusMode:                               rechargeBonusModeToDTO(updatedPaymentCfg.RechargeBonusMode),
+		PaymentRechargeBonusStartsAt:                           updatedPaymentCfg.RechargeBonusStartsAt,
+		PaymentRechargeBonusEndsAt:                             updatedPaymentCfg.RechargeBonusEndsAt,
 		PaymentRechargeBonusNotice:                             updatedPaymentCfg.RechargeBonusNotice,
 		PaymentLoadBalanceStrat:                                updatedPaymentCfg.LoadBalanceStrategy,
 		PaymentProductNamePrefix:                               updatedPaymentCfg.ProductNamePrefix,
@@ -3324,7 +3330,7 @@ func hasPaymentFields(req UpdateSettingsRequest) bool {
 		req.PaymentRechargeFeeRate != nil ||
 		req.PaymentRechargeFeeWaiverMin != nil ||
 		req.PaymentUSDTRechargeFeeWaiverMin != nil ||
-		req.PaymentRechargeBonusTiers != nil || req.PaymentRechargeBonusMode != nil || req.PaymentRechargeBonusNotice != nil ||
+		req.PaymentRechargeBonusTiers != nil || req.PaymentRechargeBonusMode != nil || req.PaymentRechargeBonusStartsAt != nil || req.PaymentRechargeBonusEndsAt != nil || req.PaymentRechargeBonusNotice != nil ||
 		req.PaymentLoadBalanceStrat != nil || req.PaymentProductNamePrefix != nil ||
 		req.PaymentProductNameSuffix != nil || req.PaymentHelpImageURL != nil ||
 		req.PaymentHelpText != nil || req.PaymentCancelRateLimitEnabled != nil ||

@@ -69,6 +69,21 @@ func ThresholdUnits(v int64) predicate.LotteryPool {
 	return predicate.LotteryPool(sql.FieldEQ(FieldThresholdUnits, v))
 }
 
+// CreditBasis applies equality check predicate on the "credit_basis" field. It's identical to CreditBasisEQ.
+func CreditBasis(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldCreditBasis, v))
+}
+
+// GrantStartsAt applies equality check predicate on the "grant_starts_at" field. It's identical to GrantStartsAtEQ.
+func GrantStartsAt(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldGrantStartsAt, v))
+}
+
+// GrantEndsAt applies equality check predicate on the "grant_ends_at" field. It's identical to GrantEndsAtEQ.
+func GrantEndsAt(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldGrantEndsAt, v))
+}
+
 // GrantEnabled applies equality check predicate on the "grant_enabled" field. It's identical to GrantEnabledEQ.
 func GrantEnabled(v bool) predicate.LotteryPool {
 	return predicate.LotteryPool(sql.FieldEQ(FieldGrantEnabled, v))
@@ -287,6 +302,171 @@ func ThresholdUnitsLT(v int64) predicate.LotteryPool {
 // ThresholdUnitsLTE applies the LTE predicate on the "threshold_units" field.
 func ThresholdUnitsLTE(v int64) predicate.LotteryPool {
 	return predicate.LotteryPool(sql.FieldLTE(FieldThresholdUnits, v))
+}
+
+// CreditBasisEQ applies the EQ predicate on the "credit_basis" field.
+func CreditBasisEQ(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldCreditBasis, v))
+}
+
+// CreditBasisNEQ applies the NEQ predicate on the "credit_basis" field.
+func CreditBasisNEQ(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNEQ(FieldCreditBasis, v))
+}
+
+// CreditBasisIn applies the In predicate on the "credit_basis" field.
+func CreditBasisIn(vs ...string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldIn(FieldCreditBasis, vs...))
+}
+
+// CreditBasisNotIn applies the NotIn predicate on the "credit_basis" field.
+func CreditBasisNotIn(vs ...string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNotIn(FieldCreditBasis, vs...))
+}
+
+// CreditBasisGT applies the GT predicate on the "credit_basis" field.
+func CreditBasisGT(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGT(FieldCreditBasis, v))
+}
+
+// CreditBasisGTE applies the GTE predicate on the "credit_basis" field.
+func CreditBasisGTE(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGTE(FieldCreditBasis, v))
+}
+
+// CreditBasisLT applies the LT predicate on the "credit_basis" field.
+func CreditBasisLT(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLT(FieldCreditBasis, v))
+}
+
+// CreditBasisLTE applies the LTE predicate on the "credit_basis" field.
+func CreditBasisLTE(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLTE(FieldCreditBasis, v))
+}
+
+// CreditBasisContains applies the Contains predicate on the "credit_basis" field.
+func CreditBasisContains(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldContains(FieldCreditBasis, v))
+}
+
+// CreditBasisHasPrefix applies the HasPrefix predicate on the "credit_basis" field.
+func CreditBasisHasPrefix(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldHasPrefix(FieldCreditBasis, v))
+}
+
+// CreditBasisHasSuffix applies the HasSuffix predicate on the "credit_basis" field.
+func CreditBasisHasSuffix(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldHasSuffix(FieldCreditBasis, v))
+}
+
+// CreditBasisEqualFold applies the EqualFold predicate on the "credit_basis" field.
+func CreditBasisEqualFold(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEqualFold(FieldCreditBasis, v))
+}
+
+// CreditBasisContainsFold applies the ContainsFold predicate on the "credit_basis" field.
+func CreditBasisContainsFold(v string) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldContainsFold(FieldCreditBasis, v))
+}
+
+// GrantStartsAtEQ applies the EQ predicate on the "grant_starts_at" field.
+func GrantStartsAtEQ(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtNEQ applies the NEQ predicate on the "grant_starts_at" field.
+func GrantStartsAtNEQ(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNEQ(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtIn applies the In predicate on the "grant_starts_at" field.
+func GrantStartsAtIn(vs ...time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldIn(FieldGrantStartsAt, vs...))
+}
+
+// GrantStartsAtNotIn applies the NotIn predicate on the "grant_starts_at" field.
+func GrantStartsAtNotIn(vs ...time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNotIn(FieldGrantStartsAt, vs...))
+}
+
+// GrantStartsAtGT applies the GT predicate on the "grant_starts_at" field.
+func GrantStartsAtGT(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGT(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtGTE applies the GTE predicate on the "grant_starts_at" field.
+func GrantStartsAtGTE(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGTE(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtLT applies the LT predicate on the "grant_starts_at" field.
+func GrantStartsAtLT(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLT(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtLTE applies the LTE predicate on the "grant_starts_at" field.
+func GrantStartsAtLTE(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLTE(FieldGrantStartsAt, v))
+}
+
+// GrantStartsAtIsNil applies the IsNil predicate on the "grant_starts_at" field.
+func GrantStartsAtIsNil() predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldIsNull(FieldGrantStartsAt))
+}
+
+// GrantStartsAtNotNil applies the NotNil predicate on the "grant_starts_at" field.
+func GrantStartsAtNotNil() predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNotNull(FieldGrantStartsAt))
+}
+
+// GrantEndsAtEQ applies the EQ predicate on the "grant_ends_at" field.
+func GrantEndsAtEQ(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldEQ(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtNEQ applies the NEQ predicate on the "grant_ends_at" field.
+func GrantEndsAtNEQ(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNEQ(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtIn applies the In predicate on the "grant_ends_at" field.
+func GrantEndsAtIn(vs ...time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldIn(FieldGrantEndsAt, vs...))
+}
+
+// GrantEndsAtNotIn applies the NotIn predicate on the "grant_ends_at" field.
+func GrantEndsAtNotIn(vs ...time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNotIn(FieldGrantEndsAt, vs...))
+}
+
+// GrantEndsAtGT applies the GT predicate on the "grant_ends_at" field.
+func GrantEndsAtGT(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGT(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtGTE applies the GTE predicate on the "grant_ends_at" field.
+func GrantEndsAtGTE(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldGTE(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtLT applies the LT predicate on the "grant_ends_at" field.
+func GrantEndsAtLT(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLT(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtLTE applies the LTE predicate on the "grant_ends_at" field.
+func GrantEndsAtLTE(v time.Time) predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldLTE(FieldGrantEndsAt, v))
+}
+
+// GrantEndsAtIsNil applies the IsNil predicate on the "grant_ends_at" field.
+func GrantEndsAtIsNil() predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldIsNull(FieldGrantEndsAt))
+}
+
+// GrantEndsAtNotNil applies the NotNil predicate on the "grant_ends_at" field.
+func GrantEndsAtNotNil() predicate.LotteryPool {
+	return predicate.LotteryPool(sql.FieldNotNull(FieldGrantEndsAt))
 }
 
 // GrantEnabledEQ applies the EQ predicate on the "grant_enabled" field.

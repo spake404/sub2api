@@ -405,6 +405,8 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		PaymentUSDTRechargeFeeWaiverMin:                        paymentCfg.USDTRechargeFeeWaiverMin,
 		PaymentRechargeBonusTiers:                              rechargeBonusTiersToDTO(paymentCfg.RechargeBonusTiers),
 		PaymentRechargeBonusMode:                               rechargeBonusModeToDTO(paymentCfg.RechargeBonusMode),
+		PaymentRechargeBonusStartsAt:                           paymentCfg.RechargeBonusStartsAt,
+		PaymentRechargeBonusEndsAt:                             paymentCfg.RechargeBonusEndsAt,
 		PaymentRechargeBonusNotice:                             paymentCfg.RechargeBonusNotice,
 		PaymentLoadBalanceStrat:                                paymentCfg.LoadBalanceStrategy,
 		PaymentProductNamePrefix:                               paymentCfg.ProductNamePrefix,

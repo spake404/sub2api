@@ -18,6 +18,15 @@ func (s *LotteryService) SavePool(ctx context.Context, id int64, input LotteryPo
 	if err != nil {
 		return nil, err
 	}
+	if input.CreditBasis == "" {
+		input.CreditBasis = LotteryCreditUSD
+	}
+	if input.CreditBasis != LotteryCreditUSD && (input.CreditBasis != LotteryPaidPrincipalCNY || lotteryInviteMode(input.Mode)) {
+		return nil, infraerrors.BadRequest("LOTTERY_INVALID_BASIS", "奖池计入方式无效")
+	}
+	if input.GrantStartsAt != nil && input.GrantEndsAt != nil && !input.GrantStartsAt.Before(*input.GrantEndsAt) {
+		return nil, infraerrors.BadRequest("LOTTERY_INVALID_WINDOW", "开始发放时间必须早于结束时间")
+	}
 	threshold, err := lotteryUnits(input.Threshold)
 	if err != nil {
 		return nil, err
@@ -46,7 +55,7 @@ func (s *LotteryService) SavePool(ctx context.Context, id int64, input LotteryPo
 		if input.GrantEnabled || input.DrawEnabled {
 			return nil, infraerrors.BadRequest("LOTTERY_CONFIGURE_FIRST", "create the pool disabled and configure prizes before enabling it")
 		}
-		pool, err = c.LotteryPool.Create().SetName(name).SetMode(input.Mode).SetThresholdUnits(threshold).SetSortOrder(input.SortOrder).SetInviteConfig(lotteryInviteConfigMap(inviteConfig)).Save(ctx)
+		pool, err = c.LotteryPool.Create().SetCreditBasis(input.CreditBasis).SetNillableGrantStartsAt(input.GrantStartsAt).SetNillableGrantEndsAt(input.GrantEndsAt).SetName(name).SetMode(input.Mode).SetThresholdUnits(threshold).SetSortOrder(input.SortOrder).SetInviteConfig(lotteryInviteConfigMap(inviteConfig)).Save(ctx)
 	} else {
 		pool, err = c.LotteryPool.Query().Where(lotterypool.IDEQ(id), lotterypool.DeletedAtIsNil()).ForUpdate().Only(ctx)
 		if dbent.IsNotFound(err) {
@@ -55,7 +64,7 @@ func (s *LotteryService) SavePool(ctx context.Context, id int64, input LotteryPo
 		if err != nil {
 			return nil, err
 		}
-		if pool.RuleLocked && (input.Mode != pool.Mode || threshold != pool.ThresholdUnits) {
+		if pool.RuleLocked && (input.CreditBasis != pool.CreditBasis || input.Mode != pool.Mode || threshold != pool.ThresholdUnits) {
 			return nil, infraerrors.Conflict("LOTTERY_RULE_LOCKED", "this pool has recharge history; create a new pool to change the rule")
 		}
 		if pool.RuleLocked && inviteConfig != nil {
@@ -80,6 +89,17 @@ func (s *LotteryService) SavePool(ctx context.Context, id int64, input LotteryPo
 			}
 		}
 		update := c.LotteryPool.UpdateOneID(id).SetName(name).SetMode(input.Mode).SetThresholdUnits(threshold).SetSortOrder(input.SortOrder).SetGrantEnabled(input.GrantEnabled).SetDrawEnabled(input.DrawEnabled)
+		update.SetCreditBasis(input.CreditBasis)
+		if input.GrantStartsAt == nil {
+			update.ClearGrantStartsAt()
+		} else {
+			update.SetGrantStartsAt(*input.GrantStartsAt)
+		}
+		if input.GrantEndsAt == nil {
+			update.ClearGrantEndsAt()
+		} else {
+			update.SetGrantEndsAt(*input.GrantEndsAt)
+		}
 		update.SetInviteConfig(lotteryInviteConfigMap(inviteConfig))
 		if pool.ActivatedAt == nil && (input.GrantEnabled || input.DrawEnabled) {
 			update.SetActivatedAt(time.Now())

@@ -38,7 +38,9 @@ func (h *PaymentHandler) GetPaymentConfig(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, cfg)
+	public := *cfg
+	public.RechargeBonusTiers, public.RechargeBonusNotice = checkoutRechargeBonus(cfg, time.Now())
+	response.Success(c, &public)
 }
 
 // GetPlans returns subscription plans available for sale.
@@ -140,6 +142,7 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		})
 	}
 
+	tiers, notice := checkoutRechargeBonus(cfg, time.Now())
 	response.Success(c, checkoutInfoResponse{
 		Methods:                       limitsResp.Methods,
 		GlobalMin:                     limitsResp.GlobalMin,
@@ -151,15 +154,22 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		RechargeFeeRate:               cfg.RechargeFeeRate,
 		RechargeFeeWaiverMin:          cfg.RechargeFeeWaiverMin,
 		USDTRechargeFeeWaiverMin:      cfg.USDTRechargeFeeWaiverMin,
-		RechargeBonusTiers:            cfg.RechargeBonusTiers,
+		RechargeBonusTiers:            tiers,
 		RechargeBonusMode:             cfg.RechargeBonusMode,
-		RechargeBonusNotice:           cfg.RechargeBonusNotice,
+		RechargeBonusNotice:           notice,
 		HelpText:                      cfg.HelpText,
 		HelpImageURL:                  cfg.HelpImageURL,
 		StripePublishableKey:          cfg.StripePublishableKey,
 		AlipayForceQRCode:             cfg.AlipayForceQRCode,
 		AlipayMobilePrecreateDeepLink: alipayMobilePrecreateDeepLink,
 	})
+}
+
+func checkoutRechargeBonus(cfg *service.PaymentConfig, now time.Time) ([]service.RechargeBonusTier, string) {
+	if !cfg.IsRechargeBonusActiveAt(now) {
+		return []service.RechargeBonusTier{}, ""
+	}
+	return cfg.RechargeBonusTiers, cfg.RechargeBonusNotice
 }
 
 type checkoutInfoResponse struct {

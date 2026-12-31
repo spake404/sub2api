@@ -488,6 +488,8 @@ func TestLiandongBonusModeExtraCreditCouponSyncAndPaymentOrders(t *testing.T) {
 	require.NotNil(t, completed)
 	require.Equal(t, 56.0, completed.Amount)
 	require.Equal(t, 45.0, completed.PayAmount)
+	require.Equal(t, 45.0, completed.ProviderSnapshot["paid_principal_cny"])
+	require.Equal(t, 45.0, PaymentOrderPaidPrincipalCNY(completed))
 	require.Equal(t, 11.0, completed.BonusAmount)
 	require.Equal(t, "wrong", completed.RechargeCode)
 	require.Equal(t, "tradeCpPaid", completed.PaymentTradeNo)

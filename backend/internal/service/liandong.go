@@ -63,12 +63,13 @@ func liandongFormatFen(fen int) json.Number {
 func (s *CatfkService) liandongPaymentConfig(ctx context.Context, feeRate float64) *PaymentConfig {
 	mult := 1.0
 	mode := RechargeBonusModeBonus
+	var starts, ends string
 	var tiers []RechargeBonusTier
 	if s != nil && s.settings != nil && s.settings.settingRepo != nil {
 		if vals, err := s.settings.settingRepo.GetMultiple(ctx, []string{
 			SettingBalanceRechargeMult,
 			SettingRechargeBonusMode,
-			SettingRechargeBonusTiers,
+			SettingRechargeBonusTiers, SettingRechargeBonusStartsAt, SettingRechargeBonusEndsAt,
 		}); err == nil {
 			if parsed, e := strconv.ParseFloat(strings.TrimSpace(vals[SettingBalanceRechargeMult]), 64); e == nil {
 				mult = normalizeBalanceRechargeMultiplier(parsed)
@@ -76,6 +77,7 @@ func (s *CatfkService) liandongPaymentConfig(ctx context.Context, feeRate float6
 			if m, ok := NormalizeRechargeBonusMode(vals[SettingRechargeBonusMode]); ok {
 				mode = m
 			}
+			starts, ends = vals[SettingRechargeBonusStartsAt], vals[SettingRechargeBonusEndsAt]
 			tiers = parseRechargeBonusTiers(vals[SettingRechargeBonusTiers])
 		}
 	}
@@ -85,6 +87,8 @@ func (s *CatfkService) liandongPaymentConfig(ctx context.Context, feeRate float6
 		RechargeFeeRate:           feeRate,
 		RechargeBonusMode:         mode,
 		RechargeBonusTiers:        tiers,
+		RechargeBonusStartsAt:     starts,
+		RechargeBonusEndsAt:       ends,
 	}
 }
 

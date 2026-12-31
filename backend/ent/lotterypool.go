@@ -26,6 +26,12 @@ type LotteryPool struct {
 	InviteConfig map[string]interface{} `json:"invite_config,omitempty"`
 	// ThresholdUnits holds the value of the "threshold_units" field.
 	ThresholdUnits int64 `json:"threshold_units,omitempty"`
+	// CreditBasis holds the value of the "credit_basis" field.
+	CreditBasis string `json:"credit_basis,omitempty"`
+	// GrantStartsAt holds the value of the "grant_starts_at" field.
+	GrantStartsAt *time.Time `json:"grant_starts_at,omitempty"`
+	// GrantEndsAt holds the value of the "grant_ends_at" field.
+	GrantEndsAt *time.Time `json:"grant_ends_at,omitempty"`
 	// GrantEnabled holds the value of the "grant_enabled" field.
 	GrantEnabled bool `json:"grant_enabled,omitempty"`
 	// DrawEnabled holds the value of the "draw_enabled" field.
@@ -56,9 +62,9 @@ func (*LotteryPool) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case lotterypool.FieldID, lotterypool.FieldThresholdUnits, lotterypool.FieldSortOrder:
 			values[i] = new(sql.NullInt64)
-		case lotterypool.FieldName, lotterypool.FieldMode:
+		case lotterypool.FieldName, lotterypool.FieldMode, lotterypool.FieldCreditBasis:
 			values[i] = new(sql.NullString)
-		case lotterypool.FieldActivatedAt, lotterypool.FieldDeletedAt, lotterypool.FieldCreatedAt, lotterypool.FieldUpdatedAt:
+		case lotterypool.FieldGrantStartsAt, lotterypool.FieldGrantEndsAt, lotterypool.FieldActivatedAt, lotterypool.FieldDeletedAt, lotterypool.FieldCreatedAt, lotterypool.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -106,6 +112,26 @@ func (_m *LotteryPool) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field threshold_units", values[i])
 			} else if value.Valid {
 				_m.ThresholdUnits = value.Int64
+			}
+		case lotterypool.FieldCreditBasis:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field credit_basis", values[i])
+			} else if value.Valid {
+				_m.CreditBasis = value.String
+			}
+		case lotterypool.FieldGrantStartsAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field grant_starts_at", values[i])
+			} else if value.Valid {
+				_m.GrantStartsAt = new(time.Time)
+				*_m.GrantStartsAt = value.Time
+			}
+		case lotterypool.FieldGrantEndsAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field grant_ends_at", values[i])
+			} else if value.Valid {
+				_m.GrantEndsAt = new(time.Time)
+				*_m.GrantEndsAt = value.Time
 			}
 		case lotterypool.FieldGrantEnabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -204,6 +230,19 @@ func (_m *LotteryPool) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("threshold_units=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ThresholdUnits))
+	builder.WriteString(", ")
+	builder.WriteString("credit_basis=")
+	builder.WriteString(_m.CreditBasis)
+	builder.WriteString(", ")
+	if v := _m.GrantStartsAt; v != nil {
+		builder.WriteString("grant_starts_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.GrantEndsAt; v != nil {
+		builder.WriteString("grant_ends_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("grant_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.GrantEnabled))

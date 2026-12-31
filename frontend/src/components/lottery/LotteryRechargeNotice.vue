@@ -13,7 +13,7 @@
         {{ t('lottery.rechargeNotice.viewPools') }}<Icon name="arrowRight" size="sm" />
       </router-link>
     </div>
-    <p class="text-xs leading-5 text-gray-600 dark:text-gray-400">
+    <p v-if="!hasPrincipal" class="text-xs leading-5 text-gray-600 dark:text-gray-400">
       {{ t(`lottery.rechargeNotice.${source}Hint`) }}
     </p>
     <ul class="mt-3 divide-y divide-primary-100 dark:divide-primary-800/40">
@@ -23,6 +23,8 @@
           <p class="mt-1 text-sm leading-6 text-primary-800 dark:text-primary-200">
             {{ t(lotteryRuleKey(pool), { amount: money(pool.threshold) }) }}
           </p>
+          <p v-if="pool.credit_basis === 'paid_principal_cny'" class="mt-1 text-xs leading-5">{{ t('lottery.principalRule') }}</p>
+          <p v-else-if="hasPrincipal" class="mt-1 text-xs leading-5">{{ t('lottery.rechargeNotice.rechargeHint') }}</p>
           <p v-if="!pool.draw_enabled" class="mt-1 text-xs leading-5 text-amber-700 dark:text-amber-400">
             {{ t('lottery.rechargeNotice.drawPaused') }}
           </p>
@@ -36,7 +38,7 @@
         <div v-if="pool.mode === 'cumulative' || pool.available > 0" class="notice-progress">
           <p v-if="pool.mode === 'cumulative'">
             {{ t('lottery.progress') }}
-            <span class="font-medium tabular-nums text-gray-700 dark:text-gray-200">{{ money(pool.progress) }} / {{ money(pool.threshold) }} USD</span>
+            <span class="font-medium tabular-nums text-gray-700 dark:text-gray-200">{{ money(pool.progress) }} / {{ money(pool.threshold) }} {{ pool.credit_basis === 'paid_principal_cny' ? t('lottery.cny') : 'USD' }}</span>
           </p>
           <p v-if="pool.available > 0" class="font-medium text-primary-700 dark:text-primary-300">
             {{ t('lottery.pendingPool', { count: pool.available }) }}
@@ -51,19 +53,35 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { lotteryRuleKey } from '@/api/lottery'
 import { useLotteryStore } from '@/stores/lottery'
 import Icon from '@/components/icons/Icon.vue'
 
-defineProps<{ source: 'recharge' | 'redeem' }>()
+const props = defineProps<{ source: 'recharge' | 'redeem' }>()
 
 const { t, locale } = useI18n()
 const lottery = useLotteryStore()
+const now = ref(Date.now())
+watch(() => lottery.pools, (data, _, onCleanup) => {
+  now.value = Date.now()
+  const next = Math.min(...data.flatMap(p => [p.grant_starts_at, p.grant_ends_at])
+    .map(value => Date.parse(value || '')).filter(at => at > now.value))
+  if (!Number.isFinite(next)) return
+  const timer = setTimeout(() => {
+    now.value = Date.now()
+    void lottery.refresh(true)
+  }, Math.min(2147483647, next - now.value))
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true, deep: true })
 const pools = computed(() => lottery.enabled
-  ? lottery.pools.filter(pool => pool.grant_enabled && (pool.mode === 'single' || pool.mode === 'cumulative'))
+  ? lottery.pools.filter(pool => pool.grant_enabled &&
+    (props.source !== 'redeem' || pool.credit_basis !== 'paid_principal_cny') &&
+    (!pool.grant_ends_at || now.value < Date.parse(pool.grant_ends_at)) &&
+    (pool.mode === 'single' || pool.mode === 'cumulative'))
   : [])
+const hasPrincipal = computed(() => pools.value.some(p => p.credit_basis === 'paid_principal_cny'))
 const money = (amount: number) => amount.toLocaleString(locale.value, { maximumFractionDigits: 8 })
 
 onMounted(() => { void lottery.refresh() })
