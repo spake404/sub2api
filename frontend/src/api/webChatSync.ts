@@ -5,15 +5,19 @@ const grantKey = 'chat.workspace'
 const renewalLock = 'sub2api-web-chat-renew'
 const pending = 'chat.pendingLogout'
 const prefix = 'builtin:'
-type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; chain?: string; expires: number }
+type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; chain?: string; publishing?: boolean; expires: number }
 type Session = Omit<Grant, 'expires'> & { token: string }
 type Route = { model: string; group_id: number; key_id: number; revision: string; rate_multiplier?: number }
 type Option = Omit<Route, 'model' | 'revision'> & { models: string[] }
 
 export function storeWorkspace(data: Session, chain = data.revision) {
   const { owner, key_id, revision, logout_ref } = data
-  localStorage.setItem(grantKey, JSON.stringify({ owner, key_id, revision, logout_ref, chain, expires: Date.now() + 1200000 }))
+  const stored = { owner, key_id, revision, logout_ref, chain, expires: Date.now() + 1200000 }
+  // Chrome can deliver separate storage updates even after releasing a Web Lock.
+  // Publish a commit marker last, including when the bearer did not change.
+  if (chain !== revision) localStorage.setItem(grantKey, JSON.stringify({ ...stored, publishing: true }))
   localStorage.setItem('token', data.token)
+  localStorage.setItem(grantKey, JSON.stringify(stored))
 }
 
 export async function flushWorkspaceLogout(request = fetch) {
@@ -41,8 +45,14 @@ export function workspace(request: typeof fetch) {
   // Follow a renewal only within the original handoff. A fresh login, even for
   // the same account and key, must invalidate this tab.
   const chain = grant.chain ?? grant.revision
+  function publishing() {
+    const stored: Grant = JSON.parse(localStorage.getItem(grantKey) || '{}')
+    return extended && stored.publishing && stored.chain === chain && stored.owner === owner &&
+      stored.key_id === grant.key_id && owner === getStoredUserID()
+  }
   function current() {
     const stored: Grant = JSON.parse(localStorage.getItem(grantKey) || '{}')
+    if (stored.publishing) return false
     if (extended && token && owner === getStoredUserID() && stored.owner === owner &&
         stored.key_id === grant.key_id && stored.chain === chain && stored.logout_ref &&
         stored.revision !== grant.revision && stored.revision) {
@@ -103,6 +113,11 @@ export function workspace(request: typeof fetch) {
     if (renewing) return renewing
     const initial = grant.revision
     const run = async () => {
+      // Never send with a partially replicated grant. A crashed writer must
+      // fail closed instead of holding the renewal lock indefinitely.
+      for (let i = 0; i < 100 && publishing(); i++) {
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
       check()
       if (initial === grant.revision) await renew(force)
     }
@@ -162,7 +177,7 @@ export function workspace(request: typeof fetch) {
     await flushWorkspaceLogout(request)
     window.addEventListener('online', () => { void flushWorkspaceLogout(request) })
     const checkStorage = () => {
-      if (!current()) { discard(); location.replace('/keys') }
+      if (!publishing() && !current()) { discard(); location.replace('/keys') }
     }
     window.addEventListener('storage', () => {
       // A peer can observe the new grant before the matching token is written.

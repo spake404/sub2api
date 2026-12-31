@@ -100,10 +100,17 @@ describe('工作台会话与草稿', () => {
       await site.start()
       const listener = listen.mock.calls.find(([type]) => type === 'storage')![1] as EventListener
       const stored = JSON.parse(localStorage.getItem('chat.workspace')!)
-      localStorage.setItem('chat.workspace', JSON.stringify({ ...stored, revision: next.revision }))
+      localStorage.setItem('chat.workspace', JSON.stringify({ ...stored, revision: next.revision, publishing: true }))
       listener(new Event('storage'))
-      localStorage.setItem('token', next.token)
       await Promise.resolve()
+      const ready = site.ready()
+      await Promise.resolve()
+      localStorage.setItem('token', next.token)
+      listener(new Event('storage'))
+      await Promise.resolve()
+      localStorage.setItem('chat.workspace', JSON.stringify({ ...stored, revision: next.revision }))
+      await vi.advanceTimersByTimeAsync(10)
+      await ready
       expect(site.current()).toBe(true)
     } finally {
       if (original) Object.defineProperty(navigator, 'locks', original)
