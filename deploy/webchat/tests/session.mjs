@@ -139,7 +139,7 @@ await run('site identity mismatch', async (m) => {
 await run('trusted identity mismatch', async (m) => {
   m.email = 'other@test'
   await assert.rejects(m.client.ready(), { status: 409 })
-  assert.equal(store.token, 'w')
+  assert.equal(store.token, undefined)
 })
 await run('group readback and rollback', async (m) => {
   await m.client.groups('model', 53)
