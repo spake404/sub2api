@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Web chat workspace', NEW_FEATURE_NOTICES.webChat],
     ['Settings field search', NEW_FEATURE_NOTICES.settingsFieldSearch],
     ['Anthropic Beta allowlists', NEW_FEATURE_NOTICES.betaPolicyAllowlists],
     ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],

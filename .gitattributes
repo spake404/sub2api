@@ -33,3 +33,7 @@ deploy/webchat/*.sh text eol=lf
 deploy/webchat/**/*.mjs text eol=lf
 deploy/webchat/**/*.cjs text eol=lf
 deploy/webchat/**/*.py text eol=lf
+
+deploy/web-chat/*.patch text eol=lf
+deploy/web-chat/*.sh text eol=lf
+deploy/web-chat/*.mjs text eol=lf

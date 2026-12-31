@@ -161,6 +161,7 @@ func registerRoutes(
 	if h.MCMarket != nil {
 		routes.RegisterMCMarketInternal(v1, h.MCMarket, cfg.MCMarketInternalSecret)
 	}
+	h.Auth.BindWebChatRevocation(routes.RegisterWebChat(v1, r, apiKeyService, jwtAuth, settingService, panelRateLimiter, h.Gateway))
 	routes.RegisterAuthRoutes(v1, h, jwtAuth, auditLog, redisClient, settingService, panelRateLimiter)
 	routes.RegisterTeamRoutes(v1, h, jwtAuth, optionalJWTAuth, auditLog, settingService, panelRateLimiter)
 	if h.PelicanShowcase != nil {

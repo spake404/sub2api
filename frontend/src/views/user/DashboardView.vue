@@ -1,5 +1,6 @@
 <template>
   <AppLayout>
+    <WebChatEntry dashboard />
     <EditorialWorkbench
       v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity"
       :stats="stats" :user="user" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode"
@@ -12,6 +13,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'; import { useAuthStore } from '@/stores/auth'; import { usageAPI, type UserWorkbenchStats } from '@/api/usage'
+import WebChatEntry from '@/components/keys/WebChatEntry.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EditorialWorkbench from '@/components/user/dashboard/EditorialWorkbench.vue'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'

@@ -111,6 +111,7 @@
         </div>
       </section>
 
+      <WebChatEntry ref="chatEntry" headless />
       <UserKeyRiskNotices />
 
       <section class="card space-y-4 p-5">
@@ -635,6 +636,7 @@
               <button
                 type="button"
                 @click="openWebChat(row)"
+                :disabled="chatEntry?.enabled && (chatEntry.busy || !canChat(row))"
                 data-testid="webchat-try-button"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400"
               >
@@ -1508,6 +1510,8 @@
 </template>
 
 <script setup lang="ts">
+import WebChatEntry from '@/components/keys/WebChatEntry.vue'
+import { canChat } from '@/api/webChat'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
@@ -1683,6 +1687,7 @@ const columns = computed<Column[]>(() =>
   allColumns.value.filter((col) => ALWAYS_VISIBLE_COLUMNS.has(col.key) || !hiddenColumns.has(col.key))
 )
 
+const chatEntry = ref<InstanceType<typeof WebChatEntry>>()
 const apiKeys = ref<ApiKey[]>([])
 const activeKeysCount = computed(() => apiKeys.value.filter((key) => key.status === 'active').length)
 const pageTodayCost = computed(() =>
@@ -1709,6 +1714,7 @@ const quickImportClient = (target: 'ccs' | 'magpie') => {
 }
 
 const openWebChat = (row?: ApiKey) => {
+  if (chatEntry.value?.enabled) return chatEntry.value.start(row)
   const base = sanitizeUrl(workbenchPrefs.webChatUrl, { allowRelative: true }) || '/chat/'
   const rawGroupId = row?.group_id ?? row?.group?.id ?? row?.group_ids?.[0] ?? null
   const groupId = rawGroupId !== null ? Number(rawGroupId) : 0
