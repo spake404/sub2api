@@ -1,20 +1,24 @@
 # 内置 Open WebUI 网页对话
 
-## 使用
+## 本分支的启用方式
 
-随新版完整安装包交付。新安装按原有方式使用 Docker Compose 或 Linux 安装脚本，无需另行下载工作台源码、手工打补丁、手写反代或填写连接密钥。已有老版 Compose 配置只替换主镜像不会自动增加服务，更新时要合并新版 Compose 的 web-chat 服务、专用网络、共享凭据卷及主服务环境配置。已有自定义 /chat/ 路由的站点应先排除路径冲突。
+内置工作台默认关闭。旧版 `deploy/webchat/` 与 `/api/v1/auth/webchat/{session,logout}` 保留。此分支未修改主镜像、Compose、安装器或线上配置，需在隔离构建环境安装主站前端锁定依赖，再运行 `bash deploy/web-chat/build.sh <全新输出目录>`。将输出作为主站嵌入资源的 `dist/chat/` 子目录。先构建主站，再放入工作台，避免主站构建清空目录。构建脚本会从主站打包 `webChatSync.ts` 及 `tokenRefresh.ts`。
 
-1. 先登录自己的 Sub2API。管理员仍通过上游原管理端创建分组、接入模型。用户仍在原 API 密钥页手动建钥或管理已有密钥。工作台不建组、不创建用户 API 密钥。新站缺可用授权时会提示前往密钥管理。
-2. 仪表盘快捷操作下的「立即开始」和 API 密钥页顶部「在网页对话中试用」直接打开工作台。行入口只授予当前行的密钥范围，通用入口不预选密钥。点击输入框中的「选择模型和分组」，先选模型，再选择分组。相同分组通过密钥名称与 ID 区分，分组数量按实际分组去重。选项按个人有效倍率、分组 ID 和密钥 ID 升序排列。未选择且倍率不同时显示起始倍率。当前工作台只在内存中记住各模型的明确选择，授权版本变化会清空选择。每次切换确认后，下一条消息使用新选择。
-3. 工作台使用 Open WebUI 原有侧栏、历史、搜索、新对话、输入框和消息渲染。通用入口按用户保存历史，行入口按用户与密钥组合隔离。会话有效期最长 20 分钟，重新进入或注销会撤销旧授权。工作台退出返回密钥页，主站退出同时撤销工作台授权。已在处理的请求不会追溯取消。
+仅在准备好独立 Open WebUI 0.13.5、可信身份头和私有模型连接后，设置 `WEB_CHAT_ENABLED=true`、`WEB_CHAT_OPEN_WEBUI_ORIGIN` 与至少 32 字符的 `WEB_CHAT_PROVIDER_SECRET` 或对应的 `WEB_CHAT_PROVIDER_FILE`。可用 `WEB_CHAT_SOCKET` 指定 Unix 套接字。私有模型连接指向主站 `/api/v1/web-chat/v1`，必须转发可信用户邮箱。保留 HTTPS 同源入口及 WebSocket 升级头。独立实例与旧桥不能同时接管同一站点的 `/chat/`。
 
-## 安装包包含什么
+| 配置 | 默认值 | 选择 |
+| --- | --- | --- |
+| `WEB_CHAT_KEY_MODE` | `manual` | 通用入口默认只列已有合规个人密钥。`auto` 使用单组专用键，`hybrid` 优先已有可用键。行入口始终只允许原密钥。 |
+| `WEB_CHAT_REMEMBER_GROUP` | `false` | 显式开启时按用户和模型保存分组。有效的 `?group_id=` 优先预选，点选确认后方可发送。 |
+| `WEB_CHAT_HISTORY_SCOPE` | `key` | 默认工作台身份为 `u{uid}-k{keyID}@chat.example.com`，通用入口的 keyID 为 0。`user` 使用 `u{uid}@chat.example.com`。切换作用域不会搬迁已有历史。 |
+| `WEB_CHAT_EXTENDED_SYNC` | `false` | 使用主站现有刷新窗口与设备会话家族。20 分钟授权临近过期时同账号续签，离线退出只缓存非授权引用。 |
 
-- Dockerfile 和发行流水线自动取得固定版本 Open WebUI 源码，匹配确切提交后应用前端差异，构建并嵌入 Sub2API 二进制。包含 /chat/ 路径、站点导航、桌面与手机分组菜单、会话授权和每条消息的分组选择。保留 Open WebUI 品牌及许可证。构建期需能访问 GitHub 和 npm，需为 Node 构建预留内存。运行时不需要编译前端。
-- Compose 自动启动固定摘要的 Open WebUI v0.13.5-slim，仅加入 web-chat-private 内部网络，不暴露宿主端口。首次启动生成独立的工作台签名密钥、初始化管理身份和随机服务凭据。服务凭据通过专用卷只读交给 Sub2API。工作台聊天数据在 web_chat_data 卷或同名本地目录，备份时同时保留该目录和 web_chat_auth。主站数据库与现有密钥不迁移。
-- Linux 全新安装仅在发行包校验通过且包含 install-web-chat.sh 时自动安装单独的 systemd 服务。使用固定版本及摘要的 uv、独立 Python 3.12 环境、CPU 依赖和独立账号。首次安装需要外网下载 Python 包及足够磁盘。通过 /run/sub2api-chat/webui.sock 通信，连接回调使用主站本机端口，主站需监听回环或所有 IPv4 地址。运行数据在 /var/lib/sub2api-chat，凭据在 /etc/sub2api-web-chat。主站卸载时保留历史和凭据。手工复制裸二进制、已有系统服务的原地升级不会自动安装 Python 运行时。
-- 站点仍需现有的可信 HTTPS 入口和 WebSocket 支持。本机 localhost 可用于隔离开发。不要在公网明文 HTTP 上传输会话。已有外层代理须保留原 Host、Origin 和 WebSocket 升级头，整站直接转发到 Sub2API 即可。无需单独开放 /chat/ 端口。HTTP /chat/completions 网关别名保持原样。
-- 初次启动 Open WebUI 可能晚于主站就绪。可通过 docker compose logs web-chat 或 journalctl -u sub2api-chat 检查运行情况。不要将工作台服务或内部凭据对外公开。安装器未能下载运行时时会告警并保留主站安装。
+## 选择、续期与回退边界
+
+- `GET /api/v1/web-chat/options` 只读。候选键 ID 为 0 时，`POST /api/v1/web-chat/route` 在实时授权校验后按用户与组串行查建 `WebChat (Auto) [组号]`。进程内合并并发，有 Redis 时用带期限和持有者校验的锁跨进程协调。沿用主站创建上限和 403。分组记忆及长周期同步依赖 Redis。记忆只从本次授权选项读回，不代替逐条授权。
+- 草稿默认按主站用户和会话保存在当前标签页。发送前复核原密钥、模型、分组、倍率和授权版本。离线或验证失败保留输入与附件，原始文件仅在当前页面内存中保留。聊天和上传等写请求不会自动重试。
+- `POST /api/v1/web-chat/device-logout` 使用 HttpOnly 设备 Cookie 与 `X-Chat-Logout-Ref` 双重匹配，撤销原家族并返回 204。引用失效或已换设备授权返回 409，不清除替代会话。存储故障保留队列。仅短期授权能转发请求，设备记录最多保留 28 天，不能单独登录。
+- 本阶段只开放文本聊天与原有附件链路。后续媒体服务可以在独立路由接入，复用 `chatSelection`、实时分组校验和固定计费组，附件仍需独立校验归属。不提供文生图、参考图编辑、视频或旧库迁移。
 
 ## 授权、模型和计费
 
@@ -28,7 +32,7 @@
 
 ## 管理员隐私默认值
 
-四套 Compose 与 Linux 安装器生成的 systemd 单元都在 Open WebUI 服务上显式设置以下值。升级现有部署时需更新原有服务环境并重建工作台容器或重新加载并重启对应服务。仅更新 Sub2API 可执行文件不会改变已运行的 Open WebUI 进程。
+在独立 Open WebUI 服务上显式设置以下值。升级现有部署时需更新原有服务环境并重建工作台容器或重新加载并重启对应服务。仅更新 Sub2API 可执行文件不会改变已运行的 Open WebUI 进程。
 
 | 启动环境 | 作用 |
 | --- | --- |
@@ -45,7 +49,7 @@ Sub2 登录桥只接受角色为 user 的工作台会话，主站管理员也不
 
 ## 关闭和回退
 
-Compose 可设 WEB_CHAT_ENABLED=false 并重建主站，按需停止 web-chat。Linux 新装可在安装前设置同一变量跳过运行时，已安装可通过 systemd 覆盖主站开关并停止对应工作台服务。保留数据与凭据，回退原配置和原二进制。开关未启用时隐藏工作台入口，不改变原有 CC Switch 与 Magpie 操作。
+关闭 `WEB_CHAT_ENABLED` 后，停止内置服务并恢复原有反代与旧版入口配置。保留各自的历史库和凭据。主站原有 CC Switch、Magpie 和旧工作台入口继续使用原配置。
 
 ## 工具栏与字号
 

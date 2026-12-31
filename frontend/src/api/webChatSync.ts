@@ -1,0 +1,170 @@
+import { getStoredUserID, refreshAuthTokens } from './tokenRefresh'
+import { removeLoginState, storedLoginFor, watchSessionResume } from './sessionLifecycle'
+
+const grantKey = 'chat.workspace'
+const pending = 'chat.pendingLogout'
+const prefix = 'builtin:'
+type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; expires: number }
+type Session = Omit<Grant, 'expires'> & { token: string }
+type Route = { model: string; group_id: number; key_id: number; revision: string; rate_multiplier?: number }
+type Option = Omit<Route, 'model' | 'revision'> & { models: string[] }
+
+export function storeWorkspace(data: Session) {
+  const { owner, key_id, revision, logout_ref } = data
+  localStorage.setItem(grantKey, JSON.stringify({ owner, key_id, revision, logout_ref, expires: Date.now() + 1200000 }))
+  localStorage.setItem('token', data.token)
+}
+
+export async function flushWorkspaceLogout(request = fetch) {
+  const queued = localStorage.getItem(pending)
+  if (!queued?.startsWith(prefix)) return true
+  try {
+    const res = await request('/api/v1/web-chat/device-logout', {
+      method: 'POST', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(6000),
+      headers: { 'X-Chat-Logout-Ref': queued.slice(prefix.length) }
+    })
+    if (![204, 409].includes(res.status)) return false
+    if (localStorage.getItem(pending) === queued) localStorage.removeItem(pending)
+    return true
+  } catch { return false }
+}
+
+export function workspace(request: typeof fetch) {
+  let grant: Grant = JSON.parse(localStorage.getItem(grantKey) || '{}')
+  const owner = grant.owner
+  let token = localStorage.getItem('token')
+  let access = localStorage.getItem('auth_token')
+  const extended = !!grant.logout_ref
+  let renewing: Promise<void> | undefined
+
+  function current() {
+    return !!owner && owner === getStoredUserID() && !!localStorage.getItem('auth_token') &&
+      !!token && token === localStorage.getItem('token') &&
+      grant.revision === JSON.parse(localStorage.getItem(grantKey) || '{}').revision
+  }
+  function discard() {
+    if (grant.revision === JSON.parse(localStorage.getItem(grantKey) || '{}').revision) {
+      localStorage.removeItem(grantKey)
+      if (token === localStorage.getItem('token')) localStorage.removeItem('token')
+    }
+    token = null
+  }
+  function check() {
+    if (!current()) {
+      discard()
+      throw new Error('Workspace changed')
+    }
+  }
+  async function renew(force = false) {
+    check()
+    const login = storedLoginFor(owner)
+    if (!login) throw new Error('Login required')
+    if (login.expiresAt <= Date.now() + 60000) {
+      try { await refreshAuthTokens({ failedAccessToken: login.access }) }
+      catch (error: any) {
+        if (error?.response?.status === 401 && current()) discard()
+        throw error
+      }
+    }
+    check()
+    const site = localStorage.getItem('auth_token')
+    if (!force && grant.expires > Date.now() + 60000 && access === site) return
+    const res = await request('/api/v1/web-chat/session', {
+      method: 'POST', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + site, 'Content-Type': 'application/json', 'X-Chat-Renew': grant.logout_ref! },
+      body: JSON.stringify(grant.key_id ? { key_id: grant.key_id } : {})
+    })
+    if ([401, 403, 409].includes(res.status)) discard()
+    if (!res.ok) throw new Error('Workspace unavailable')
+    const { data } = await res.json()
+    check()
+    if (!data?.token || !data.logout_ref || !data.revision || data.owner !== owner || data.key_id !== grant.key_id) {
+      discard()
+      throw new Error('Workspace identity mismatch')
+    }
+    storeWorkspace(data)
+    grant = JSON.parse(localStorage.getItem(grantKey)!)
+    token = data.token
+    access = site
+  }
+  async function ready() {
+    check()
+    if (!navigator.onLine) throw new Error('Offline')
+    if (extended) await (renewing ??= renew().finally(() => { renewing = undefined }))
+    check()
+  }
+  async function options() {
+    await ready()
+    const read = () => request('/api/v1/web-chat/options', {
+      headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: AbortSignal.timeout(10000)
+    })
+    const initial = grant.revision
+    let res = await read()
+    // A restarted bridge loses its in-process grants. Only this read may retry.
+    if (extended && (res.status === 401 || res.status === 403)) {
+      if (initial === grant.revision) await (renewing ??= renew(true).finally(() => { renewing = undefined }))
+      check()
+      res = await read()
+    }
+    if (!res.ok) throw new Error('Workspace unavailable')
+    const { data } = await res.json()
+    check()
+    if (data.revision !== grant.revision) throw new Error('Workspace changed')
+    return data
+  }
+  async function preflight(route: Route | null) {
+    if (!route) return false
+    try {
+      const data = await options()
+      if (!data.choices.some((o: Option) => o.key_id === route.key_id && o.group_id === route.group_id &&
+        o.models.includes(route.model) && o.rate_multiplier === route.rate_multiplier)) return false
+      route.revision = data.revision
+      return true
+    } catch { return false }
+  }
+  async function logout() {
+    if (!extended) return false
+    if (current()) {
+      localStorage.setItem(pending, prefix + grant.logout_ref)
+      discard()
+      removeLoginState()
+      await flushWorkspaceLogout(request)
+    }
+    return true
+  }
+  async function start() {
+    await flushWorkspaceLogout(request)
+    window.addEventListener('online', () => { void flushWorkspaceLogout(request) })
+    window.addEventListener('storage', () => {
+      if (!current()) { discard(); location.replace('/keys') }
+    })
+    if (extended) {
+      const resume = () => { void ready().catch(() => { if (!current()) location.replace('/keys') }) }
+      watchSessionResume(resume)
+      window.setInterval(resume, 60000)
+    }
+    await ready()
+  }
+  // Never replay a dispatched request. Renew before a write and replace only
+  // the old workspace bearer captured by this invocation.
+  async function send(input: RequestInfo | URL, init?: RequestInit) {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    if (url.origin !== location.origin || !url.pathname.startsWith('/chat/api/')) return request(input, init)
+    const previous = token
+    await ready()
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    if (headers.get('authorization') === 'Bearer ' + previous) headers.set('authorization', 'Bearer ' + token)
+    return request(input, { ...init, headers })
+  }
+  return { owner, extended, current, start, ready, send, options, preflight, logout }
+}
+
+export function draftKey(owner: number, chat: string | null, folder?: string | false) {
+  if (!Number.isSafeInteger(owner) || owner <= 0) throw new Error('Missing draft owner')
+  return 'chat-input:' + owner + ':' + (chat ? 'chat:' + chat : folder ? 'folder:' + folder : 'new')
+}
+
+let instance: ReturnType<typeof workspace> | undefined
+export function getWorkspace() {
+  return instance ??= workspace(window.fetch.bind(window))
+}
