@@ -116,14 +116,15 @@ def drill(tmp):
     subprocess.run(child + ['seed', str(source)], check=True, env=child_env)
     before = manifest(source)
 
-    def run(flag, src=source, dst=target, fail=False):
+    def run(flag, src=source, dst=target, fail=False, allow=()):
+        options = [arg for email in allow for arg in ('--allow-admin-email', email)]
         result = subprocess.run([sys.executable, str(script.parents[1] / 'migrate_history.py'),
                                  '--source-data-dir', str(src), '--target-data-dir', str(dst),
-                                 '--user-map', str(mapping), flag], capture_output=True, text=True)
+                                 '--user-map', str(mapping), flag, *options], capture_output=True, text=True)
         assert sha(main.read_bytes()) == baseline and manifest(source) == before
         if fail:
             assert result.returncode and 'Traceback' not in result.stderr, result
-            return
+            return result.stderr
         assert result.returncode == 0, result.stderr
         report = json.loads(result.stdout)
         assert [report[k] for k in ('user', 'skipped_unmapped', 'chat', 'chat_message', 'file', 'chat_file', 'claims')] == [
@@ -146,6 +147,30 @@ def drill(tmp):
             db.commit()
         run('--apply', src=bad, fail=True)
         assert not target.exists()
+    admin_source = shutil.copytree(source, tmp / 'admin-source')
+    admin_target = tmp / 'admin-target'
+    with closing(sqlite3.connect(admin_source / 'webui.db')) as db:
+        db.execute("update user set role='admin' where id='alice'")
+        db.commit()
+    original = manifest(admin_source)
+    for allow in [(), ('skip@example.invalid',)]:
+        error = run('--apply', admin_source, admin_target, fail=True, allow=allow)
+        assert 'ordinary users only' in error and not admin_target.exists()
+    for flag in ('--dry-run', '--apply', '--verify'):
+        run(flag, admin_source, admin_target, allow=('other@example.invalid', 'USER@example.invalid'))
+        assert admin_target.exists() == (flag != '--dry-run')
+        assert manifest(admin_source) == original
+    with closing(sqlite3.connect((admin_source / 'webui.db').as_uri() + '?immutable=1', uri=True)) as db:
+        assert db.execute("select role from user where id='alice'").fetchone() == ('admin',)
+    with closing(sqlite3.connect((admin_target / 'webui.db').as_uri() + '?immutable=1', uri=True)) as db:
+        assert db.execute('select id,email,role from user').fetchall() == [('alice', 'u42@chat.example.com', 'user')]
+        for table, count in [('chat', 1), ('chat_message', 4), ('file', 2), ('chat_file', 2)]:
+            assert db.execute(f"select count(*) from {table} where user_id='alice'").fetchone() == (count,)
+        for (path,) in db.execute('select path from file'):
+            assert sha(Path(path).read_bytes()) == original[Path(path).relative_to(admin_target)]
+    subprocess.run(child + ['probe', str(admin_target)], check=True, env=child_env)
+    assert manifest(admin_source) == original
+    print('PASS explicit mapped admin only, exported as user, original role and files unchanged')
     run('--apply')
     after = manifest(target)
     run('--apply')

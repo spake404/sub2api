@@ -73,7 +73,7 @@ def references(value, owner, files):
             references(child, owner, files)
 
 
-def build(src, out, root, destination, emails):
+def build(src, out, root, destination, emails, allowed_admins=frozenset()):
     # Create empty tables, never copy the source DB, credentials, sessions or ACLs.
     out.execute('pragma trusted_schema=off')
     for kind, name, sql in schema(src):
@@ -89,7 +89,8 @@ def build(src, out, root, destination, emails):
             continue
         new = emails[old]
         uid = user['id']
-        check(uid and user['role'] == 'user', 'ordinary users only')
+        approved_admin = user['role'] == 'admin' and old in allowed_admins
+        check(uid and (user['role'] == 'user' or approved_admin), 'ordinary users only')
         for table in ('user', 'auth'):
             ids = [r[0] for r in src.execute(f'select id from {table} where lower(email) in (?,?)', (old, new))]
             check(ids == [uid], 'ambiguous identity or target email collision')
@@ -191,6 +192,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('source-data-dir', 'target-data-dir', 'user-map'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--allow-admin-email', action='append', default=[],
+                        help='Export this mapped administrator as an ordinary user (repeatable)')
     mode = parser.add_mutually_exclusive_group()
     for name in ('dry-run', 'apply', 'verify'):
         mode.add_argument('--' + name, action='store_true')
@@ -201,7 +204,8 @@ def main():
     emails = json.loads(args.user_map.read_text(encoding='utf-8'), object_pairs_hook=mapping)
     check(isinstance(emails, dict), 'expected JSON object')
     with closing(snapshot(root)) as src, closing(sqlite3.connect(':memory:')) as out:
-        assets, skipped = build(src, out, root, target, emails)
+        allowed_admins = {email.casefold() for email in args.allow_admin_email}
+        assets, skipped = build(src, out, root, target, emails, allowed_admins)
         action = 'dry-run'
         if args.apply and not target.exists():
             target.mkdir(mode=0o700)
