@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -53,8 +54,10 @@ type mediaRoute struct {
 	rate  float64
 }
 
-func (c *ModelCatalog) mediaRoutes(ctx context.Context, groupIDs []int64) map[string]mediaRoute {
-	c.ensureFresh(ctx)
+func (c *ModelCatalog) mediaRoutes(ctx context.Context, groupIDs []int64, rates map[int64]float64) map[string]mediaRoute {
+	if !c.ensureFresh(ctx) {
+		return nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	routes := make(map[string]mediaRoute)
@@ -63,10 +66,11 @@ func (c *ModelCatalog) mediaRoutes(ctx context.Context, groupIDs []int64) map[st
 		if group == nil {
 			continue
 		}
+		rate := group.effectiveRate(rates)
 		for model, kind := range group.MediaModels {
 			current, exists := routes[model]
-			if !exists || group.RateMultiplier < current.rate || (group.RateMultiplier == current.rate && groupID < current.group) {
-				routes[model] = mediaRoute{kind, groupID, group.RateMultiplier}
+			if !exists || rate < current.rate || (rate == current.rate && groupID < current.group) {
+				routes[model] = mediaRoute{kind, groupID, rate}
 			}
 		}
 	}
@@ -161,6 +165,9 @@ func (b *Bridge) findMediaKey(ctx context.Context, user UserRecord, group int64,
 		if !slices.Contains(verified.AllGroupIDs, group) || group == 53 && !verified.Images {
 			return "", authDenied
 		}
+		if user.rates != nil && !maps.Equal(user.rates, verified.rates) {
+			return "", errors.New("group rates changed")
+		}
 		return b.findMediaKey(ctx, verified, group, true, true)
 	}
 	raw, status, err = b.sub2Request(ctx, http.MethodPost, "/api/v1/keys", user.BearerToken, map[string]any{"name": name, "group_ids": []int64{group}})
@@ -233,7 +240,11 @@ func (b *Bridge) handleMedia(w http.ResponseWriter, r *http.Request) {
 		mediaError(w, http.StatusUnauthorized, "请从账户工作台重新进入聊天")
 		return
 	}
-	routes := b.catalog.mediaRoutes(r.Context(), user.AllGroupIDs)
+	routes := b.catalog.mediaRoutes(r.Context(), user.AllGroupIDs, user.rates)
+	if routes == nil {
+		mediaError(w, 503, "模型目录暂不可用")
+		return
+	}
 	path := strings.TrimPrefix(r.URL.Path, "/media")
 	if r.Method == http.MethodGet && (path == "/v1/models" || path == "/v1/model/info" || path == "/v1/videos/models") {
 		names := make([]string, 0, len(routes))
@@ -268,7 +279,7 @@ func (b *Bridge) handleMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == "POST" && (path == "/v1/images/edits/check" || path == "/v1/images/edits") {
-		if !user.Images || b.catalog.mediaRoutes(r.Context(), []int64{53})["gpt-image-2"].group != 53 {
+		if !user.Images || b.catalog.mediaRoutes(r.Context(), []int64{53}, user.rates)["gpt-image-2"].group != 53 {
 			http.Error(w, "editing unavailable", 403)
 			return
 		}

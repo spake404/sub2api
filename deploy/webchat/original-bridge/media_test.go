@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebChatMediaRouting(t *testing.T) {
@@ -69,7 +70,7 @@ func TestWebChatMediaRouting(t *testing.T) {
 		v1Proxy:    httputil.NewSingleHostReverseProxy(origin),
 		mediaToken: "internal-test-token",
 		mediaKeys:  mediaKeyCache{keys: make(map[mediaKeyID]string)},
-		catalog:    &ModelCatalog{groups: map[int64]*GroupCatalogEntry{55: {ID: 55, MediaModels: map[string]string{"gpt-image-2.5-flare": "image", "seedance-2.5-720p": "video", nanoBananaPro: mediaKind("gemini", nanoBananaPro, false)}}}},
+		catalog:    &ModelCatalog{loadedAt: time.Now(), groups: map[int64]*GroupCatalogEntry{55: {ID: 55, MediaModels: map[string]string{"gpt-image-2.5-flare": "image", "seedance-2.5-720p": "video", nanoBananaPro: mediaKind("gemini", nanoBananaPro, false)}}}},
 		users:      map[string]UserRecord{"qa@example.test": {UserID: 1, BearerToken: "site-session", AllGroupIDs: []int64{55}}},
 	}
 	cases := []struct {

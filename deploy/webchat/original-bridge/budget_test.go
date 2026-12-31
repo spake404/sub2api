@@ -131,7 +131,7 @@ func TestParallelSSE(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"data":{"id":%d,"email":"fake@test"}}`, id)
 		case "/api/v1/groups/available":
-			io.WriteString(w, `{"data":[{"id":53,"status":"active"},{"id":54,"status":"active"}]}`)
+			io.WriteString(w, `{"data":[{"id":53,"status":"active","effective_rate_multiplier":1},{"id":54,"status":"active","effective_rate_multiplier":1}]}`)
 		case "/api/v1/keys":
 			if r.Method != "GET" {
 				t.Error("unexpected key mutation")

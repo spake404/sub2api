@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 )
@@ -38,17 +37,25 @@ func (b *Bridge) forget(id string) {
 	b.users[id].read.clear()
 	delete(b.users, id)
 }
-func (b *Bridge) saveUser(rec UserRecord) {
+func (b *Bridge) saveSelection(rec UserRecord, model string, groupID int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	old, ok := b.users[rec.Device]
 	if !ok || old.Callback != rec.Callback || old.BearerToken != rec.BearerToken {
-		return
+		return false
 	}
 	old.read.clear()
-	old.SelectedGroupID = rec.SelectedGroupID
-	old.ModelGroups = maps.Clone(rec.ModelGroups)
+	// Merge just this choice with any other POST that finished after validation.
+	if model == "" {
+		old.SelectedGroupID = groupID
+	} else {
+		if old.ModelGroups == nil {
+			old.ModelGroups = make(map[string]int64)
+		}
+		old.ModelGroups[model] = groupID
+	}
 	b.users[rec.Device] = old
+	return true
 }
 func current(r *http.Request) UserRecord { v, _ := r.Context().Value(authCtx{}).(UserRecord); return v }
 func (b *Bridge) authority(ctx context.Context, rec UserRecord, withGroups bool) (UserRecord, int) {
@@ -76,31 +83,24 @@ func (b *Bridge) authority(ctx context.Context, rec UserRecord, withGroups bool)
 		return rec, 401
 	}
 	if withGroups {
-		groups, err := b.fetchAvailableGroups(ctx, rec.BearerToken)
-		if err == errPanelLimit {
-			return rec, 429
+		groups, status := b.fetchAvailableGroups(ctx, rec.BearerToken)
+		if status != 200 {
+			return rec, status
 		}
-		if err != nil {
-			return rec, 503
-		}
+		// Immutable for this authority snapshot, including coalesced device reads.
+		rec.rates = make(map[int64]float64, len(groups))
+		// Preserve explicit selections so a revoked group returns 403.
 		rec.groups = groups
 		rec.AllGroupIDs = nil
 		rec.Images = false
 		for _, g := range groups {
 			if g.ID > 0 && g.Status == "active" {
+				rec.rates[g.ID] = *g.EffectiveRate
 				rec.AllGroupIDs = append(rec.AllGroupIDs, g.ID)
 				if g.ID == 53 && g.Images {
 					rec.Images = true
 				}
 			}
-		}
-		for model, id := range rec.ModelGroups {
-			if !slices.Contains(rec.AllGroupIDs, id) {
-				delete(rec.ModelGroups, model)
-			}
-		}
-		if !slices.Contains(rec.AllGroupIDs, rec.SelectedGroupID) {
-			rec.SelectedGroupID = 0
 		}
 	}
 	return rec, 200

@@ -204,7 +204,7 @@ func (r *RegionalAuthReader) GetByKey(ctx context.Context, key string) (*APIKey,
 				return nil, ErrAPIKeyNotFound
 			}
 		}
-		if doc.APIKeyMultiGroupEnabled != nil && !*doc.APIKeyMultiGroupEnabled {
+		if webChatBinding(auth) || (doc.APIKeyMultiGroupEnabled != nil && !*doc.APIKeyMultiGroupEnabled) {
 			auth, err = primaryGroupOnly(auth)
 			if err != nil {
 				return nil, ErrAPIKeyNotFound

@@ -47,6 +47,10 @@ func TestRegionalAuthLocalReplacementRevocationAndRestore(t *testing.T) {
 	_, err = svc.GetByKey(ctx, "sk-regional-test-secret")
 	require.ErrorIs(t, err, ErrRegionalAuthUnavailable)
 	record := authTestRecord()
+	record.APIKey.Name = "WebChat (Auto) [3]"
+	fallback := int64(4)
+	record.APIKey.Group.FallbackGroupID = &fallback
+	record.APIKey.Group.FallbackGroupIDOnInvalidRequest = &fallback
 	record.APIKey.ModelMapping = map[string]string{"gpt-6.1-sol": "gpt-5.6-sol"}
 	record.APIKey.ReasoningEffort = "high"
 	payload, err := ExportRegionalAuth(ctx, regionalAuthSourceStub{records: []RegionalAuthRecord{record}}, []int64{2}, lookup)
@@ -56,6 +60,11 @@ func TestRegionalAuthLocalReplacementRevocationAndRestore(t *testing.T) {
 	require.NotContains(t, string(payload), "private@example.test")
 	now := time.Now()
 	require.NoError(t, replica.Publish(ctx, "test", 1, now, now.Add(time.Minute), payload))
+	regionalKey, err := svc.GetRegionalByKey(ctx, record.APIKey.Key)
+	require.NoError(t, err)
+	require.Nil(t, regionalKey.Group.FallbackGroupID)
+	require.Nil(t, regionalKey.Group.FallbackGroupIDOnInvalidRequest)
+	require.Equal(t, int64(3), regionalKey.PrimaryOnlyGroupID())
 	key, err := svc.GetByKey(ctx, record.APIKey.Key)
 	require.NoError(t, err)
 	require.Equal(t, []string{"forbidden-model"}, key.User.UserGroupDeniedModels)

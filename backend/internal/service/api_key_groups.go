@@ -118,7 +118,7 @@ func (s *APIKeyService) PinAPIKeyGroup(ctx context.Context, key *APIKey, id int6
 	if err != nil {
 		return nil, err
 	}
-	if !enabled {
+	if !enabled || webChatBinding(key) {
 		return primaryGroupOnly(selected)
 	}
 	return selected, nil

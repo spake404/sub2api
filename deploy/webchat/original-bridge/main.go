@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -33,6 +34,7 @@ const (
 type UserRecord struct {
 	LogoutRef        string
 	groups           []availableGroupDTO
+	rates            map[int64]float64
 	read             *readState
 	Device, Callback string
 	Until            int64
@@ -258,32 +260,32 @@ func (b *Bridge) sub2Request(ctx context.Context, method, path, bearer string, b
 var errPanelLimit = errors.New("panel rate limited")
 
 type availableGroupDTO struct {
-	Status         string  `json:"status"`
-	Images         bool    `json:"allow_image_generation"`
-	ID             int64   `json:"id"`
-	Name           string  `json:"name"`
-	Platform       string  `json:"platform"`
-	RateMultiplier float64 `json:"rate_multiplier"`
+	Status        string   `json:"status"`
+	Images        bool     `json:"allow_image_generation"`
+	ID            int64    `json:"id"`
+	Name          string   `json:"name"`
+	Platform      string   `json:"platform"`
+	EffectiveRate *float64 `json:"effective_rate_multiplier"`
 }
 
-func (b *Bridge) fetchAvailableGroups(ctx context.Context, bearer string) ([]availableGroupDTO, error) {
-	raw, code, err := b.sub2Request(ctx, http.MethodGet, "/api/v1/groups/available", bearer, nil)
-	if err != nil {
-		return nil, err
-	}
-	if code != http.StatusOK {
-		if code == 429 {
-			return nil, errPanelLimit
-		}
-		return nil, fmt.Errorf("groups/available status %d", code)
+func (b *Bridge) fetchAvailableGroups(ctx context.Context, bearer string) ([]availableGroupDTO, int) {
+	raw, code, err := b.sub2Request(ctx, http.MethodGet, "/api/v1/groups/available?include_rates=1", bearer, nil)
+	switch code {
+	case 401, 403, 429:
+		return nil, code
 	}
 	var resp struct {
 		Data []availableGroupDTO `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, err
+	if err != nil || code != 200 || json.Unmarshal(raw, &resp) != nil || resp.Data == nil {
+		return nil, 503
 	}
-	return resp.Data, nil
+	for _, g := range resp.Data {
+		if g.ID <= 0 || g.Status == "" || g.EffectiveRate == nil || *g.EffectiveRate < 0 {
+			return nil, 503
+		}
+	}
+	return resp.Data, 200
 }
 
 // A group-scoped key is never rebound while an earlier reply is streaming.
@@ -297,6 +299,9 @@ func (b *Bridge) chatKey(ctx context.Context, rec UserRecord, gid int64) (int64,
 	}
 	if !slices.Contains(current.AllGroupIDs, gid) {
 		return 0, "", 403
+	}
+	if rec.rates != nil && !maps.Equal(rec.rates, current.rates) {
+		return 0, "", 503
 	}
 	return b.findChatKey(ctx, current, gid, false)
 }
@@ -312,7 +317,7 @@ func (b *Bridge) findChatKey(ctx context.Context, current UserRecord, gid int64,
 	}
 	raw, status, err := b.sub2Request(ctx, "GET", "/api/v1/keys?page=1&page_size=100&search="+url.QueryEscape(name), current.BearerToken, nil)
 	var list struct{ Data struct{ Items []chatKey } }
-	if status == 403 || status == 429 {
+	if status == 401 || status == 403 || status == 429 {
 		return 0, "", status
 	}
 	if err != nil || status != 200 || json.Unmarshal(raw, &list) != nil || list.Data.Items == nil {
@@ -339,11 +344,14 @@ func (b *Bridge) findChatKey(ctx context.Context, current UserRecord, gid int64,
 		if !slices.Contains(verified.AllGroupIDs, gid) {
 			return 0, "", 403
 		}
+		if current.rates != nil && !maps.Equal(current.rates, verified.rates) {
+			return 0, "", 503
+		}
 		return b.findChatKey(ctx, verified, gid, true)
 	}
 	raw, status, err = b.sub2Request(ctx, "POST", "/api/v1/keys", current.BearerToken, map[string]any{"name": name, "group_ids": []int64{gid}})
 	var created struct{ Data chatKey }
-	if status == 403 || status == 429 {
+	if status == 401 || status == 403 || status == 429 {
 		return 0, "", status
 	}
 	if err != nil || status/100 != 2 || json.Unmarshal(raw, &created) != nil || created.Data.Name != name || !valid(created.Data) {
@@ -510,7 +518,7 @@ func (b *Bridge) handleGroupsList(w http.ResponseWriter, r *http.Request) {
 			ID:             g.ID,
 			Name:           g.Name,
 			Platform:       g.Platform,
-			RateMultiplier: g.RateMultiplier,
+			RateMultiplier: rec.rates[g.ID],
 			ModelCount:     mc,
 		})
 	}
@@ -526,8 +534,7 @@ func (b *Bridge) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	sess, ok := b.verifySession(r)
-	_ = sess
+	_, ok := b.verifySession(r)
 	if !ok {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
@@ -552,12 +559,10 @@ func (b *Bridge) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec := current(r)
-	rec.Email = sess.Email
-	rec.AllGroupIDs = allIDs
-	rec.SelectedGroupID = req.GroupID
-	rec.UpdatedAt = time.Now()
-	b.saveUser(rec)
+	if !b.saveSelection(current(r), "", req.GroupID) {
+		http.Error(w, "session changed", 401)
+		return
+	}
 
 	targetGroupIDs := allIDs
 	if req.GroupID > 0 {
@@ -580,34 +585,23 @@ func (b *Bridge) handleModelGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := current(r)
-	userRates := map[int64]float64{}
-	if bearer := extractBearer(r); bearer != "" {
-		if pRaw, pCode, pErr := b.sub2Request(r.Context(), http.MethodGet, "/api/v1/model-plaza", bearer, nil); pErr == nil && pCode == http.StatusOK {
-			var plazaResp struct {
-				Data struct {
-					Groups []struct {
-						ID                 int64    `json:"id"`
-						RateMultiplier     float64  `json:"rate_multiplier"`
-						UserRateMultiplier *float64 `json:"user_rate_multiplier"`
-					} `json:"groups"`
-				} `json:"data"`
-			}
-			if json.Unmarshal(pRaw, &plazaResp) == nil && len(plazaResp.Data.Groups) > 0 {
-				for _, pg := range plazaResp.Data.Groups {
-
-					if pg.UserRateMultiplier != nil && *pg.UserRateMultiplier > 0 {
-						userRates[pg.ID] = *pg.UserRateMultiplier
-					} else if pg.RateMultiplier > 0 {
-						userRates[pg.ID] = pg.RateMultiplier
-					}
-				}
-			}
-		}
+	modelsMap := b.catalog.ModelGroupsMap(r.Context(), rec.AllGroupIDs, rec.rates)
+	if modelsMap == nil {
+		http.Error(w, "catalog unavailable", 503)
+		return
 	}
-	modelsMap := b.catalog.ModelGroupsMap(r.Context(), rec.AllGroupIDs, userRates)
-	selected := rec.ModelGroups
+	selected := maps.Clone(rec.ModelGroups)
 	if selected == nil {
 		selected = map[string]int64{}
+	}
+	// The legacy global picker is still an explicit choice. Surface it to
+	// clients which only inspect selected_groups.
+	if rec.SelectedGroupID > 0 {
+		for model := range modelsMap {
+			if selected[model] == 0 {
+				selected[model] = rec.SelectedGroupID
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -622,8 +616,7 @@ func (b *Bridge) handleModelGroupSelect(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	sess, ok := b.verifySession(r)
-	_ = sess
+	_, ok := b.verifySession(r)
 	if !ok {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
@@ -643,19 +636,10 @@ func (b *Bridge) handleModelGroupSelect(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "group not available", 403)
 		return
 	}
-	if rec.ModelGroups == nil {
-		rec.ModelGroups = map[string]int64{}
+	if !b.saveSelection(current(r), req.Model, req.GroupID) {
+		http.Error(w, "session changed", 401)
+		return
 	}
-	if req.Model != "" {
-		rec.ModelGroups[req.Model] = req.GroupID
-	}
-	rec.Email = sess.Email
-	if len(allIDs) > 0 {
-		rec.AllGroupIDs = allIDs
-	}
-	rec.SelectedGroupID = req.GroupID
-	rec.UpdatedAt = time.Now()
-	b.saveUser(rec)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -666,11 +650,7 @@ func (b *Bridge) handleModelGroupSelect(w http.ResponseWriter, r *http.Request) 
 }
 
 func (b *Bridge) handleV1Models(w http.ResponseWriter, r *http.Request, rec UserRecord) {
-	groupIDs := rec.AllGroupIDs
-	if len(groupIDs) == 0 && rec.SelectedGroupID > 0 {
-		groupIDs = []int64{rec.SelectedGroupID}
-	}
-	models := b.catalog.ModelsForGroups(r.Context(), groupIDs)
+	models := b.catalog.ModelsForGroups(r.Context(), rec.AllGroupIDs)
 	if models == nil {
 		models = []string{}
 	}
@@ -719,7 +699,12 @@ func (b *Bridge) handleV1Proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		{
-			groups := b.catalog.ModelGroupsMap(r.Context(), rec.AllGroupIDs, nil)[chatReq.Model]
+			options := b.catalog.ModelGroupsMap(r.Context(), rec.AllGroupIDs, rec.rates)
+			if options == nil {
+				http.Error(w, "catalog unavailable", 503)
+				return
+			}
+			groups := options[chatReq.Model]
 			if len(groups) == 0 {
 				http.Error(w, "model unavailable", 403)
 				return
@@ -908,6 +893,15 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		go b.watch(ctx, cancel, current(r))
 		r = r.WithContext(ctx)
+	}
+
+	// Never list models or commit a selection against an expired snapshot.
+	switch r.URL.Path {
+	case "/sub2api/groups", "/sub2api/group", "/sub2api/model-group", "/api/models", "/api/models/base", "/v1/models":
+		if !b.catalog.ensureFresh(r.Context()) {
+			http.Error(w, "catalog unavailable", 503)
+			return
+		}
 	}
 
 	switch {

@@ -364,6 +364,30 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 	for i := range groups {
 		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
 	}
+	// Reuse the authenticated group read and its RPM budget. Missing prices
+	// must be distinguishable from zero, including during rolling upgrades.
+	if c.Query("include_rates") == "1" {
+		c.Header("Cache-Control", "no-store")
+		rates, err := h.apiKeyService.GetUserGroupRates(c.Request.Context(), subject.UserID)
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "Group rates unavailable")
+			return
+		}
+		type pricedGroup struct {
+			dto.Group
+			EffectiveRate float64 `json:"effective_rate_multiplier"`
+		}
+		priced := make([]pricedGroup, 0, len(out))
+		for _, g := range out {
+			rate := g.RateMultiplier
+			if override, ok := rates[g.ID]; ok && override >= 0 {
+				rate = override
+			}
+			priced = append(priced, pricedGroup{Group: g, EffectiveRate: rate})
+		}
+		response.Success(c, priced)
+		return
+	}
 	response.Success(c, out)
 }
 

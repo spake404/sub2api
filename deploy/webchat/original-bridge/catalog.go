@@ -133,7 +133,7 @@ func (c *ModelCatalog) refresh(ctx context.Context) {
 		var rate float64
 		var mediaEnabled, openAIVideos bool
 		if err := rows.Scan(&id, &name, &platform, &rate, &allowJSON, &agAllowJSON, &mappingJSON, &rateLimitsJSON, &mediaEnabled, &openAIVideos); err != nil {
-			continue
+			return
 		}
 		entry, ok := next[id]
 		if !ok {
@@ -204,6 +204,9 @@ func (c *ModelCatalog) refresh(ctx context.Context) {
 		}
 	}
 
+	if rows.Err() != nil {
+		return
+	}
 	for id, entry := range next {
 		if allowEnabled[id] {
 			allowed := map[string]bool{}
@@ -235,13 +238,24 @@ func (c *ModelCatalog) refresh(ctx context.Context) {
 	c.mu.Unlock()
 }
 
-func (c *ModelCatalog) ensureFresh(ctx context.Context) {
+func (c *ModelCatalog) ensureFresh(ctx context.Context) bool {
 	c.mu.RLock()
-	stale := time.Since(c.loadedAt) > 20*time.Second || len(c.groups) == 0
+	stale := time.Since(c.loadedAt) > 20*time.Second
 	c.mu.RUnlock()
 	if stale {
 		c.refresh(ctx)
+		c.mu.RLock()
+		defer c.mu.RUnlock()
+		return time.Since(c.loadedAt) <= 20*time.Second
 	}
+	return true
+}
+
+func (g *GroupCatalogEntry) effectiveRate(rates map[int64]float64) float64 {
+	if rate, ok := rates[g.ID]; ok && rate >= 0 {
+		return rate
+	}
+	return g.RateMultiplier
 }
 
 func (c *ModelCatalog) Group(ctx context.Context, id int64) (*GroupCatalogEntry, bool) {
@@ -275,7 +289,9 @@ func (c *ModelCatalog) ModelsForGroups(ctx context.Context, groupIDs []int64) []
 }
 
 func (c *ModelCatalog) ModelGroupsMap(ctx context.Context, groupIDs []int64, userRates map[int64]float64) map[string][]ModelGroupOption {
-	c.ensureFresh(ctx)
+	if !c.ensureFresh(ctx) {
+		return nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	out := map[string][]ModelGroupOption{}
@@ -289,15 +305,11 @@ func (c *ModelCatalog) ModelGroupsMap(ctx context.Context, groupIDs []int64, use
 		if !ok || len(g.Models) == 0 {
 			continue
 		}
-		rate := g.RateMultiplier
-		if ur, has := userRates[g.ID]; has && ur > 0 {
-			rate = ur
-		}
 		opt := ModelGroupOption{
 			ID:             g.ID,
 			Name:           g.Name,
 			Platform:       g.Platform,
-			RateMultiplier: rate,
+			RateMultiplier: g.effectiveRate(userRates),
 		}
 		for _, m := range g.Models {
 			out[m] = append(out[m], opt)

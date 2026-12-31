@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"os"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 
@@ -51,12 +54,33 @@ func primaryGroupOnly(key *APIKey) (*APIKey, error) {
 			break
 		}
 	}
+	if webChatBinding(key) {
+		copyKey.primaryOnlyGroupID = *key.GroupID
+	}
 	copyKey.GroupIDs = []int64{*key.GroupID}
 	group := *key.Group
 	group.FallbackGroupID = nil
 	group.FallbackGroupIDOnInvalidRequest = nil
 	copyKey.Group = &group
 	return &copyKey, nil
+}
+
+// Only narrow an already authenticated, single-group binding. The stored
+// key name cannot grant access to a group or override a request ACL.
+func webChatBinding(key *APIKey) bool {
+	if key == nil || key.GroupID == nil || *key.GroupID <= 0 || len(key.GroupIDs) > 1 || (len(key.GroupIDs) == 1 && key.GroupIDs[0] != *key.GroupID) {
+		return false
+	}
+	id := strconv.FormatInt(*key.GroupID, 10)
+	if key.Name == "WebChat Media ("+id+")" {
+		return true
+	}
+	suffix := " [" + id + "]"
+	if !strings.HasSuffix(key.Name, suffix) {
+		return false
+	}
+	prefix := strings.TrimSpace(os.Getenv("WEBCHAT_KEY_NAME"))
+	return key.Name == "WebChat (Auto)"+suffix || (prefix != "" && key.Name == prefix+suffix)
 }
 
 func (s *APIKeyService) applyGroupPolicy(ctx context.Context, key *APIKey) (*APIKey, error) {
@@ -67,7 +91,7 @@ func (s *APIKeyService) applyGroupPolicy(ctx context.Context, key *APIKey) (*API
 	if err != nil {
 		return nil, err
 	}
-	if enabled {
+	if enabled && !webChatBinding(key) {
 		return key, nil
 	}
 	return primaryGroupOnly(key)

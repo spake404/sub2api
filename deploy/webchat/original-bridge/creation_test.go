@@ -37,7 +37,7 @@ func TestPostgresKeyCreation(t *testing.T) {
 				case "/api/v1/auth/webchat/session":
 					fmt.Fprint(w, `{"data":{"id":7,"email":"fixture@example.invalid"}}`)
 				case "/api/v1/groups/available":
-					fmt.Fprint(w, `{"data":[{"id":53,"status":"active","allow_image_generation":true},{"id":54,"status":"active"}]}`)
+					fmt.Fprint(w, `{"data":[{"id":53,"status":"active","effective_rate_multiplier":1,"allow_image_generation":true},{"id":54,"status":"active","effective_rate_multiplier":1}]}`)
 				case "/api/v1/keys":
 					if r.Method == "GET" {
 						if n := lookups.Add(1); n <= 2 {
