@@ -37,3 +37,6 @@ deploy/webchat/**/*.py text eol=lf
 deploy/web-chat/*.patch text eol=lf
 deploy/web-chat/*.sh text eol=lf
 deploy/web-chat/*.mjs text eol=lf
+
+deploy/web-chat/**/*.mjs text eol=lf
+deploy/web-chat/**/*.py text eol=lf

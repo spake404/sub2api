@@ -1,0 +1,59 @@
+# 与 ../docker-compose.yml 合并。镜像须已装入同版补丁，凭据文件由部署方提供。
+services:
+  sub2api:
+    image: "${WEB_CHAT_MAIN_IMAGE:?需要包含工作台静态资源的主站镜像}"
+    labels:
+      webchat.unified: "true"
+    networks:
+      - web-chat-private
+    secrets:
+      - web-chat-provider
+    environment:
+      WEB_CHAT_ENABLED: "true"
+      WEB_CHAT_OPEN_WEBUI_ORIGIN: http://web-chat:8080
+      WEB_CHAT_PROVIDER_FILE: /run/secrets/web-chat-provider
+      WEB_CHAT_KEY_MODE: "${WEB_CHAT_KEY_MODE:-manual}"
+      WEB_CHAT_REMEMBER_GROUP: "${WEB_CHAT_REMEMBER_GROUP:-false}"
+      WEB_CHAT_HISTORY_SCOPE: "${WEB_CHAT_HISTORY_SCOPE:-key}"
+      WEB_CHAT_EXTENDED_SYNC: "${WEB_CHAT_EXTENDED_SYNC:-false}"
+      WEB_CHAT_MEDIA_ENABLED: "${WEB_CHAT_MEDIA_ENABLED:-false}"
+  web-chat:
+    image: "${WEB_CHAT_UI_IMAGE:?需要打补丁的 Open WebUI 0.13.5 镜像}"
+    networks:
+      - web-chat-private
+    volumes:
+      - web-chat:/app/backend/data
+    environment:
+      DATA_DIR: /app/backend/data/web-chat
+      WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
+      WEBUI_AUTH: "true"
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: X-Sub2-Email
+      ENABLE_LOGIN_FORM: "false"
+      ENABLE_SIGNUP: "false"
+      DEFAULT_USER_ROLE: user
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      BYPASS_MODEL_ACCESS_CONTROL: "true"
+      BYPASS_ADMIN_ACCESS_CONTROL: "false"
+      ENABLE_ADMIN_WORKSPACE_CONTENT_ACCESS: "false"
+      ENABLE_ADMIN_CHAT_ACCESS: "false"
+      ENABLE_ADMIN_EXPORT: "false"
+      ENABLE_ADMIN_ANALYTICS: "false"
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      ENABLE_IMAGE_PROMPT_GENERATION: "false"
+      ENABLE_VIDEO_GENERATION: "false"
+      WEB_CHAT_MEDIA_ENABLED: "${WEB_CHAT_MEDIA_ENABLED:-false}"
+      ENABLE_IMAGE_GENERATION: "${WEB_CHAT_MEDIA_ENABLED:-false}"
+      ENABLE_IMAGE_EDIT: "${WEB_CHAT_MEDIA_ENABLED:-false}"
+networks:
+  web-chat-private:
+    internal: true
+volumes:
+  web-chat: {}
+secrets:
+  web-chat-provider:
+    file: "${WEB_CHAT_PROVIDER_PATH:?需要独立的服务端凭据文件路径}"

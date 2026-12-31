@@ -1,0 +1,8 @@
+# 与既有双桥基础定义及 ../webchat/compose.override.yml 合并，沿用原卷和原入口。
+services:
+  sub2api:
+    environment:
+      WEB_CHAT_ENABLED: "false"
+      WEB_CHAT_MEDIA_ENABLED: "false"
+    labels:
+      webchat.legacy: "true"

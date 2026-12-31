@@ -2,7 +2,7 @@
 
 ## 本分支的启用方式
 
-内置工作台默认关闭。旧版 `deploy/webchat/` 与 `/api/v1/auth/webchat/{session,logout}` 保留。此分支未修改主镜像、Compose、安装器或线上配置，需在隔离构建环境安装主站前端锁定依赖，再运行 `bash deploy/web-chat/build.sh <全新输出目录>`。将输出作为主站嵌入资源的 `dist/chat/` 子目录。先构建主站，再放入工作台，避免主站构建清空目录。构建脚本会从主站打包 `webChatSync.ts` 及 `tokenRefresh.ts`。
+内置工作台默认关闭。旧版 `deploy/webchat/` 与 `/api/v1/auth/webchat/{session,logout}` 保留。此分支仅新增可选 Compose 覆盖，不改默认镜像、基础 Compose、安装器或线上配置，需在隔离构建环境安装主站前端锁定依赖，再运行 `bash deploy/web-chat/build.sh <全新输出目录>`。将输出作为主站嵌入资源的 `dist/chat/` 子目录。先构建主站，再放入工作台，避免主站构建清空目录。构建脚本会从主站打包 `webChatSync.ts` 及 `tokenRefresh.ts`。
 
 仅在准备好独立 Open WebUI 0.13.5、可信身份头和私有模型连接后，设置 `WEB_CHAT_ENABLED=true`、`WEB_CHAT_OPEN_WEBUI_ORIGIN` 与至少 32 字符的 `WEB_CHAT_PROVIDER_SECRET` 或对应的 `WEB_CHAT_PROVIDER_FILE`。可用 `WEB_CHAT_SOCKET` 指定 Unix 套接字。私有模型连接指向主站 `/api/v1/web-chat/v1`，必须转发可信用户邮箱。保留 HTTPS 同源入口及 WebSocket 升级头。独立实例与旧桥不能同时接管同一站点的 `/chat/`。
 
@@ -33,9 +33,6 @@
 上传图片优先，其次仅在当前父链内回看最多八轮。只支持本地 `DATA_DIR/uploads` 下本人所有且 SHA-256 匹配的 PNG、JPEG、WebP，最多四张，每张最多 20 MiB 和 2500 万像素，总计最多 24 MiB。网关回调限制 32 MiB。尺寸可选自动、1024×1024、1024×1536、1536×1024。编辑先保存未完成回复，再校验属主、分支与分组倍率。所有 Python 工作进程必须共享支持原子排他创建的持久 `DATA_DIR/webchat-edit-claims`。同一用户、会话和回复只能提交一次，识题失败不绘图，写入超时或失败不自动重放。发生 409 或结果不明时先核对历史与用量。新建回复属于新请求。
 
 在隔离的打补丁源码上运行 `node deploy/web-chat/tests/media.mjs <源码目录>` 和 `python deploy/web-chat/tests/image_edit.py <源码目录>`。前者需要主站前端依赖，后者需要 0.13.5 Slim 依赖，使用临时 SQLite 和模拟上游。验证补丁时使用 `git apply --check --unidiff-zero`。
-
-第四阶段双模式部署应让旧桥和内置模式使用独立入口、历史库、上传卷与服务凭据，切换时只保留一个入口接管同域路径。迁移前按用户及密钥作用域核对身份映射，在副本演练会话父链、附件属主与哈希、输出引用和防重记录迁移。核对计数与抽样读取后再切换，回退保留两套数据，不重放历史生成请求。
-
 
 ## 授权、模型和计费
 
@@ -73,3 +70,72 @@ Sub2 登录桥只接受角色为 user 的工作台会话，主站管理员也不
 工作台构建会将 deploy/web-chat/custom.css 打包到 /chat/static/custom.css。主窗口消息与输入字号为 1.0625rem，模型按钮为 1rem，遵循用户的文字缩放设置。模型选定后显示名称与当前分组倍率，完整分组和密钥信息保留在分组菜单中。窄屏把媒体工具与模型操作拆行，避免遮挡。
 
 图像开关仅在站点、账号权限与当前模型均允许时可用。默认安装不附带专属图片服务，未开放时显示禁用开关。视频入口保持暂未开放。启用并提交图片请求后会进入主站网关。
+
+## 第四阶段部署与回退手册
+
+### 单域只选一个入口
+
+| 模式 | 主站 | 同域 HTTPS 的唯一 `/chat/` 规则 | 数据 |
+| --- | --- | --- | --- |
+| A 独立双桥 | `compose.legacy.yml` 强制 `WEB_CHAT_ENABLED=false` | 剥离前缀给原桥 3081，编辑桥 3082 只走内网 | 保留原 WebUI 卷、原桥签名目录及原有六个只读 Python 挂载 |
+| B 内置工作台 | `compose.unified.yml` 显式 `WEB_CHAT_ENABLED=true` | 保留前缀给主站，移除旧桥匹配，支持长连接、流式和 WebSocket | 项目独立命名卷 `web-chat`，挂到 `/app/backend/data`，其下 `web-chat/` 为 DATA_DIR |
+
+以下命令从仓库根目录执行，仅生成和检查配置。使用支持 `!override` 的 Compose v2。先在私有环境核清旧卷实际名称 `OLD_VOLUME` 和项目名，禁止把 B 卷别名或绑定到原卷。不得把渲染结果发往日志、聊天或公共文件。代理负责人先检查生效规则，每条接管规则传一个 `--route`，包括默认转发和重叠的路径规则。脚本检查声明与 Compose 的一致性，不能自动读取外部代理。没有明确入口、存在两个入口或两个覆盖文件叠加都要停止。
+
+```bash
+set -eo pipefail
+d=deploy/web-chat
+# A 同项目时 OLD_BASE 是已有双桥定义，WEBCHAT_WORK_DIR 指向原构建目录。
+docker compose -f deploy/docker-compose.yml -f "$OLD_BASE" -f deploy/webchat/compose.override.yml \
+  -f "$d/compose.legacy.yml" config --format json |
+  python "$d/check_mode.py" --route legacy --legacy-volume "$OLD_VOLUME"
+# B 使用同一主站项目，单独替换覆盖清单。
+docker compose -f deploy/docker-compose.yml -f "$d/compose.unified.yml" config --format json |
+  python "$d/check_mode.py" --route unified --legacy-volume "$OLD_VOLUME"
+```
+
+A 的服务定义、签名材料、挂载与网络依照 [旧版说明](../deploy/webchat/README.md)。旧桥独立项目时仅在主站使用 legacy 覆盖，另行在旧项目核对三个服务、端口、六项 Python 挂载及卷。不要用 `--remove-orphans`。B 同一内部网络只容许主站和专用实例，禁止外部访问 WebUI 和主站私有回调。切换前清除客户端带入的受信身份头。模板保留主站原网络，另加内部网络，不发布 WebUI 端口。
+
+B 需要先设置以下变量。
+
+- `WEB_CHAT_MAIN_IMAGE` 为已内嵌同版静态资源的主站镜像，`WEB_CHAT_UI_IMAGE` 为包含上述三项后端补丁的专用 0.13.5 镜像。使用锁定版本，镜像入口须支持 `WEBUI_SECRET_KEY_FILE`。先在新卷内准备可写的数据目录，首次空库启动前确认私有管理员初始化方案，勿让首位业务用户成为管理员。
+- `WEB_CHAT_PROVIDER_PATH` 指向独立只读服务凭据文件，至少 32 字符。仅主站挂载，私有连接在管理面另配，不复用旧桥令牌。WebUI 签名文件单独持久化。核实持久配置没有覆盖五项管理员限制和自动标题、标签、追问、自动补全四项关闭值。搜索、检索、图片提示改写和视频也关闭。
+- 默认 `manual`、`key`、记忆与扩展同步及媒体关闭。需要完整扩展时可设 `WEB_CHAT_KEY_MODE=hybrid` 或 `auto`、`WEB_CHAT_REMEMBER_GROUP=true`、`WEB_CHAT_HISTORY_SCOPE=user`、`WEB_CHAT_EXTENDED_SYNC=true`。建议文本稳定后再用 `WEB_CHAT_MEDIA_ENABLED=true` 同步开启两端并复查媒体权限。迁移历史必须使用 `user`。
+
+### 只读预检与离线导出
+
+仅支持可信、已停写且已完成 SQLite checkpoint 的 0.13.5 快照（Alembic `5e7a2c9d4b13`）。用 Python 3.11+ 在隔离环境运行，源快照只读挂载，目标父目录独占可写。不要将主站数据库、生产卷或真实凭据挂入演练。映射表须由操作者逐人确认，例如 `{"user@example.invalid":42}`。目标账号是 `u42@chat.example.com`，WebUI 内部用户 ID 不变。新库写入绝对附件路径，容器内演练需把空白专用卷挂到与最终运行相同的路径。禁止把 Windows 演练库直接拷到 Linux 使用。
+
+```bash
+args=(--source-data-dir /snapshot --target-data-dir /app/backend/data/web-chat --user-map /input/map.json)
+python deploy/web-chat/migrate_history.py "${args[@]}" --dry-run
+python deploy/web-chat/migrate_history.py "${args[@]}" --apply
+python deploy/web-chat/migrate_history.py "${args[@]}" --verify
+```
+
+- 默认预检，无写入。只对不存在的目标目录执行创建，拒绝源目标重叠、活动日志、错误版本、重复 UID、缺失或停用身份、目标邮箱冲突、非普通用户、父链断裂、越权引用和哈希不符。用户表和认证表同步映射，密码字段不可登录。未映射用户按数量报告并过滤。共享会话或文件夹会话需单独审查，遇到即停止。
+- 仅复制所属聊天、消息、附件关联、文件记录和本地上传原件，按 `meta.file_hash` 校验 SHA-256。复制全部 `webchat-edit-claims` 标记，保留防重依据。不搬旧密码、会话、权限、连接、笔记等其他业务数据。内存中重建预期库，预留足够内存和磁盘。保管脱敏计数、源库摘要和快照文件清单。
+- 首次创建自动校验，重复 `--apply` 仅复核。启动前单独 `--verify` 逐表、逐文件核对，启动后的运行库会产生新数据，不再视为原始副本。失败目录隔离留查，另选全新目录重演，绝不覆盖、合并或自动清理旧库。
+
+### 升级、观察和回退
+
+1. 记录 A 的镜像摘要、项目名、反代配置、卷名、挂载、签名文件及权限，备份并验证还原。先以关闭内置入口的主站验证原桥登录与注销，再准备 B 的镜像、专用网络、卷和配置。用合成副本完成演练。正式切换需另行批准。
+2. 维护窗口冻结入口写入，排空生成请求与 WebSocket，保留结果未明的请求编号。停旧 WebUI 写入，固定一致性快照，检查文件清单，按需迁移并复核。启动 B 专用实例并检查内网健康、模型目录和权限。维护期间按通过检查的 B 清单仅重建工作台和主站服务，原子切换唯一反代，核实后解除维护。勿让同一浏览器沿用旧工作台会话。
+3. 限定试点账号，非试点保持入口关闭，或使用独立灰度域。核对首次登录、换号、退出撤销、历史和附件属主、倍率及分组记忆、403/409、5xx、流式首字和断连、建键数量、每笔用量与账本对应、重复回复及视频拒绝。无真实扣费授权时只用模拟上游。串号、重复扣费、授权失效、历史缺失或持续错误即冻结并回退。
+4. 回退先关入口并排空 B 写入，保存 B 的完整卷、签名、增量历史和防重记录。恢复已验 A 的主站镜像、legacy 覆盖与旧桥服务定义，确认 `WEB_CHAT_ENABLED=false`，挂回原卷及原桥签名目录，检查原桥 3081、编辑桥 3082、六项挂载、旧身份头与私有连接。按 A 清单仅恢复所需服务，恢复剥前缀规则并重载，停用 B 入口。禁止 `down -v`、删卷、删密钥、清账本、删 `_claim`、重放生成或回滚主站数据库。
+5. 复核只有 A 接管、旧登录注销和 WebSocket 正常、原会话及附件可读、跨用户拒绝、历史防重有效、密钥与权限和账本无异常差异。B 期间的新会话只留在 B 卷，回切不自动反向合并。结果不明的回复先查用量，防止跨卷重复提交。原卷哈希不变仅证明离线回退基础，真实切换时长另测。
+
+## 四阶段贡献范围与发布门槛
+
+| 阶段 | 可以拆分送审的范围 | 默认行为 |
+| --- | --- | --- |
+| 一 `a05cc1649c` | 主站工作台入口、会话代理、撤销与嵌入资源，WebUI 构建补丁、许可与测试 | 内置关闭，保留原入口 |
+| 二 `c49e7d65ac` | 专用键策略、分组记忆、历史作用域、会话同步和回归测试 | 手动已有键、按键历史，记忆和扩展同步关闭 |
+| 三 `78773c6f30` | 可选媒体回调、分组倍率复核、参考图父链与防重、媒体测试 | 图片关闭，视频不可用 |
+| 四 本文及 `deploy/web-chat/` 新增文件 | 可选覆盖、入口检查、脱敏副本迁移和演练、LF 规则 | 不改变默认部署，迁移默认只读 |
+
+以 `6e1a36f2a3..78773c6f30` 的增量按阶段顺序提取。后端取 `backend/internal/{server/routes,server/middleware,handler,service,web}` 下 WebChat 文件及对应路由、网关、授权撤销和嵌入接线差异。前端取 `frontend/src/api/webChat*.ts`、入口组件、App、会话生命周期、仪表盘和密钥页的相关改动、国际化与测试。配套取 `deploy/web-chat/`、本文、`.gitattributes` 的对应规则、`LICENSES/Open-WebUI-*` 和第三方声明。四阶段覆盖和离线工具可单独送审。共享文件只取本系列增量，按目标仓库适配已有会话接口，勿整树覆盖。排除 `deploy/webchat/`、站点域名、实际组号和倍率策略、私有镜像、代理配置、卷、密钥、映射数据和本机演练输出。
+
+离线回归可运行 `python deploy/web-chat/tests/compose_drill.py`（也可追加独立 Compose v2 可执行文件路径）和 `python deploy/web-chat/tests/migration_drill.py <已打补丁的隔离源码目录>`。后者使用 WebUI Slim 依赖，初始化真实 SQLite 结构和合成账号，以补丁代码验证父链、归属和 409。合成主库仅用于验证程序未写入，无真实支付或集群结论。
+
+发布前仍需在干净 Linux 完成锁定依赖的 WebUI 全量前端发行构建、镜像和静态资源一致性核验，实测私有管理员初始化、真实 Redis/PG 集群锁与故障恢复、共享卷原子防重、生产反代和 WebSocket、真机休眠与弱网换号，核准账号小流量灰度及逐笔对账，并计时演练完整切回。
