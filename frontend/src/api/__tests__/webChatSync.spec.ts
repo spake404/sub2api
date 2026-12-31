@@ -69,6 +69,26 @@ describe('工作台会话与草稿', () => {
     ])
     expect(route.revision).toBe('first')
   })
+  it('跨标签串行续签，只采用同一工作台的续签结果', async () => {
+    let tail = Promise.resolve()
+    const locks = { request: (_name: string, run: () => Promise<void>) => (tail = tail.then(run)) }
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+    try {
+      const request = vi.fn(async () => json(next))
+      const a = workspace(request)
+      const b = workspace(request)
+      vi.advanceTimersByTime(1200001)
+      await Promise.all([a.ready(), b.ready()])
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(a.current() && b.current()).toBe(true)
+      storeWorkspace({ ...next, token: 'other', revision: 'new-login' })
+      expect(a.current() || b.current()).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(navigator, 'locks', original)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
   it('默认模式不续签也不撤销主站', async () => {
     storeWorkspace({ ...grant, logout_ref: undefined })
     const request = vi.fn()

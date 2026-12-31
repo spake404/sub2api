@@ -4,14 +4,14 @@ import { removeLoginState, storedLoginFor, watchSessionResume } from './sessionL
 const grantKey = 'chat.workspace'
 const pending = 'chat.pendingLogout'
 const prefix = 'builtin:'
-type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; expires: number }
+type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; chain?: string; expires: number }
 type Session = Omit<Grant, 'expires'> & { token: string }
 type Route = { model: string; group_id: number; key_id: number; revision: string; rate_multiplier?: number }
 type Option = Omit<Route, 'model' | 'revision'> & { models: string[] }
 
-export function storeWorkspace(data: Session) {
+export function storeWorkspace(data: Session, chain = data.revision) {
   const { owner, key_id, revision, logout_ref } = data
-  localStorage.setItem(grantKey, JSON.stringify({ owner, key_id, revision, logout_ref, expires: Date.now() + 1200000 }))
+  localStorage.setItem(grantKey, JSON.stringify({ owner, key_id, revision, logout_ref, chain, expires: Date.now() + 1200000 }))
   localStorage.setItem('token', data.token)
 }
 
@@ -37,10 +37,21 @@ export function workspace(request: typeof fetch) {
   const extended = !!grant.logout_ref
   let renewing: Promise<void> | undefined
 
+  // Follow a renewal only within the original handoff. A fresh login, even for
+  // the same account and key, must invalidate this tab.
+  const chain = grant.chain ?? grant.revision
   function current() {
+    const stored: Grant = JSON.parse(localStorage.getItem(grantKey) || '{}')
+    if (extended && token && owner === getStoredUserID() && stored.owner === owner &&
+        stored.key_id === grant.key_id && stored.chain === chain && stored.logout_ref &&
+        stored.revision !== grant.revision && stored.revision) {
+      grant = stored
+      token = localStorage.getItem('token')
+      access = localStorage.getItem('auth_token')
+    }
     return !!owner && owner === getStoredUserID() && !!localStorage.getItem('auth_token') &&
       !!token && token === localStorage.getItem('token') &&
-      grant.revision === JSON.parse(localStorage.getItem(grantKey) || '{}').revision
+      grant.revision === stored.revision
   }
   function discard() {
     if (grant.revision === JSON.parse(localStorage.getItem(grantKey) || '{}').revision) {
@@ -82,15 +93,29 @@ export function workspace(request: typeof fetch) {
       discard()
       throw new Error('Workspace identity mismatch')
     }
-    storeWorkspace(data)
+    storeWorkspace(data, chain)
     grant = JSON.parse(localStorage.getItem(grantKey)!)
     token = data.token
     access = site
   }
+  function renewOnce(force = false) {
+    if (renewing) return renewing
+    const initial = grant.revision
+    const run = async () => {
+      check()
+      if (initial === grant.revision) await renew(force)
+    }
+    // The HttpOnly grant cookie is shared by tabs. Serialize its rotation,
+    // then re-read the peer result before sending another renewal.
+    const task = navigator.locks
+      ? navigator.locks.request('sub2api-web-chat-renew', run)
+      : run()
+    return renewing = task.finally(() => { renewing = undefined })
+  }
   async function ready() {
     check()
     if (!navigator.onLine) throw new Error('Offline')
-    if (extended) await (renewing ??= renew().finally(() => { renewing = undefined }))
+    if (extended) await renewOnce()
     check()
   }
   async function options() {
@@ -102,7 +127,7 @@ export function workspace(request: typeof fetch) {
     let res = await read()
     // A restarted bridge loses its in-process grants. Only this read may retry.
     if (extended && (res.status === 401 || res.status === 403)) {
-      if (initial === grant.revision) await (renewing ??= renew(true).finally(() => { renewing = undefined }))
+      if (initial === grant.revision) await renewOnce(true)
       check()
       res = await read()
     }
