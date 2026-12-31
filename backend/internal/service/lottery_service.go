@@ -291,7 +291,7 @@ func (s *LotteryService) Pools(ctx context.Context, uid int64, admin bool) ([]Lo
 				return nil, err
 			}
 		}
-		if !admin && p.ActivatedAt == nil && account == nil {
+		if !admin && !poolVisibleToUser(p, account != nil, now) {
 			continue
 		}
 		prizes, err := s.prizeViews(ctx, s.client, p.ID, admin)

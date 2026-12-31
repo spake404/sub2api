@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 仅供主管复核后串行执行。需要 Python 3.10+，无第三方依赖。
 # 无参数 dry-run 离线打印方案。联网时指定 NY_ADMIN_URL（以 /api/v1/admin 结尾）、
-# NY_ADMIN_TOKEN（管理员 Bearer 令牌）和 NY_STATE（该实例独用的持久化快照绝对路径）。
+# NY_ADMIN_API_KEY（x-api-key）或 NY_ADMIN_TOKEN（管理员 Bearer 令牌）和 NY_STATE（持久化快照绝对路径）。
 # prepare 提前预置硬时间窗，activate 在北京时间 2027-01-01 00:00 迁移并开放抽奖。
 # stop 在北京时间 2027-01-02 00:00 后执行，verify 核实当前阶段。
 # rollback 先由服务端原子校验并回退次数。已使用迁入次数时返回 409，保留全部奖品和配置。
@@ -45,12 +45,13 @@ announcement = "\n\n".join([window, bonus, rule, awards, transfer])
 config = dict(recharge_bonus_starts_at=start, recharge_bonus_ends_at=end,
               recharge_bonus_notice=notice, recharge_bonus_mode="bonus",
               recharge_bonus_tiers=[dict(min_amount=x,bonus_percent=y) for x,y in tiers])
-pool = dict(name=title, mode="cumulative", threshold=50, sort_order=0,
+pool = dict(name=title, mode="cumulative", threshold=50, sort_order=-1,
             credit_basis="paid_principal_cny", grant_starts_at=start, grant_ends_at=end)
 wanted = [dict(name=f"{x:.2f} USD 余额",kind="balance",amount=x,weight=y,
                sort_order=i,stock=-1,enabled=True) for i,(x,y) in enumerate(prizes)]
 move = dict(from_pool_id=1,to_pool_id=3,migration_key="newyear-2027-1-to-3")
 base = os.getenv("NY_ADMIN_URL","").rstrip("/")
+api_key = os.getenv("NY_ADMIN_API_KEY","")
 token = os.getenv("NY_ADMIN_TOKEN","")
 statefile = Path(os.getenv("NY_STATE",""))
 def check(condition,message):
@@ -67,13 +68,17 @@ if mode=="dry-run":
         sys.exit(0)
 url = urllib.parse.urlsplit(base)
 check((url.scheme=="https" or (url.scheme=="http" and url.hostname in ("127.0.0.1","localhost","::1")))
-      and url.path.endswith("/api/v1/admin") and not url.query and not url.fragment and token, "请核对管理接口地址及令牌")
+      and url.path.endswith("/api/v1/admin") and not url.query and not url.fragment and (api_key or token), "请核对管理接口地址及凭据")
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args):
         return None
 client = urllib.request.build_opener(NoRedirect())
 def api(path,body=None,method=None,key=None):
-    headers = {"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+    headers = {"Content-Type":"application/json"}
+    if api_key:
+        headers["x-api-key"] = api_key
+    else:
+        headers["Authorization"] = "Bearer " + token
     if key:
         headers["Idempotency-Key"]="newyear-2027-"+key
     req = urllib.request.Request(base+path,None if body is None else json.dumps(body).encode(),headers,method=method)
@@ -182,7 +187,7 @@ if mode=="prepare":
     if current!=config:
         api("/payment/config",config,"PUT")
     if not ad:
-        ad=api("/announcements",dict(title=title,content=announcement,notify_mode="silent",
+        ad=api("/announcements",dict(title=title,content=announcement,notify_mode="popup",
                status="active",starts_at=epoch(start),ends_at=epoch(end)))
     check(ad["status"]=="active","定时公告未启用")
     check(pick(api("/payment/config"),config)==config,"优惠写入后核验失败")

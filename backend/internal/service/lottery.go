@@ -21,6 +21,22 @@ func poolGrantWindowActive(p *dbent.LotteryPool, at time.Time) bool {
 	return p != nil && p.GrantEnabled && (p.GrantStartsAt == nil || !at.Before(*p.GrantStartsAt)) && (p.GrantEndsAt == nil || at.Before(*p.GrantEndsAt))
 }
 
+func poolVisibleToUser(p *dbent.LotteryPool, hasAccount bool, at time.Time) bool {
+	if p == nil {
+		return false
+	}
+	if hasAccount {
+		return true
+	}
+	if p.ActivatedAt == nil {
+		return false
+	}
+	if !p.DrawEnabled && p.GrantStartsAt != nil && at.Before(*p.GrantStartsAt) {
+		return false
+	}
+	return true
+}
+
 const lotteryScale = int64(100000000)
 
 type LotteryService struct {
