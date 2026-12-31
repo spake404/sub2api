@@ -175,7 +175,11 @@ func (b *chatBridge) withCreationLock(ctx context.Context, name string, fn func(
 	if err != nil {
 		return 0, err
 	}
-	return v.(int64), nil
+	id, ok := v.(int64)
+	if !ok {
+		return 0, fmt.Errorf("unexpected web chat key ID type %T", v)
+	}
+	return id, nil
 }
 
 func groupMemory(uid int64) string { return fmt.Sprintf("webchat:groups:%d", uid) }
