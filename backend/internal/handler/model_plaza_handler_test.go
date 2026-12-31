@@ -77,6 +77,27 @@ func TestFilterPlazaVisibleGroups_RestrictionDoesNotAffectAnonymous(t *testing.T
 	require.ElementsMatch(t, []int64{1, 3}, ids)
 }
 
+func TestModelPlazaOrderRulesRequireBothVisibleEndpoints(t *testing.T) {
+	rules := []service.PlazaGroupInsertAfter{
+		{GroupID: 2, AfterGroupID: 1}, {GroupID: 3, AfterGroupID: 1},
+		{GroupID: 1, AfterGroupID: 4}, {GroupID: 4, AfterGroupID: 3},
+	}
+	for _, tc := range []struct {
+		allowed  map[int64]struct{}
+		restrict bool
+		want     []service.PlazaGroupInsertAfter
+	}{
+		{nil, false, rules[1:2]},
+		{map[int64]struct{}{2: {}}, false, rules[:2]},
+		{map[int64]struct{}{1: {}, 2: {}}, true, rules[:1]},
+		{map[int64]struct{}{}, true, nil},
+	} {
+		groups := filterPlazaVisibleGroups(plazaGroups(), tc.allowed, tc.restrict)
+		out := toLocalizedModelPlazaGroups(groups, nil, "zh")
+		require.Equal(t, tc.want, visiblePlazaGroupOrderRules(out, rules))
+	}
+}
+
 func TestModelPlazaHandler_NilSettingServiceFailsClosed404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &ModelPlazaHandler{} // settingService == nil → fail-closed

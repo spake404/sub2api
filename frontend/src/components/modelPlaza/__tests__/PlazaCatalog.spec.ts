@@ -10,6 +10,7 @@ import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import zh from '@/i18n/locales/zh/dashboard'
 import en from '@/i18n/locales/en/dashboard'
 import zhCore from '@/i18n/locales/zh/core'
+import zhEditorial from '@/i18n/locales/zh/editorial'
 import enCore from '@/i18n/locales/en/core'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
@@ -51,7 +52,7 @@ function plazaGlobal(locale = 'zh') {
   return {
     provide: { [routeLocationKey]: START_LOCATION },
     plugins: [createPinia(), createI18n({ legacy: false, locale, messages: {
-      zh: { ...zhCore, ...zh }, en: { ...enCore, ...en }
+      zh: { ...zhCore, ...zh, editorial: zhEditorial }, en: { ...enCore, ...en }
     } })],
     stubs: {
       RouterLink: true, teleport: true, Icon: true, PlatformIcon: true, PlazaFilterBar: true,
@@ -139,6 +140,51 @@ describe('Catalog profile and tariff visibility', () => {
     expect(wrapper.text()).toContain('/v1/responses')
     expect(wrapper.text()).toContain('Priced according to rules')
     expect(wrapper.text()).not.toContain('SECRET_FORMULA')
+  })
+})
+
+describe('Model Plaza group order', () => {
+  it('orders V1 sections and filter options, skipping an anchor removed by search', async () => {
+    const groups = [{ ...group(3, [model('other')]), platform: 'openai' }, group(2), group(1)]
+    const response = { description: '', groups, group_order_rules: [{ group_id: 1, after_group_id: 3 }] }
+    const global = plazaGlobal()
+    const wrapper = mount(ModelPlazaContent, {
+      props: { mode: 'v1', loading: false, response },
+      global: { ...global, stubs: { ...global.stubs, PlazaFilterBar: false, PlazaGroupSection: true } }
+    })
+    const ids = () => wrapper.findAllComponents({ name: 'PlazaGroupSection' }).map(section => section.props('group').id)
+    const options = () => wrapper.findAll('.plaza-group-card').slice(1).map(button => button.get('span').text())
+    const bar = wrapper.getComponent({ name: 'PlazaFilterBar' })
+    expect(ids()).toEqual([2, 3, 1])
+    expect(options()).toEqual(['Group 2', 'Group 3', 'Group 1'])
+    bar.vm.$emit('update:platform', 'composite')
+    await flushPromises()
+    expect(options()).toEqual(['Group 1', 'Group 2'])
+    bar.vm.$emit('update:platform', 'all')
+    bar.vm.$emit('update:search', 'demo')
+    await flushPromises()
+    expect(ids()).toEqual([1, 2])
+  })
+
+  it('orders V2 filters, comparisons and usage without changing the card quote', async () => {
+    const groups = [1, 2, 3].map(id => group(id, [{ ...model(), apis: ['chat'] }]))
+    const response = { description: '', groups, performance_enabled: true, group_order_rules: [{ group_id: 1, after_group_id: 3 }] }
+    const wrapper = mount(ModelPlazaContent, { props: { mode: 'v2', loading: false, response }, global: plazaGlobal() })
+    await flushPromises()
+    const labels = (selector: string) => wrapper.findAll(selector).map(el => el.text().match(/Group \d/)?.[0])
+    const expected = ['Group 2', 'Group 3', 'Group 1']
+    expect(labels('aside [data-filter="group"]').slice(1)).toEqual(expected)
+    expect(wrapper.get('[data-model-card]').text()).toContain('Group 1')
+    await wrapper.get('button[aria-label="查看 demo 的分组价格"]').trigger('click')
+    expect(labels('[data-plaza-offer]')).toEqual(expected)
+    await wrapper.get('[data-plaza-tab="status"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'PerformanceStub' }).map(panel => panel.props('groupId'))).toEqual([2, 3, 1])
+    await wrapper.get('[data-plaza-tab="usage"]').trigger('click')
+    expect(labels('[data-usage-group] option')).toEqual(expected)
+    expect(wrapper.get<HTMLSelectElement>('[data-usage-group]').element.value).toBe('1')
+    await wrapper.setProps({ response: { ...response, groups: [groups[0], groups[1], group(3)] } })
+    expect(labels('[data-usage-group] option')).toEqual(['Group 1', 'Group 2'])
   })
 })
 

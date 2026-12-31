@@ -48,14 +48,14 @@
       <!-- Mount each pane only on its first visit. Keep its own scroll position and chart choices until close. -->
       <PlazaPriceComparison
         v-if="tab === 'prices' && visited.has(tab)"
-        :offers="offers" :price-display="priceDisplay" :token-unit="tokenUnit"
+        :offers="focusedOffers" :group-order-rules="groupOrderRules" :price-display="priceDisplay" :token-unit="tokenUnit"
       />
       <PlazaScrollArea v-else-if="visited.has(tab)" :label="label(tab)" :content-class="tab === 'status' ? 'space-y-4 py-4' : 'py-5'">
         <PlazaModelFacts v-if="tab === 'facts'" :entry="entry" :source="scoreSource" />
-        <PlazaModelUsage v-else-if="tab === 'usage'" :offers="offers" :image-output="entry.facts?.output?.includes('image')" />
+        <PlazaModelUsage v-else-if="tab === 'usage'" :offers="focusedOffers" :group-order-rules="groupOrderRules" :image-output="entry.facts?.output?.includes('image')" />
         <template v-else>
           <PlazaGroupSection
-            v-for="{ group, model } in offers" :key="group.id"
+            v-for="{ group, model } in statusOffers" :key="group.id"
             status-only :group="{ ...group, models: [model] }"
           />
         </template>
@@ -70,9 +70,9 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
-import type { ModelScoreSource } from '@/api/modelPlaza'
+import type { ModelScoreSource, PlazaGroupInsertAfter } from '@/api/modelPlaza'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import type { CatalogEntry } from './plazaCatalog'
+import { orderPlazaOffers, type CatalogEntry } from './plazaCatalog'
 import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
@@ -82,6 +82,7 @@ import { plazaTabs, type PlazaTab } from './plazaQuery'
 
 const props = defineProps<{
   entry: CatalogEntry
+  groupOrderRules?: PlazaGroupInsertAfter[]
   initialGroup?: number
   priceDisplay?: PlazaPriceDisplay
   tokenUnit: '1K' | '1M'
@@ -107,11 +108,12 @@ const tabs = computed(() => plazaTabs.filter(tab => tab !== 'status' || props.pe
 const active = computed(() => tabs.value.find(tab => tab === requested.value) ?? 'prices')
 const visited = ref(new Set<PlazaTab>())
 watch(active, tab => visited.value.add(tab), { immediate: true })
-const offers = computed(() => {
-  const list = props.entry.offers
+function focusGroup(list: CatalogEntry['offers']) {
   if (props.initialGroup == null) return list
   return [...list].sort((a, b) => Number(b.group.id === props.initialGroup) - Number(a.group.id === props.initialGroup))
-})
+}
+const focusedOffers = computed(() => focusGroup(props.entry.offers))
+const statusOffers = computed(() => focusGroup(orderPlazaOffers(props.entry.offers, props.groupOrderRules)))
 
 watch(() => props.performanceEnabled, enabled => { if (!enabled) visited.value.delete('status') })
 

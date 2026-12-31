@@ -8332,6 +8332,7 @@
               v-model="form.model_plaza_currency"
               :mode="form.model_plaza_mode"
             />
+            <ModelPlazaDisplaySettings v-if="form.model_plaza_enabled" :groups="plazaGroups" />
             <fieldset v-if="form.model_plaza_enabled" class="space-y-2">
               <legend class="text-sm font-medium">{{ t('editorial.settings.rechargeEstimatorGroups') }}</legend>
               <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('editorial.settings.rechargeEstimatorGroupsHint') }}</p>
@@ -10485,6 +10486,7 @@
 
 <script setup lang="ts">
 import ModelPlazaCurrencySettings from '@/components/settings/ModelPlazaCurrencySettings.vue'
+import ModelPlazaDisplaySettings from '@/components/settings/ModelPlazaDisplaySettings.vue'
 import WorkbenchModulesCard from '@/components/admin/settings/WorkbenchModulesCard.vue'
 import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import EncryptedHistory409Settings from "@/components/settings/EncryptedHistory409Settings.vue";
@@ -12955,7 +12957,8 @@ async function loadSettings() {
   }
 }
 
-const rechargeEstimatorGroups = ref<AdminGroup[]>([]);
+const plazaGroups = ref<AdminGroup[]>([]);
+const rechargeEstimatorGroups = computed(() => plazaGroups.value.filter(group => group.subscription_type !== "subscription"));
 const estimatorModelCatalog = ref<Record<number, { name: string; platform: string }[]> | null>(null);
 const estimatorModelsLoading = ref(false);
 const estimatorModelsFailed = ref(false);
@@ -13004,7 +13007,7 @@ function setEstimatorModel(groupId: number, model: string, selected: boolean) {
 async function loadSubscriptionGroups() {
   try {
     const groups = await adminAPI.groups.getAll();
-    rechargeEstimatorGroups.value = groups.filter(group => group.subscription_type !== "subscription");
+    plazaGroups.value = groups;
     subscriptionGroups.value = groups.filter(
       (group) =>
         group.subscription_type === "subscription" && group.status === "active",

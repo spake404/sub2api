@@ -83,13 +83,14 @@
       v-else-if="isCatalog" v-model:search="searchQuery" v-model:query="query"
       :entries="catalog" :route-group="selectedGroupId === 'all' ? '' : String(selectedGroupId)"
       :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
-      :score-source="response?.score_source"
+      :score-source="response?.score_source" :group-order-rules="response?.group_order_rules"
     />
     <template v-else>
       <!-- 筛选区:平台 → 大分组卡片 → 模型搜索 -->
       <PlazaFilterBar
         :platforms="platforms"
-        :groups="groupOptions"
+        :groups="visibleGroups"
+        :group-order-rules="response?.group_order_rules"
         :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"
@@ -125,7 +126,8 @@ import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
-import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import type { ModelPlazaResponse } from '@/api/modelPlaza'
+import { effectiveRate, orderPlazaGroups } from './orderPlazaGroups'
 import { useAuthStore } from '@/stores/auth'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { buildCatalog } from './plazaCatalog'
@@ -188,35 +190,27 @@ const descriptionHtml = computed(() => {
   return DOMPurify.sanitize(marked.parse(md) as string)
 })
 
-/** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */
-function effectiveRate(g: ModelPlazaGroup): number {
-  return g.user_rate_multiplier ?? g.rate_multiplier
-}
+const visibleGroups = computed(() => (props.response?.groups ?? []).flatMap(group => {
+  if (!group.models.some(model => model.profile?.status === 'hidden')) return [group]
+  const models = group.models.filter(model => model.profile?.status !== 'hidden')
+  return models.length ? [{ ...group, models }] : []
+}))
 
 const platforms = computed(() =>
-  [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
-)
-
-const groupOptions = computed(() =>
-  (props.response?.groups ?? []).map((g) => ({
-    id: g.id,
-    name: g.name,
-    platform: g.platform,
-    rate: effectiveRate(g)
-  }))
+  [...new Set(visibleGroups.value.map((g) => g.platform).filter(Boolean))].sort()
 )
 
 const rates = computed(() =>
-  [...new Set(groupOptions.value.map((group) => group.rate))].sort((a, b) => a - b)
+  [...new Set(visibleGroups.value.map(effectiveRate))].sort((a, b) => a - b)
 )
 
 watch(rates, (values) => {
   if (selectedRate.value !== 'all' && !values.includes(selectedRate.value)) selectedRate.value = 'all'
 })
 
-watch([() => route?.query?.group_id, groupOptions], ([groupId]) => {
+watch([() => route?.query?.group_id, visibleGroups], ([groupId]) => {
   const group = typeof groupId === 'string'
-    ? groupOptions.value.find(({ id }) => String(id) === groupId)
+    ? visibleGroups.value.find(({ id }) => String(id) === groupId)
     : undefined
   selectedPlatform.value = group?.platform ?? 'all'
   selectedGroupId.value = group?.id ?? 'all'
@@ -229,18 +223,14 @@ watch(() => route?.query?.group_id, () => {
 /** 切换平台时若当前选中的分组不属于该平台，自动重置为全部。 */
 watch(selectedPlatform, (nextPlatform) => {
   if (nextPlatform === 'all' || selectedGroupId.value === 'all') return
-  const current = groupOptions.value.find((g) => g.id === selectedGroupId.value)
+  const current = visibleGroups.value.find((g) => g.id === selectedGroupId.value)
   if (!current || current.platform !== nextPlatform) {
     selectedGroupId.value = 'all'
   }
 })
 
 const filteredGroups = computed(() => {
-  let groups = (props.response?.groups ?? []).flatMap(group => {
-    if (!group.models.some(model => model.profile?.status === 'hidden')) return [group]
-    const models = group.models.filter(model => model.profile?.status !== 'hidden')
-    return models.length ? [{ ...group, models }] : []
-  })
+  let groups = visibleGroups.value
   if (selectedPlatform.value !== 'all') {
     groups = groups.filter((g) => g.platform === selectedPlatform.value)
   }
@@ -257,10 +247,7 @@ const filteredGroups = computed(() => {
       .map((g) => ({ ...g, models: g.models.filter((m) => [m.name, m.profile?.display_name || '', m.provider || '', ...(m.profile?.tags || []), ...(m.profile?.endpoints || [])].some(value => value.toLowerCase().includes(q))) }))
       .filter((g) => g.models.length > 0)
   }
-  // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return [...groups].sort(
-    (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
-  )
+  return orderPlazaGroups(groups, props.response?.group_order_rules)
 })
 </script>
 

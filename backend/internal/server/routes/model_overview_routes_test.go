@@ -99,7 +99,8 @@ func (overviewChannels) ListAll(context.Context) ([]service.Channel, error) {
 	}}, nil
 }
 
-func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
+func setupPlazaRoutes(t *testing.T) (*overviewSettingsRepo, string, string, func(string, string, string, string) *httptest.ResponseRecorder) {
+	t.Helper()
 	cfg := &config.Config{JWT: config.JWTConfig{Secret: "model-overview-test-secret", ExpireHour: 1}}
 	repo := &overviewSettingsRepo{values: map[string]string{service.SettingKeyModelPlazaEnabled: "true"}}
 	settings := service.NewSettingService(repo, cfg)
@@ -130,9 +131,6 @@ func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
 		middleware.NewAuditLogMiddleware(nil), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
 	RegisterModelPlazaRoutes(v1, handlers, middleware.NewOptionalJWTAuthMiddleware(auth, userService, nil, nil), nil, nil)
 
-	const adminPath = "/api/v1/admin/settings/model-overview"
-	const plazaPath = "/api/v1/model-plaza"
-	const input = `{"rate_description":"  Rates  ","cards":[{"group_id":7,"title":" Public ","sort_order":3,"hidden":true},{"group_id":7,"title":"Duplicate"},{"group_id":0},{"group_id":8,"title":" Exclusive "}]}`
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -143,6 +141,41 @@ func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
 		router.ServeHTTP(w, req)
 		return w
 	}
+	return repo, adminToken, userToken, request
+}
+
+func TestModelPlazaDisplayRoutes(t *testing.T) {
+	repo, admin, user, request := setupPlazaRoutes(t)
+	const path = "/api/v1/admin/model-plaza/display"
+	const plaza = "/api/v1/model-plaza"
+	const input = `{"insert_after":[{"group_id":8,"after_group_id":7},{"group_id":7,"after_group_id":99}]}`
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		require.Equal(t, http.StatusUnauthorized, request(method, path, "", "").Code)
+		require.Equal(t, http.StatusForbidden, request(method, path, user, "").Code)
+	}
+	before := request(http.MethodGet, plaza, "", "")
+	require.Equal(t, http.StatusOK, before.Code)
+	require.Contains(t, request(http.MethodGet, path, admin, "").Body.String(), `"insert_after":[]`)
+	w := request(http.MethodPut, path, admin, input)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	for _, bad := range []string{"null", "{}", `{"insert_after":null}`, `{"insert_after":[{"group_id":7,"after_group_id":7}]}`} {
+		require.Equal(t, http.StatusBadRequest, request(http.MethodPut, path, admin, bad).Code)
+	}
+	require.Equal(t, map[string]string{service.SettingKeyModelPlazaEnabled: "true", service.SettingKeyModelPlazaDisplay: input}, repo.values)
+	require.Contains(t, request(http.MethodGet, path, admin, "").Body.String(), input)
+	require.JSONEq(t, before.Body.String(), request(http.MethodGet, plaza, "", "").Body.String())
+	w = request(http.MethodGet, plaza, user, "")
+	require.Contains(t, w.Body.String(), `"group_order_rules":[{"group_id":8,"after_group_id":7}]`)
+	require.NotContains(t, w.Body.String(), `"after_group_id":99`)
+	require.Equal(t, http.StatusOK, request(http.MethodPut, path, admin, `{"insert_after":[]}`).Code)
+	require.NotContains(t, request(http.MethodGet, plaza, user, "").Body.String(), "group_order_rules")
+}
+
+func TestModelOverviewRoutes_AdminWriteAndPlazaRead(t *testing.T) {
+	repo, adminToken, userToken, request := setupPlazaRoutes(t)
+	const adminPath = "/api/v1/admin/settings/model-overview"
+	const plazaPath = "/api/v1/model-plaza"
+	const input = `{"rate_description":"  Rates  ","cards":[{"group_id":7,"title":" Public ","sort_order":3,"hidden":true},{"group_id":7,"title":"Duplicate"},{"group_id":0},{"group_id":8,"title":" Exclusive "}]}`
 	readPlaza := func(token string) *service.ModelOverviewConfig {
 		w := request(http.MethodGet, plazaPath, token, "")
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())

@@ -646,6 +646,7 @@ const (
 	SettingKeyModelPlazaDescription     = "model_plaza_description"
 	SettingKeyModelPlazaUSDToCNYRate    = "model_plaza_usd_to_cny_rate"
 	SettingKeyModelPlazaCurrency        = "model_plaza_currency"
+	SettingKeyModelPlazaDisplay         = "model_plaza_display"
 	SettingKeyRechargeEstimatorGroupIDs = "recharge_estimator_group_ids"
 	SettingKeyRechargeEstimatorModels   = "recharge_estimator_models"
 	SettingKeyModelOverviewConfig       = "model_overview_config"

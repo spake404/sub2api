@@ -188,7 +188,13 @@ export async function getModelOverview(): Promise<ModelOverviewResponse> {
   return data
 }
 
+export interface PlazaGroupInsertAfter {
+  group_id: number
+  after_group_id: number
+}
+
 export interface ModelPlazaResponse {
+  group_order_rules?: PlazaGroupInsertAfter[]
   /** Returned with the prices so a cached site setting cannot select the wrong layout. */
   mode?: ModelPlazaMode
   performance_enabled?: boolean

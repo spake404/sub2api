@@ -5,7 +5,7 @@
       <label class="block">
         <span class="font-medium text-gray-900 dark:text-white">{{ t('modelPlaza.usage.group') }}</span>
         <select v-model="groupId" data-usage-group class="input mt-1.5">
-          <option v-for="{ group: option } in callable" :key="option.id" :value="option.id">
+          <option v-for="{ group: option } in orderedChoices" :key="option.id" :value="option.id">
             {{ option.name }} · {{ option.user_rate_multiplier ?? option.rate_multiplier }}×
           </option>
         </select>
@@ -69,14 +69,14 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import type { PlazaAPI } from '@/api/modelPlaza'
+import type { PlazaAPI, PlazaGroupInsertAfter } from '@/api/modelPlaza'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import type { PlazaOffer } from './plazaCatalog'
+import { orderPlazaOffers, type PlazaOffer } from './plazaCatalog'
 import { buildSample, canStream, isPlazaAPI, requestUrl, sampleKey, sampleLanguages, siteRoot, type SampleLanguage } from './plazaSamples'
 
-const props = defineProps<{ offers: PlazaOffer[]; imageOutput?: boolean }>()
+const props = defineProps<{ offers: PlazaOffer[]; groupOrderRules?: PlazaGroupInsertAfter[]; imageOutput?: boolean }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -86,6 +86,7 @@ const languageNames: Record<SampleLanguage, string> = { curl: 'cURL', python: 'P
 // A newer backend can name an API that this page has no sample for.
 const known = (offer: PlazaOffer) => (offer.model.apis ?? []).filter(isPlazaAPI)
 const callable = computed(() => props.offers.filter(offer => known(offer).length))
+const orderedChoices = computed(() => orderPlazaOffers(callable.value, props.groupOrderRules))
 // A group that any client can call is more useful to start with.
 const start = () => callable.value.find(offer => !offer.group.client) ?? callable.value[0]
 const groupId = ref(start()?.group.id)

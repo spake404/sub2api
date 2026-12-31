@@ -50,11 +50,13 @@ import { useI18n } from 'vue-i18n'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformLabel, platformTextClass } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
+import type { ModelPlazaGroup, PlazaGroupInsertAfter } from '@/api/modelPlaza'
+import { effectiveRate, orderPlazaGroups } from './orderPlazaGroups'
 import { billingLabels, type CatalogEntry } from './plazaCatalog'
 import { abilities, contextSizes, countAbilities, countValues, formatTokens, modalities, type CatalogFilters, type ChoiceFilter } from './plazaFacts'
 import { isPlazaAPI, plazaAPIs } from './plazaSamples'
 
-const props = defineProps<{ entries: CatalogEntry[] }>()
+const props = defineProps<{ entries: CatalogEntry[]; groupOrderRules?: PlazaGroupInsertAfter[] }>()
 const filters = defineModel<CatalogFilters>({ required: true })
 const { t } = useI18n()
 
@@ -74,18 +76,15 @@ function toggle(key: keyof CatalogFilters, value: string) {
 // Show a group once across all models. Per-image and video rates belong to
 // individual offers and must not replace the group's effective multiplier.
 const groups = computed(() => {
-  const options = new Map<number, { id: string; label: string; rate: number }>()
+  const options = new Map<number, ModelPlazaGroup>()
   for (const entry of props.entries) {
-    for (const { group } of entry.offers) {
-      if (options.has(group.id)) continue
-      options.set(group.id, {
-        id: String(group.id), label: group.name, rate: group.user_rate_multiplier ?? group.rate_multiplier
-      })
-    }
+    for (const { group } of entry.offers) options.set(group.id, group)
   }
   return [
     { id: '', label: t('modelPlaza.filters.all'), rate: null },
-    ...[...options.values()].sort((a, b) => a.rate - b.rate || a.label.localeCompare(b.label))
+    ...orderPlazaGroups([...options.values()], props.groupOrderRules).map(group => ({
+      id: String(group.id), label: group.name, rate: effectiveRate(group)
+    }))
   ]
 })
 

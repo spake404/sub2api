@@ -11,8 +11,6 @@ import zhSettings from "@/i18n/locales/zh/admin/settings";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import SettingsView from "../SettingsView.vue";
 import { apiClient } from "@/api/client";
-import { settingsAPI } from "@/api/admin/settings";
-import OpenAIWebSocketIngressSettings from "@/components/settings/OpenAIWebSocketIngressSettings.vue";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
@@ -134,6 +132,10 @@ const {
 }));
 
 const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+
+vi.mock("@/api/admin/modelPlazaDisplay", () => ({
+  getModelPlazaDisplay: async () => ({ insert_after: [] }),
+}));
 
 vi.mock("@/api", () => ({
   adminAPI: {
@@ -1453,6 +1455,7 @@ describe("admin SettingsView payment visible method controls", () => {
     const v2 = '[data-testid="settings-model-plaza-mode-v2"]';
     expect(wrapper.find(v1).exists()).toBe(false);
     await wrapper.get("#model-plaza-enabled").setValue(true);
+    expect(wrapper.findComponent({ name: 'ModelPlazaDisplaySettings' }).exists()).toBe(true);
     expect(wrapper.get(v1).attributes("aria-pressed")).toBe("true");
     const official = '[data-testid="plaza-official-currency"]';
     await wrapper.get(official).setValue("USD");

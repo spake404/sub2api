@@ -383,6 +383,8 @@ PUT	/api/v1/admin/lottery/settings	write	admin	none	false	true	lottery.write
 GET	/api/v1/admin/mc-market/orders	read	admin	none	false	true	-
 POST	/api/v1/admin/mc-market/orders/:id/refund	dangerous	admin	route	false	true	-
 GET	/api/v1/admin/mc-market/reconciliation/:user_id	read	admin	none	false	true	-
+GET	/api/v1/admin/model-plaza/display	read	admin	none	false	true	-
+PUT	/api/v1/admin/model-plaza/display	write	admin	none	false	true	-
 GET	/api/v1/admin/openai/accounts/:id/quota	read	admin	none	true	true	-
 POST	/api/v1/admin/openai/accounts/:id/quota/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/accounts/:id/referrals/invite	write	admin	none	true	true	-

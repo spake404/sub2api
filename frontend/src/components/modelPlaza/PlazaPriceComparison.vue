@@ -87,18 +87,18 @@
 import { hasRateDiscount } from '@/utils/groupRate'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PlazaModel } from '@/api/modelPlaza'
+import type { PlazaGroupInsertAfter, PlazaModel } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel } from '@/utils/peak-rate'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaScrollArea from './PlazaScrollArea.vue'
 import PlazaPriceLines from './PlazaPriceLines.vue'
 import {
-  offerMode, offerRate, plazaClock, summarizePricing, tierLabel,
+  offerMode, offerRate, orderPlazaOffers, plazaClock, summarizePricing, tierLabel,
   tokenIntervals, tokenPriceColumns, type CatalogPrice, type PlazaOffer
 } from './plazaCatalog'
 
-const props = defineProps<{ offers: PlazaOffer[]; priceDisplay?: PlazaPriceDisplay; tokenUnit: '1K' | '1M' }>()
+const props = defineProps<{ offers: PlazaOffer[]; groupOrderRules?: PlazaGroupInsertAfter[]; priceDisplay?: PlazaPriceDisplay; tokenUnit: '1K' | '1M' }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const scale = computed(() => props.tokenUnit === '1K' ? 1_000 : 1_000_000)
@@ -143,7 +143,7 @@ const base = computed(() => {
 
 const hasTokens = computed(() => props.offers.some(o => offerMode(o) === 'token' || o.model.default_pricing?.billing_mode === 'token'))
 const tiered = computed(() => props.offers.some(o => offerMode(o) === 'token' && o.model.pricing?.intervals?.length))
-const rows = computed(() => props.offers.map(offer => {
+const rows = computed(() => orderPlazaOffers(props.offers, props.groupOrderRules).map(offer => {
   const { group, model } = offer
   const mode = offerMode(offer)
   const token = mode === 'token'

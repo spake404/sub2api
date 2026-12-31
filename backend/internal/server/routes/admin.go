@@ -71,6 +71,8 @@ func RegisterAdminRoutes(
 	}
 	registerQQBotAdminRoutes(admin, h)
 	if h.ModelPlaza != nil {
+		admin.GET("/model-plaza/display", h.ModelPlaza.AdminGetDisplay)
+		admin.PUT("/model-plaza/display", h.ModelPlaza.AdminUpdateDisplay)
 		admin.GET("/settings/recharge-estimator-models", h.ModelPlaza.ListRechargeEstimatorModels)
 	}
 	if h.Team != nil {

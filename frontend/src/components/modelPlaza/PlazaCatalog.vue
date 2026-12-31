@@ -10,10 +10,10 @@
         {{ t('common.filter') }}
         <button v-if="active" type="button" class="reset ml-auto" @click="reset">{{ t('common.reset') }}</button>
       </div>
-      <PlazaCatalogFilters v-model="filters" :entries="entries" />
+      <PlazaCatalogFilters v-model="filters" :entries="entries" :group-order-rules="groupOrderRules" />
     </aside>
     <BaseDialog v-else :show="showFilters" :title="t('common.filter')" placement="right" content-class="plaza-theme" close-on-click-outside @close="showFilters = false">
-      <PlazaCatalogFilters v-model="filters" :entries="entries" />
+      <PlazaCatalogFilters v-model="filters" :entries="entries" :group-order-rules="groupOrderRules" />
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="reset">{{ t('common.reset') }}</button>
         <button type="button" class="btn btn-primary" @click="showFilters = false">
@@ -88,6 +88,7 @@
     >
       <PlazaModelDetails
         v-if="selected" :key="selected.key" v-model:tab="tab" :entry="selected" :initial-group="focusGroup"
+        :group-order-rules="groupOrderRules"
         :performance-enabled="performanceEnabled" :price-display="priceDisplay" :token-unit="unit" :score-source="scoreSource"
         @share="shareModel"
       />
@@ -108,7 +109,7 @@ import PlazaCatalogFilters from './PlazaCatalogFilters.vue'
 import PlazaCatalogResults from './PlazaCatalogResults.vue'
 import PlazaModelDetails from './PlazaModelDetails.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import type { ModelScoreSource } from '@/api/modelPlaza'
+import type { ModelScoreSource, PlazaGroupInsertAfter } from '@/api/modelPlaza'
 import type { CatalogEntry } from './plazaCatalog'
 import {
   bestScore, choiceFilters, countAbilities, countValues, emptyFilters, filterCatalog, offerPrice, sortCatalog, sortGroups, type CatalogSort
@@ -117,6 +118,7 @@ import { buildPlazaQuery, modelLink, parsePlazaQuery, plazaShareUrl, type PlazaQ
 
 const props = defineProps<{
   entries: CatalogEntry[]
+  groupOrderRules?: PlazaGroupInsertAfter[]
   routeGroup?: string
   priceDisplay?: PlazaPriceDisplay
   performanceEnabled?: boolean

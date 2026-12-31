@@ -1,4 +1,5 @@
-import type { ModelFacts, ModelPlazaGroup, ModelPlazaResponse, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import type { ModelFacts, ModelPlazaGroup, ModelPlazaResponse, PlazaGroupInsertAfter, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import { orderPlazaGroups, validPlazaOrderRules } from './orderPlazaGroups'
 import type { UserPricingInterval } from '@/api/channels'
 import type { BillingMode } from '@/constants/channel'
 import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
@@ -42,6 +43,15 @@ export function buildCatalog(
     }
   }
   return [...entries.values()]
+}
+
+// Only reorder the comparison, usage and status lists. Changing buildCatalog's
+// traversal would also change model order, card quotes and price-sort winners.
+export function orderPlazaOffers(offers: PlazaOffer[], rules?: PlazaGroupInsertAfter[]): PlazaOffer[] {
+  if (!rules?.length || !validPlazaOrderRules(rules)) return offers
+  const ids = new Set(offers.map(offer => offer.group.id))
+  if (!rules.some(rule => ids.has(rule.group_id) && ids.has(rule.after_group_id))) return offers
+  return orderPlazaGroups(offers.map(offer => ({ ...offer.group, offer })), rules).map(item => item.offer)
 }
 
 export const billingLabels = {

@@ -129,6 +129,7 @@ type modelPlazaResponse struct {
 	USDToCNYRate              float64                            `json:"usd_to_cny_rate"`
 	Currency                  service.ModelPlazaCurrencySettings `json:"currency"`
 	Groups                    []modelPlazaGroup                  `json:"groups"`
+	GroupOrderRules           []service.PlazaGroupInsertAfter    `json:"group_order_rules,omitempty"`
 	RechargeEstimatorGroupIDs *[]int64                           `json:"recharge_estimator_group_ids,omitempty"`
 	RechargeEstimatorModels   map[int64][]string                 `json:"recharge_estimator_models,omitempty"`
 	ModelOverview             *service.ModelOverviewConfig       `json:"model_overview,omitempty"`
@@ -282,6 +283,7 @@ func (h *ModelPlazaHandler) getCatalog(c *gin.Context, overview bool) {
 		USDToCNYRate:              rt.USDToCNYRate,
 		Currency:                  visiblePlazaCurrency(rt, out),
 		Groups:                    out,
+		GroupOrderRules:           visiblePlazaGroupOrderRules(out, rt.GroupOrderRules),
 		RechargeEstimatorGroupIDs: estimatorGroups,
 		RechargeEstimatorModels:   visibleEstimatorModels(out, estimatorGroups, rt.RechargeEstimatorModels),
 		ModelOverview:             visibleModelOverview(out, rt.ModelOverview),
@@ -586,6 +588,24 @@ func toModelPlazaOfficialPricing(p *service.PlazaOfficialPricing) *modelPlazaOff
 		CacheReadPrice:     p.CacheReadPrice,
 		Intervals:          toUserPricingIntervals(p.Intervals),
 	}
+}
+
+// Use the final DTOs: subsite access and model denials may remove even public groups.
+func visiblePlazaGroupOrderRules(groups []modelPlazaGroup, rules []service.PlazaGroupInsertAfter) []service.PlazaGroupInsertAfter {
+	if len(rules) == 0 {
+		return nil
+	}
+	visible := make(map[int64]bool, len(groups))
+	for _, group := range groups {
+		visible[group.ID] = true
+	}
+	var result []service.PlazaGroupInsertAfter
+	for _, rule := range rules {
+		if visible[rule.GroupID] && visible[rule.AfterGroupID] {
+			result = append(result, rule)
+		}
+	}
+	return result
 }
 
 // Currency override IDs follow the same visibility boundary as the model list.

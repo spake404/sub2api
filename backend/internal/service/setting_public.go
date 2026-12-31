@@ -612,6 +612,7 @@ type ModelPlazaRuntime struct {
 	Description               string
 	USDToCNYRate              float64
 	Currency                  ModelPlazaCurrencySettings
+	GroupOrderRules           []PlazaGroupInsertAfter
 	OverviewAllowAnonymous    bool
 	RechargeEstimatorGroupIDs []int64
 	RechargeEstimatorModels   map[int64][]string
@@ -634,6 +635,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		SettingKeyModelPlazaDescription,
 		SettingKeyModelPlazaUSDToCNYRate,
 		SettingKeyModelPlazaCurrency,
+		SettingKeyModelPlazaDisplay,
 		SettingKeyRechargeEstimatorGroupIDs,
 		SettingKeyRechargeEstimatorModels,
 		SettingKeyModelOverviewConfig,
@@ -654,6 +656,7 @@ func (s *SettingService) GetModelPlazaRuntime(ctx context.Context) ModelPlazaRun
 		Description:               vals[SettingKeyModelPlazaDescription],
 		USDToCNYRate:              modelPlazaUSDToCNYRate(vals[SettingKeyModelPlazaUSDToCNYRate]),
 		Currency:                  parseModelPlazaCurrency(vals[SettingKeyModelPlazaCurrency]),
+		GroupOrderRules:           parseModelPlazaDisplay(vals[SettingKeyModelPlazaDisplay]).InsertAfter,
 		OverviewAllowAnonymous:    modelOverviewAllowAnonymous(vals),
 		RechargeEstimatorGroupIDs: parseRechargeEstimatorGroupIDs(vals[SettingKeyRechargeEstimatorGroupIDs]),
 		RechargeEstimatorModels:   parseRechargeEstimatorModels(vals[SettingKeyRechargeEstimatorModels]),

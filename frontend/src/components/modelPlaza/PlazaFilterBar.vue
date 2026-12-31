@@ -59,7 +59,7 @@
           </span>
         </div>
         <span class="editorial-tabular mt-1.5 text-xs text-[var(--ed-text-muted)]">
-          {{ t('editorial.plaza.effectiveRate', { rate: g.rate }) }}
+          {{ t('editorial.plaza.effectiveRate', { rate: effectiveRate(g) }) }}
         </span>
       </button>
     </div>
@@ -122,12 +122,15 @@ import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { GroupPlatform } from '@/types'
+import type { ModelPlazaGroup, PlazaGroupInsertAfter } from '@/api/modelPlaza'
+import { effectiveRate, orderPlazaGroups } from './orderPlazaGroups'
 
 const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
   /** 全量分组(含平台与生效倍率)。 */
-  groups: Array<{ id: number; name: string; platform: string; rate: number }>
+  groups: ModelPlazaGroup[]
+  groupOrderRules?: PlazaGroupInsertAfter[]
   /** 全量生效倍率去重升序。 */
   rates: number[]
   platform: string
@@ -146,28 +149,27 @@ defineEmits<{
 
 const { t } = useI18n()
 
-const visibleGroups = computed(() =>
-  props.platform === 'all'
-    ? props.groups
-    : props.groups.filter((group) => group.platform === props.platform)
-)
+const visibleGroups = computed(() => {
+  const groups = props.platform === 'all' ? props.groups : props.groups.filter(group => group.platform === props.platform)
+  return orderPlazaGroups(groups, props.groupOrderRules)
+})
 
 function platformEnabled(platform: string): boolean {
   return props.groups.some((group) =>
     group.platform === platform &&
     (props.groupId === 'all' || group.id === props.groupId) &&
-    (props.rate === 'all' || group.rate === props.rate)
+    (props.rate === 'all' || effectiveRate(group) === props.rate)
   )
 }
 
-function groupEnabled(group: { id: number; platform: string; rate: number }): boolean {
+function groupEnabled(group: ModelPlazaGroup): boolean {
   return (props.platform === 'all' || group.platform === props.platform) &&
-    (props.rate === 'all' || group.rate === props.rate)
+    (props.rate === 'all' || effectiveRate(group) === props.rate)
 }
 
 function rateEnabled(rate: number): boolean {
   return props.groups.some((group) =>
-    group.rate === rate &&
+    effectiveRate(group) === rate &&
     (props.platform === 'all' || group.platform === props.platform) &&
     (props.groupId === 'all' || group.id === props.groupId)
   )
