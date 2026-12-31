@@ -89,6 +89,27 @@ describe('工作台会话与草稿', () => {
       else Reflect.deleteProperty(navigator, 'locks')
     }
   })
+  it('存储事件等待另一标签写完授权和令牌才检查身份', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    const locks = { request: (_name: string, run: () => unknown) => Promise.resolve().then(run) }
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+    const listen = vi.spyOn(window, 'addEventListener').mockImplementation(() => {})
+    vi.spyOn(document, 'addEventListener').mockImplementation(() => {})
+    try {
+      const site = workspace(vi.fn())
+      await site.start()
+      const listener = listen.mock.calls.find(([type]) => type === 'storage')![1] as EventListener
+      const stored = JSON.parse(localStorage.getItem('chat.workspace')!)
+      localStorage.setItem('chat.workspace', JSON.stringify({ ...stored, revision: next.revision }))
+      listener(new Event('storage'))
+      localStorage.setItem('token', next.token)
+      await Promise.resolve()
+      expect(site.current()).toBe(true)
+    } finally {
+      if (original) Object.defineProperty(navigator, 'locks', original)
+      else Reflect.deleteProperty(navigator, 'locks')
+    }
+  })
   it('默认模式不续签也不撤销主站', async () => {
     storeWorkspace({ ...grant, logout_ref: undefined })
     const request = vi.fn()

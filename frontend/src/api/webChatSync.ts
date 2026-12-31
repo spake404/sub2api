@@ -2,6 +2,7 @@ import { getStoredUserID, refreshAuthTokens } from './tokenRefresh'
 import { removeLoginState, storedLoginFor, watchSessionResume } from './sessionLifecycle'
 
 const grantKey = 'chat.workspace'
+const renewalLock = 'sub2api-web-chat-renew'
 const pending = 'chat.pendingLogout'
 const prefix = 'builtin:'
 type Grant = { owner: number; key_id: number; revision: string; logout_ref?: string; chain?: string; expires: number }
@@ -108,12 +109,12 @@ export function workspace(request: typeof fetch) {
     // The HttpOnly grant cookie is shared by tabs. Serialize its rotation,
     // then re-read the peer result before sending another renewal.
     const task = navigator.locks
-      ? navigator.locks.request('sub2api-web-chat-renew', run)
+      ? navigator.locks.request(renewalLock, run)
       : run()
     return renewing = task.finally(() => { renewing = undefined })
   }
   async function ready() {
-    check()
+    if (!extended) check()
     if (!navigator.onLine) throw new Error('Offline')
     if (extended) await renewOnce()
     check()
@@ -160,8 +161,14 @@ export function workspace(request: typeof fetch) {
   async function start() {
     await flushWorkspaceLogout(request)
     window.addEventListener('online', () => { void flushWorkspaceLogout(request) })
-    window.addEventListener('storage', () => {
+    const checkStorage = () => {
       if (!current()) { discard(); location.replace('/keys') }
+    }
+    window.addEventListener('storage', () => {
+      // A peer can observe the new grant before the matching token is written.
+      // Read both only after the renewal transaction releases its lock.
+      if (extended && navigator.locks) void navigator.locks.request(renewalLock, checkStorage)
+      else checkStorage()
     })
     if (extended) {
       const resume = () => { void ready().catch(() => { if (!current()) location.replace('/keys') }) }
