@@ -1,0 +1,9 @@
+/.work/
+/original-bridge/loader.js
+/ui/src/lib/siteRefresh.js
+/bridge/webchat-edit*
+/original-bridge/sub2api-webchat-bridge*
+
+!/tests/
+!/tests/*.mjs
+!/tests/*.py

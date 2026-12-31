@@ -1,0 +1,17 @@
+# 仅作隔离副本模板。与基础文件合并后先检查全部网络、端口、环境变量与实际挂载。
+services:
+  sub2api-openwebui:
+    volumes:
+      - ./.work/ui/build:/app/build:ro
+      - ./.work/ui/backend/open_webui/routers/images.py:/app/backend/open_webui/routers/images.py:ro
+      - ./.work/ui/backend/open_webui/routers/openai.py:/app/backend/open_webui/routers/openai.py:ro
+      - ./.work/ui/backend/open_webui/routers/webchat_device.py:/app/backend/open_webui/routers/webchat_device.py:ro
+      - ./.work/ui/backend/open_webui/utils/headers.py:/app/backend/open_webui/utils/headers.py:ro
+      - ./.work/ui/backend/open_webui/utils/session_pool.py:/app/backend/open_webui/utils/session_pool.py:ro
+      - ./.work/ui/backend/open_webui/utils/images/connections.py:/app/backend/open_webui/utils/images/connections.py:ro
+  sub2api-webchat-bridge:
+    volumes:
+      - ./.work/webchat-bridge:/app/webchat-bridge:ro
+  sub2api-webchat-edit:
+    volumes: !override
+      - ./.work/webchat-edit:/app/webchat-edit:ro

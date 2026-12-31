@@ -19,7 +19,11 @@ var consumeRefreshTokenScript = redis.NewScript(`
 	if not value then
 		return nil
 	end
-	redis.call('DEL', KEYS[1])
+	local ok, decoded = pcall(cjson.decode, value)
+    if ok and type(decoded)=='table' and type(decoded.family_id)=='string' then
+        redis.pcall('SET', 'webchat_rotating:' .. decoded.family_id, '1', 'PX', 150)
+    end
+    redis.call('DEL', KEYS[1])
 	return value
 `)
 
@@ -183,4 +187,37 @@ func (c *refreshTokenCache) GetFamilyTokenHashes(ctx context.Context, familyID s
 func (c *refreshTokenCache) IsTokenInFamily(ctx context.Context, familyID string, tokenHash string) (bool, error) {
 	key := tokenFamilyKey(familyID)
 	return c.rdb.SIsMember(ctx, key, tokenHash).Result()
+}
+
+// Batched read of live records. Stale family members alone never authorize access.
+// The short-lived hint only permits a bounded recheck while the replacement is persisted.
+func (c *refreshTokenCache) WebChatFamilyState(ctx context.Context, userID int64, family string) (bool, bool, error) {
+	hashes, err := c.GetFamilyTokenHashes(ctx, family)
+	if err != nil || len(hashes) == 0 {
+		return false, false, err
+	}
+	keys := make([]string, 1, len(hashes)+1)
+	keys[0] = "webchat_rotating:" + family
+	for _, h := range hashes {
+		keys = append(keys, refreshTokenKey(h))
+	}
+	values, err := c.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		return false, false, err
+	}
+	now := time.Now()
+	for _, v := range values[1:] {
+		raw, ok := v.(string)
+		if !ok {
+			continue
+		}
+		var rec service.RefreshTokenData
+		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+			return false, false, err
+		}
+		if rec.UserID == userID && rec.FamilyID == family && rec.ExpiresAt.After(now) {
+			return true, false, nil
+		}
+	}
+	return false, values[0] != nil, nil
 }
