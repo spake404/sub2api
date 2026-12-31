@@ -2,6 +2,7 @@
 # 只构建和测试，不调用部署工具。
 set -euo pipefail
 cd "$(dirname "$0")"
+test -d ../../frontend/node_modules || { echo "请先在 frontend 中运行 pnpm install --frozen-lockfile" >&2; exit 1; }
 test -d .work/ui/node_modules || { echo '请先按 README 准备独立源码和依赖。' >&2; exit 1; }
 node bundle.cjs
 (

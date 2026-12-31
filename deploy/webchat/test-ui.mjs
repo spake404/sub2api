@@ -38,7 +38,7 @@ const simulate = async ({video=false,image=true,file=null,fail=false,change=fals
  return {reqs,stored,target,scope};
 };
 const mechanical='看一下这张图片 这个是我的题目，帮我完成这个题目并且输出图片给我';
-const file=JSON.parse(fs.readFileSync('draft-fixture.json','utf8'))[0];
+const file={...input,id:'in-a',file:{id:'in-a',meta:{content_type:'image/jpeg'}}};
 const run=await simulate({file,prompt:mechanical});
 assert.equal(run.reqs[0][0],'/images/chat-edit');
 assert.deepEqual(run.reqs[0][1].refs,['in-a']);

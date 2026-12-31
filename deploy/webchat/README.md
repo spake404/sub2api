@@ -32,3 +32,19 @@ prepare.mjs 验证源码包摘要，将补丁应用到新目录，再复制新�
 验证首次进入、跨期刷新、换号与离线退出、浏览器前后台切换、分组读回、无权拒绝、上传与重复回复。普通读缓存上限两秒，活动 Socket 每五秒复核，写操作和密钥准备强制验证。仅对只读预检做有界恢复，提交后结果未明先核对用量。聊天按组准备专用键，未命中时按用户协调建键，配额用尽保留 403。不要在真实用户上重放测试。
 
 先按账号隔离灰度，检查 401、403、429、503、重复建键、错组和重复计费。异常时停止候选流量，先恢复原桥、编辑桥、匹配的 WebUI 静态文件与六个 Python 文件，再视旧版本需要撤回新增主站路由。保留密钥、账本与回复排他记录，不回滚业务库。
+
+## 干净检出与补充回归
+
+主站至少需要 Go 1.27.5，两个独立桥的模块最低版本均为 Go 1.24。补丁和脚本强制使用 LF。Windows 可以通过 Git Bash 执行上面的命令，Node 22.18+ 的 22.x 版本可直接加载 TypeScript 测试。首次运行 prepare.mjs 前先核对源码包，测试脚本从 .work 读取准备好的副本。
+
+- 在本目录执行 python tests/device_headers.py 只需 Python 和 FastAPI。执行 python -B tests/image_edit.py 需要 Python 3.12 以及 Open WebUI 0.13.5 的 backend/requirements-slim.txt 依赖。它使用临时数据目录和模拟 HTTP 响应，不连接模型。
+- 浏览器测试需要本地 playwright-core 和 Chrome，设置 CHROME_PATH 指向可执行文件。在生成两个入口脚本后运行 node tests/browser.cjs、NO_LOCKS=1 node tests/browser.cjs 与 node tests/return.cjs。浏览器网络均由合成路由接管。
+- 在 original-bridge 下设置 CHAT_TEST_PG_DSN 指向一次性本地 PostgreSQL 后运行 go test -run TestPostgresKeyCreation -count=1。两个独立连接池使用真实事务锁，密钥接口由回环替身提供。不要使用生产连接。每个原桥实例的目录连接池上限为 4，首次建键会跨主站 HTTP 请求持有事务，注意并发占用和目录查询延迟。
+- 显式设置 WEBCHAT_WORK_DIR 为构建机上 .work 的绝对路径，并在合并配置前核对基础文件。未设置时相对路径会按第一个 Compose 文件的目录解析。检查最终六个 Python 文件、两个程序及静态目录均可读且只读挂载。
+
+```bash
+export WEBCHAT_WORK_DIR="$(pwd)/.work"
+docker compose -f "$BASE_COMPOSE" -f compose.override.yml config --quiet
+```
+
+已有侧栏只默认固定笔记，保留可用的日历。工作台管理、自动化和试验场不在定制用户菜单中展示。菜单收敛不替代后端权限校验。

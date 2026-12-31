@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  siteExpiry,sessionManager,
+  siteExpiry,sessionManager,flushLogout,
   guarded,
   prepareEdit,
 } from '../ui/src/lib/siteSession.js'
@@ -10,6 +10,7 @@ globalThis.location = { origin: 'https://test.invalid' }
 let store = {}
 globalThis.localStorage = {
   getItem: (k) => store[k] || null,
+  removeItem: (key) => {delete store[key]},
   setItem: (k, v) => (store[k] = v),
 }
 let count = 0
@@ -238,5 +239,33 @@ await run('POST 503 never replay chat, file, media, edits',async m=>{
  const res=await guarded(async()=>{hits++;return Response.json({},{status:503})},'/chat/api/'+path,{method:'POST'},m.client)
  assert.equal(res.status,503);assert.equal(hits,1)
  }
+})
+await run('offline logout survives failure and recovers once', async () => {
+  store['chat.pendingLogout'] = store['chat.logoutRef'] = 'previous'
+  await assert.rejects(flushLogout(async () => {throw new Error('offline')}), {status:503})
+  assert.equal(store['chat.pendingLogout'],'previous')
+  let calls = 0
+  const post = async (path,options) => {
+    assert.equal(path,'/chat/sub2api/sso/logout')
+    assert.equal(options.headers['X-Chat-Logout-Ref'],'previous')
+    calls++
+    return {status:204}
+  }
+  await Promise.all([flushLogout(post),flushLogout(post)])
+  assert.equal(calls,1)
+  assert.equal(store['chat.pendingLogout'],undefined)
+  assert.equal(store['chat.logoutRef'],undefined)
+})
+await run('stale logout 409 preserves replacement identity', async () => {
+  store['chat.pendingLogout']='previous'
+  store['chat.logoutRef']='current'
+  await flushLogout(async () => ({status:409}))
+  assert.equal(store['chat.pendingLogout'],undefined)
+  assert.equal(store['chat.logoutRef'],'current')
+})
+await run('temporary failure retains the queued logout', async () => {
+  store['chat.pendingLogout']='old'
+  await assert.rejects(flushLogout(async () => ({status:503})),{status:503})
+  assert.equal(store['chat.pendingLogout'],'old')
 })
 console.log('passed',count)

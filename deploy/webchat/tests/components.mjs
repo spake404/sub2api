@@ -50,7 +50,6 @@ for(const send of [()=>hooks.submitHandler('draft'),()=>hooks.submitPrompt('draf
  assert.deepEqual([f.id,f.file.id,f.content_type,f.status,f.url],['in-a','in-a','image/jpeg','uploaded','/chat/api/v1/files/in-a/content'])
  const refs=referenceImages({messages:{q:{files:testScope.files}}},'q','draft')
  assert.deepEqual(refs,['in-a'])
- fs.writeFileSync('draft-fixture.json',JSON.stringify(testScope.files))
 }
 console.log('PASS actual submitHandler, submitPrompt, askFile offline: no upload/clear, draft roundtrip -> referenceImages')
 const layout=fs.readFileSync('ui/src/routes/+layout.svelte','utf8')
@@ -60,3 +59,38 @@ const recover=compile(part(layout,'const recover=','import { setTheme'),{site:{r
 await recover(true)
 assert.equal(connect,1);assert.equal(join,1)
 console.log('PASS actual recovery reconnect + token changed with same expiry -> user-join')
+
+const sidebar = fs.readFileSync('ui/src/lib/components/layout/Sidebar.svelte', 'utf8')
+const handlers = part(sidebar, 'const sidebarLinkClickHandler =', 'const newChatHandler =')
+class Anchor {
+  constructor(path) {
+    this.href = new URL(path, 'https://fixture.invalid').href
+    this.pathname = new URL(this.href).pathname
+    this.search = ''
+  }
+  closest(selector) { return selector.includes('a[href]') ? this : null }
+  hasAttribute() { return false }
+  getAttribute() { return null }
+}
+let tabs = 0
+const browser = {
+  Element: Anchor,
+  location: {origin:'https://fixture.invalid'},
+  $chatId: 'current',
+  openSidebarPage: () => {tabs++; return false},
+  pageTabKey: () => true
+}
+const {sidebarLinkClickHandler, sidebarPageDragHandler} = compile(
+  handlers, browser, '({sidebarLinkClickHandler,sidebarPageDragHandler})'
+)
+for(const path of ['/chat/c/other', '/chat/', '/chat']){
+  const target = new Anchor(path)
+  sidebarLinkClickHandler({button:0,target})
+  sidebarPageDragHandler({target,dataTransfer:{setData(){tabs++}}})
+}
+assert.equal(tabs,0)
+sidebarLinkClickHandler({button:0,target:new Anchor('/chat/notes')})
+assert.equal(tabs,1)
+const menu = fs.readFileSync('ui/src/lib/components/layout/Sidebar/UserMenu.svelte','utf8')
+assert.doesNotMatch(menu,/href="\/chat\/(admin|workspace|automations|playground)/)
+console.log('PASS sidebar conversation/home links, drag and menu scope')

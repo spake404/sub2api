@@ -27,3 +27,9 @@ backend/internal/service/testdata/**/*.sse text eol=lf
 # ModelTrace verifies the exact embedded bytes against its pinned manifest.
 backend/internal/pkg/modeltrace/data/unified_bank.json text eol=lf
 backend/internal/pkg/modeltrace/data/shared_detector.bin binary
+# Keep WebUI source overlays byte-stable on autocrlf checkouts.
+deploy/webchat/*.patch text eol=lf
+deploy/webchat/*.sh text eol=lf
+deploy/webchat/**/*.mjs text eol=lf
+deploy/webchat/**/*.cjs text eol=lf
+deploy/webchat/**/*.py text eol=lf

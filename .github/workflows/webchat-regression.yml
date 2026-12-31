@@ -1,0 +1,68 @@
+name: 独立工作台回归
+on:
+  push:
+    branches: [sub2]
+    paths:
+      - 'deploy/webchat/**'
+      - 'backend/internal/**/webchat_session*.go'
+      - 'backend/internal/repository/refresh_token_cache.go'
+      - 'frontend/src/api/**'
+      - 'frontend/src/stores/auth.ts'
+      - '.github/workflows/webchat-regression.yml'
+permissions:
+  contents: read
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.x
+      - name: 主站退出与会话撤销
+        working-directory: backend
+        env:
+          CHAT_TEST_REDIS: 127.0.0.1:6379
+        run: go test -tags=unit ./internal/service ./internal/handler -run '^TestWebChatSession(Chain)?$' -count=1
+      - name: 主站唤醒与续期
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec vitest run src/api/__tests__/sessionLifecycle.spec.ts src/stores/__tests__/authResume.spec.ts
+      - name: 准备独立源码与入口
+        working-directory: deploy/webchat
+        run: |
+          mkdir -p .work
+          curl -fsSL --retry 3 https://codeload.github.com/open-webui/open-webui/tar.gz/refs/tags/v0.13.5 -o .work/open-webui.tar.gz
+          node prepare.mjs
+          (cd .work/ui && npm ci --ignore-scripts --no-audit)
+          node bundle.cjs
+      - name: 双桥、并发建键与浏览器端逻辑
+        working-directory: deploy/webchat
+        env:
+          CHAT_TEST_PG_DSN: 'host=127.0.0.1 port=5432 user=postgres dbname=postgres sslmode=disable'
+        run: |
+          (cd original-bridge && go test -count=1 ./...)
+          (cd bridge && go test -count=1 ./...)
+          (cd .work && node tests/session.mjs && node test-ui.mjs && node tests/components.mjs)

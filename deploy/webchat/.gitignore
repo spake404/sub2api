@@ -7,3 +7,4 @@
 !/tests/
 !/tests/*.mjs
 !/tests/*.py
+!/tests/*.cjs

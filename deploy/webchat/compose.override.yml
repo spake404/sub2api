@@ -2,16 +2,16 @@
 services:
   sub2api-openwebui:
     volumes:
-      - ./.work/ui/build:/app/build:ro
-      - ./.work/ui/backend/open_webui/routers/images.py:/app/backend/open_webui/routers/images.py:ro
-      - ./.work/ui/backend/open_webui/routers/openai.py:/app/backend/open_webui/routers/openai.py:ro
-      - ./.work/ui/backend/open_webui/routers/webchat_device.py:/app/backend/open_webui/routers/webchat_device.py:ro
-      - ./.work/ui/backend/open_webui/utils/headers.py:/app/backend/open_webui/utils/headers.py:ro
-      - ./.work/ui/backend/open_webui/utils/session_pool.py:/app/backend/open_webui/utils/session_pool.py:ro
-      - ./.work/ui/backend/open_webui/utils/images/connections.py:/app/backend/open_webui/utils/images/connections.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/build:/app/build:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/routers/images.py:/app/backend/open_webui/routers/images.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/routers/openai.py:/app/backend/open_webui/routers/openai.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/routers/webchat_device.py:/app/backend/open_webui/routers/webchat_device.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/utils/headers.py:/app/backend/open_webui/utils/headers.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/utils/session_pool.py:/app/backend/open_webui/utils/session_pool.py:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/ui/backend/open_webui/utils/images/connections.py:/app/backend/open_webui/utils/images/connections.py:ro
   sub2api-webchat-bridge:
     volumes:
-      - ./.work/webchat-bridge:/app/webchat-bridge:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/webchat-bridge:/app/webchat-bridge:ro
   sub2api-webchat-edit:
     volumes: !override
-      - ./.work/webchat-edit:/app/webchat-edit:ro
+      - ${WEBCHAT_WORK_DIR:-./.work}/webchat-edit:/app/webchat-edit:ro
