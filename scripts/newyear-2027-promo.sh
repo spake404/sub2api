@@ -41,6 +41,7 @@ notice = "\n\n".join([
     "。档间按已达最高档整笔加赠，建单锁定。支付宝、链动微信（无 20 元档）、USDT（50 元起）可叠加适用优惠券。",
     "活动期内成功到账的在线余额充值，券后实付本金每累计 50 元送 1 次。不含赠金、券抵扣、手续费、管理员加款和兑换码。充 50 元用 5 元券只计 45 元，充 1000 元赠 200 仅得 20 次。",
     awards, transfer])
+announcement_id = 27
 announcement = "\n\n".join([window, bonus, rule, awards, transfer])
 config = dict(recharge_bonus_starts_at=start, recharge_bonus_ends_at=end,
               recharge_bonus_notice=notice, recharge_bonus_mode="bonus",
@@ -110,16 +111,32 @@ def transfer_tickets(preview=False,reverse=False):
     result = api(path,data)
     print("次数核验",pick(result,["users","tickets","already_executed","already_rolled_back","dry_run"]))
     return result
-def announcement_by_title():
-    data=api("/announcements?page_size=100&search="+urllib.parse.quote(title))
-    check(data["total"]<=100,"同名公告过多，请人工核对")
-    items=[a for a in data["items"] if a["title"]==title]
-    check(len(items)<=1,"公告重名")
-    if items:
-        item=items[0]
-        check(item["content"]==announcement and epoch(item["starts_at"])==epoch(start)
-              and epoch(item["ends_at"])==epoch(end),"同名公告内容或时间不符")
-        return item
+def announcement_by_id():
+    try:
+        item = api(f"/announcements/{announcement_id}")
+    except SystemExit as exc:
+        if f"/announcements/{announcement_id} HTTP 404" in str(exc):
+            return None
+        raise
+    check(item and item.get("id") == announcement_id, "元旦公告编号不符")
+    check(bool((item.get("title") or "").strip()) and bool((item.get("content") or "").strip()), "元旦公告标题或正文为空")
+    check(item.get("notify_mode") == "popup", "元旦公告非弹窗模式")
+    check(not (item.get("targeting") or {}), "元旦公告非全站受众")
+    check(item.get("starts_at") and item.get("ends_at")
+          and epoch(item["starts_at"]) == epoch(start)
+          and epoch(item["ends_at"]) == epoch(end), "元旦公告排期时间不符")
+    data = api("/announcements?page_size=100")
+    check(data["total"] <= 100, "站点公告数量超过校验上限，请人工核对")
+    dups = [
+        a for a in data["items"]
+        if a.get("id") != announcement_id
+        and a.get("status") == "active"
+        and a.get("starts_at") and a.get("ends_at")
+        and epoch(a["starts_at"]) == epoch(start)
+        and epoch(a["ends_at"]) == epoch(end)
+    ]
+    check(not dups, "存在同排期重复元旦公告，请先清理")
+    return item
 def save_state():
     tmp=statefile.with_suffix(statefile.suffix+".tmp")
     tmp.write_text(json.dumps(state,ensure_ascii=False),encoding="utf8")
@@ -140,7 +157,7 @@ check(not new or matches(new),"目标池 #3 已占用或规则不符")
 check(not any(p["name"]==title and p["id"]!=3 for p in pools.values()),"元旦奖池编号不符")
 check(api("/lottery/settings")["enabled"],"站点抽奖未启用")
 current=pick(api("/payment/config"),config)
-ad=announcement_by_title()
+ad=announcement_by_id()
 if mode=="dry-run":
     if new:
         check_prizes(new)
