@@ -198,3 +198,31 @@ func (h *LotteryHandler) AdminLedger(c *gin.Context) {
 	}
 	response.Paginated(c, data, total, page, size)
 }
+
+func (h *LotteryHandler) Migrate(c *gin.Context) {
+	var input service.LotteryMigrateInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "迁移参数无效")
+		return
+	}
+	result, err := h.lottery.MigrateRemainingTickets(c.Request.Context(), input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *LotteryHandler) RollbackMigration(c *gin.Context) {
+	var input service.LotteryMigrateRollbackInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "回退参数无效")
+		return
+	}
+	result, err := h.lottery.RollbackMigratedTickets(c.Request.Context(), input)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}

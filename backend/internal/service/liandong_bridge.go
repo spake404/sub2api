@@ -9,7 +9,6 @@ import (
 	"math"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -100,6 +99,7 @@ type ldOrderQuote struct {
 	bonusCents    int
 	couponBonus   float64
 	inputAmount   float64
+	principalCNY  float64
 }
 
 func (s *CatfkService) quoteLiandongOrder(ctx context.Context, uid int64, face, origFen, feeRate int, couponID int64) (ldOrderQuote, error) {
@@ -113,7 +113,9 @@ func (s *CatfkService) quoteLiandongOrder(ctx context.Context, uid int64, face, 
 		return q, errLDInvalid
 	}
 	expectedOrigFen := int(math.Round(expectedShopPay * 100))
+	q.principalCNY = paymentPrincipalBeforeFee(bq.PayBase, 0)
 	if origFen != expectedOrigFen {
+		q.principalCNY = paymentPrincipalBeforeFee(float64(origFen)/100, float64(feeRate))
 		if couponID > 0 {
 			return q, infraerrors.Conflict("COUPON_QUOTE_CHANGED", "商品金额正在同步，请稍后重试")
 		}
@@ -144,6 +146,7 @@ func (s *CatfkService) quoteLiandongOrder(ctx context.Context, uid int64, face, 
 	targetPayFen := int(math.Round(cq.PayAmount * 100))
 	q.discountFen = origFen - targetPayFen
 	q.payFen = targetPayFen
+	q.principalCNY = paymentPrincipalBeforeFee(cq.PayBase, 0)
 	if q.discountFen < 0 || !ldValidPayFen(face, q.payFen) {
 		return q, coupon.ErrInvalid
 	}
@@ -289,7 +292,7 @@ func (s *CatfkService) AssistantOrderWithCoupon(ctx context.Context, uid int64, 
 		if u, uErr := tx.User.Get(txCtx, uid); uErr == nil && u != nil {
 			email, uname = u.Email, u.Username
 		}
-		snap := map[string]any{"currency": "CNY", "provider_key": "liandong"}
+		snap := map[string]any{"currency": "CNY", "provider_key": "liandong", "paid_principal_cny": q.principalCNY}
 		if couponID > 0 {
 			snap["recharge_coupon_id"] = couponID
 		}
@@ -745,14 +748,14 @@ func (s *CatfkService) creditLiandongTask(ctx context.Context, taskID string, ui
 			return errCatfkUpstream
 		}
 	}
-	lotterySrc, lotteryRef := "redeem", fmt.Sprint(code.ID)
 	if paymentOrderID > 0 {
-		lotterySrc, lotteryRef = "payment", strconv.FormatInt(paymentOrderID, 10)
-	}
-	if err := s.redeem.lottery.RecordRechargeTx(txCtx, uid, lotterySrc, lotteryRef, creditedAmount); err != nil {
-		return errCatfkUpstream
-	}
-	if paymentOrderID > 0 {
+		order, e := tx.PaymentOrder.Get(txCtx, paymentOrderID)
+		if e != nil || order.UserID != uid || order.OrderType != payment.OrderTypeBalance {
+			return errCatfkUpstream
+		}
+		if err := s.redeem.lottery.RecordPaymentOrderTx(txCtx, uid, paymentOrderID, creditedAmount, PaymentOrderPaidPrincipalCNY(order), now); err != nil {
+			return errCatfkUpstream
+		}
 		if couponID > 0 {
 			usedRes, cErr := tx.Client().ExecContext(txCtx, `UPDATE user_recharge_coupons SET status='used',order_id=$2,used_at=$3 WHERE id=$1 AND user_id=$4 AND ((status='reserved' AND order_id=$2) OR (status='available' AND expires_at>$3))`, couponID, paymentOrderID, now, uid)
 			if cErr != nil {
@@ -782,6 +785,8 @@ func (s *CatfkService) creditLiandongTask(ctx context.Context, taskID string, ui
 			Save(txCtx); err != nil {
 			return errCatfkUpstream
 		}
+	} else if err := s.redeem.lottery.RecordRechargeTx(txCtx, uid, "redeem", fmt.Sprint(code.ID), creditedAmount); err != nil {
+		return errCatfkUpstream
 	}
 	if _, err := tx.Client().ExecContext(txCtx, `UPDATE liandong_tasks SET phase='redeemed',lease='' WHERE id=$1`, taskID); err != nil {
 		return errCatfkUpstream

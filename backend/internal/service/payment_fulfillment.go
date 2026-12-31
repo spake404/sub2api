@@ -679,7 +679,7 @@ func (s *PaymentService) markCompleted(ctx context.Context, o *dbent.PaymentOrde
 	}
 	if tx != nil {
 		if o.OrderType == payment.OrderTypeBalance {
-			if err := s.lottery.RecordRechargeTx(ctx, o.UserID, "payment", strconv.FormatInt(o.ID, 10), o.Amount); err != nil {
+			if err := s.lottery.RecordPaymentOrderTx(ctx, o.UserID, o.ID, o.Amount, PaymentOrderPaidPrincipalCNY(o), now); err != nil {
 				return err
 			}
 		}

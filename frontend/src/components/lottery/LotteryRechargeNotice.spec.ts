@@ -33,6 +33,25 @@ beforeEach(() => {
 })
 
 describe('recharge lottery notice', () => {
+  it('uses paid CNY only on checkout and hides cached grants at the cutoff', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2027-01-01T23:59:59+08:00'))
+      lottery.pools = [pool({ mode: 'cumulative', credit_basis: 'paid_principal_cny', threshold: 50, progress: 45, grant_ends_at: '2027-01-02T00:00:00+08:00' })]
+      const wrapper = render('recharge', 'zh')
+      expect(wrapper.text()).toContain('每累计实付 50 元送 1 次')
+      expect(wrapper.text()).toContain('45 / 50 元')
+      expect(wrapper.text()).toContain('不含赠金、券抵扣、手续费')
+      expect(wrapper.text()).not.toContain(zh.rechargeNotice.rechargeHint)
+      expect(render('redeem').find('section').exists()).toBe(false)
+      expect(render().text()).toContain('45 / 50 CNY')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.find('section').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('hides immediately when the site disables lottery, even with cached pools', async () => {
     const wrapper = render()
     expect(wrapper.find('section').exists()).toBe(true)

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -29,7 +31,9 @@ const (
 	// SettingRechargeBonusNotice 充值页金额卡顶部展示的 Markdown 活动文案，空表示不展示。
 	SettingRechargeBonusNotice = "RECHARGE_BONUS_NOTICE"
 	// SettingRechargeBonusMode 阶梯模式：bonus / discount；空/非法按 bonus 解析（兼容早期配置）。
-	SettingRechargeBonusMode = "RECHARGE_BONUS_MODE"
+	SettingRechargeBonusMode     = "RECHARGE_BONUS_MODE"
+	SettingRechargeBonusStartsAt = "RECHARGE_BONUS_STARTS_AT"
+	SettingRechargeBonusEndsAt   = "RECHARGE_BONUS_ENDS_AT"
 )
 
 const (
@@ -274,12 +278,18 @@ type rechargeBonusQuote struct {
 // quoteRechargeBonus 按配置模式报价。currency 用于折扣模式实付基数的精度。
 // 未配置阶梯、未命中、或折扣百分比 ≥ 100（非法历史数据，fail-safe）时按无优惠处理。
 func quoteRechargeBonus(cfg *PaymentConfig, paymentAmount float64, currency string) rechargeBonusQuote {
+	return quoteRechargeBonusAt(cfg, paymentAmount, currency, time.Now())
+}
+
+func quoteRechargeBonusAt(cfg *PaymentConfig, paymentAmount float64, currency string, now time.Time) rechargeBonusQuote {
 	multiplier := defaultBalanceRechargeMultiplier
 	var tiers []RechargeBonusTier
 	mode := RechargeBonusModeBonus
 	if cfg != nil {
 		multiplier = cfg.BalanceRechargeMultiplier
-		tiers = cfg.RechargeBonusTiers
+		if cfg.IsRechargeBonusActiveAt(now) {
+			tiers = cfg.RechargeBonusTiers
+		}
 		mode, _ = NormalizeRechargeBonusMode(cfg.RechargeBonusMode)
 	}
 	base := calculateCreditedBalance(paymentAmount, multiplier)
@@ -334,4 +344,61 @@ func paymentOrderAmountWithoutBonus(o *dbent.PaymentOrder) float64 {
 		return 0
 	}
 	return base
+}
+
+// time.Parse 还接受单数字小时、逗号小数及 +24:00 等非标准写法。
+var rechargeTimeFormat = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
+func rechargeBonusWindow(start, end string) (*time.Time, *time.Time, error) {
+	var times [2]*time.Time
+	for i, raw := range []string{start, end} {
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil || !rechargeTimeFormat.MatchString(raw) {
+			return nil, nil, infraerrors.BadRequest("INVALID_RECHARGE_BONUS_WINDOW", "充值优惠时间必须使用带时区的 RFC3339 格式")
+		}
+		times[i] = &t
+	}
+	if times[0] != nil && times[1] != nil && !times[0].Before(*times[1]) {
+		return nil, nil, infraerrors.BadRequest("INVALID_RECHARGE_BONUS_WINDOW", "充值优惠开始时间必须早于结束时间")
+	}
+	return times[0], times[1], nil
+}
+
+func (cfg *PaymentConfig) IsRechargeBonusActiveAt(now time.Time) bool {
+	if cfg == nil {
+		return false
+	}
+	start, end, err := rechargeBonusWindow(cfg.RechargeBonusStartsAt, cfg.RechargeBonusEndsAt)
+	if err != nil {
+		slog.Warn("充值优惠时间配置无效，已停用优惠", "error", err)
+		return false
+	}
+	return (start == nil || !now.Before(*start)) && (end == nil || now.Before(*end))
+}
+
+func (s *PaymentConfigService) updateRechargeBonusWindow(ctx context.Context, req UpdatePaymentConfigRequest, updates map[string]string) error {
+	if req.RechargeBonusStartsAt == nil && req.RechargeBonusEndsAt == nil {
+		return nil
+	}
+	var start, end string
+	if req.RechargeBonusStartsAt == nil || req.RechargeBonusEndsAt == nil {
+		vals, err := s.settingRepo.GetMultiple(ctx, []string{SettingRechargeBonusStartsAt, SettingRechargeBonusEndsAt})
+		if err != nil {
+			return err
+		}
+		start, end = vals[SettingRechargeBonusStartsAt], vals[SettingRechargeBonusEndsAt]
+	}
+	if req.RechargeBonusStartsAt != nil {
+		start = *req.RechargeBonusStartsAt
+		updates[SettingRechargeBonusStartsAt] = start
+	}
+	if req.RechargeBonusEndsAt != nil {
+		end = *req.RechargeBonusEndsAt
+		updates[SettingRechargeBonusEndsAt] = end
+	}
+	_, _, err := rechargeBonusWindow(start, end)
+	return err
 }

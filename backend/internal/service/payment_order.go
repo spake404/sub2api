@@ -365,6 +365,12 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, err
 	}
 	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
+	if req.OrderType == payment.OrderTypeBalance && (sel == nil || paymentProviderConfigCurrency(sel.ProviderKey, sel.Config) == "CNY") {
+		if providerSnapshot == nil {
+			providerSnapshot = map[string]any{}
+		}
+		providerSnapshot["paid_principal_cny"] = decimal.NewFromFloat(limitAmount).Round(2).InexactFloat64()
+	}
 	if req.CouponID > 0 {
 		if providerSnapshot == nil {
 			providerSnapshot = map[string]any{}

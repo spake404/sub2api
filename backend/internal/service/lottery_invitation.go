@@ -144,7 +144,7 @@ func (s *LotteryService) RecordInviteVisit(ctx context.Context, code, token, add
 	if err != nil {
 		return nil, err
 	}
-	if !p.GrantEnabled || !lotteryInviteMode(p.Mode) {
+	if !poolGrantWindowActive(p, time.Now()) || !lotteryInviteMode(p.Mode) {
 		return nil, infraerrors.Conflict("LOTTERY_INVITE_STOPPED", "invitation rewards paused")
 	}
 	config := lotteryPoolInviteConfig(p)
@@ -227,7 +227,7 @@ func (s *LotteryService) RegisterInvitedUser(ctx context.Context, uid int64) err
 		if err != nil {
 			return err
 		}
-		if p.DeletedAt != nil || !p.GrantEnabled {
+		if p.DeletedAt != nil || !poolGrantWindowActive(p, time.Now()) {
 			continue
 		}
 		exists, err := c.LotteryInvitation.Query().Where(lotteryinvitation.PoolIDEQ(p.ID), lotteryinvitation.InviteeIDEQ(uid)).Exist(ctx)

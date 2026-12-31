@@ -913,7 +913,7 @@ func (s *PaymentService) markRefundOkTx(ctx context.Context, client *dbent.Clien
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
 	if s.lottery != nil && p.Order.OrderType == payment.OrderTypeBalance {
-		if err := s.lottery.RefundPaymentTx(ctx, p.Order.UserID, p.OrderID, p.RefundAmount); err != nil {
+		if err := s.lottery.RefundPaymentOrderTx(ctx, p.Order.UserID, p.OrderID, p.Order.Amount, p.RefundAmount); err != nil {
 			return nil, err
 		}
 	}

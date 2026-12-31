@@ -36181,6 +36181,9 @@ type LotteryPoolMutation struct {
 	invite_config      *map[string]interface{}
 	threshold_units    *int64
 	addthreshold_units *int64
+	credit_basis       *string
+	grant_starts_at    *time.Time
+	grant_ends_at      *time.Time
 	grant_enabled      *bool
 	draw_enabled       *bool
 	rule_locked        *bool
@@ -36469,6 +36472,140 @@ func (m *LotteryPoolMutation) AddedThresholdUnits() (r int64, exists bool) {
 func (m *LotteryPoolMutation) ResetThresholdUnits() {
 	m.threshold_units = nil
 	m.addthreshold_units = nil
+}
+
+// SetCreditBasis sets the "credit_basis" field.
+func (m *LotteryPoolMutation) SetCreditBasis(s string) {
+	m.credit_basis = &s
+}
+
+// CreditBasis returns the value of the "credit_basis" field in the mutation.
+func (m *LotteryPoolMutation) CreditBasis() (r string, exists bool) {
+	v := m.credit_basis
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreditBasis returns the old "credit_basis" field's value of the LotteryPool entity.
+// If the LotteryPool object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LotteryPoolMutation) OldCreditBasis(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreditBasis is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreditBasis requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreditBasis: %w", err)
+	}
+	return oldValue.CreditBasis, nil
+}
+
+// ResetCreditBasis resets all changes to the "credit_basis" field.
+func (m *LotteryPoolMutation) ResetCreditBasis() {
+	m.credit_basis = nil
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (m *LotteryPoolMutation) SetGrantStartsAt(t time.Time) {
+	m.grant_starts_at = &t
+}
+
+// GrantStartsAt returns the value of the "grant_starts_at" field in the mutation.
+func (m *LotteryPoolMutation) GrantStartsAt() (r time.Time, exists bool) {
+	v := m.grant_starts_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGrantStartsAt returns the old "grant_starts_at" field's value of the LotteryPool entity.
+// If the LotteryPool object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LotteryPoolMutation) OldGrantStartsAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGrantStartsAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGrantStartsAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGrantStartsAt: %w", err)
+	}
+	return oldValue.GrantStartsAt, nil
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (m *LotteryPoolMutation) ClearGrantStartsAt() {
+	m.grant_starts_at = nil
+	m.clearedFields[lotterypool.FieldGrantStartsAt] = struct{}{}
+}
+
+// GrantStartsAtCleared returns if the "grant_starts_at" field was cleared in this mutation.
+func (m *LotteryPoolMutation) GrantStartsAtCleared() bool {
+	_, ok := m.clearedFields[lotterypool.FieldGrantStartsAt]
+	return ok
+}
+
+// ResetGrantStartsAt resets all changes to the "grant_starts_at" field.
+func (m *LotteryPoolMutation) ResetGrantStartsAt() {
+	m.grant_starts_at = nil
+	delete(m.clearedFields, lotterypool.FieldGrantStartsAt)
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (m *LotteryPoolMutation) SetGrantEndsAt(t time.Time) {
+	m.grant_ends_at = &t
+}
+
+// GrantEndsAt returns the value of the "grant_ends_at" field in the mutation.
+func (m *LotteryPoolMutation) GrantEndsAt() (r time.Time, exists bool) {
+	v := m.grant_ends_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGrantEndsAt returns the old "grant_ends_at" field's value of the LotteryPool entity.
+// If the LotteryPool object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LotteryPoolMutation) OldGrantEndsAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGrantEndsAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGrantEndsAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGrantEndsAt: %w", err)
+	}
+	return oldValue.GrantEndsAt, nil
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (m *LotteryPoolMutation) ClearGrantEndsAt() {
+	m.grant_ends_at = nil
+	m.clearedFields[lotterypool.FieldGrantEndsAt] = struct{}{}
+}
+
+// GrantEndsAtCleared returns if the "grant_ends_at" field was cleared in this mutation.
+func (m *LotteryPoolMutation) GrantEndsAtCleared() bool {
+	_, ok := m.clearedFields[lotterypool.FieldGrantEndsAt]
+	return ok
+}
+
+// ResetGrantEndsAt resets all changes to the "grant_ends_at" field.
+func (m *LotteryPoolMutation) ResetGrantEndsAt() {
+	m.grant_ends_at = nil
+	delete(m.clearedFields, lotterypool.FieldGrantEndsAt)
 }
 
 // SetGrantEnabled sets the "grant_enabled" field.
@@ -36839,7 +36976,7 @@ func (m *LotteryPoolMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *LotteryPoolMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 15)
 	if m.name != nil {
 		fields = append(fields, lotterypool.FieldName)
 	}
@@ -36851,6 +36988,15 @@ func (m *LotteryPoolMutation) Fields() []string {
 	}
 	if m.threshold_units != nil {
 		fields = append(fields, lotterypool.FieldThresholdUnits)
+	}
+	if m.credit_basis != nil {
+		fields = append(fields, lotterypool.FieldCreditBasis)
+	}
+	if m.grant_starts_at != nil {
+		fields = append(fields, lotterypool.FieldGrantStartsAt)
+	}
+	if m.grant_ends_at != nil {
+		fields = append(fields, lotterypool.FieldGrantEndsAt)
 	}
 	if m.grant_enabled != nil {
 		fields = append(fields, lotterypool.FieldGrantEnabled)
@@ -36892,6 +37038,12 @@ func (m *LotteryPoolMutation) Field(name string) (ent.Value, bool) {
 		return m.InviteConfig()
 	case lotterypool.FieldThresholdUnits:
 		return m.ThresholdUnits()
+	case lotterypool.FieldCreditBasis:
+		return m.CreditBasis()
+	case lotterypool.FieldGrantStartsAt:
+		return m.GrantStartsAt()
+	case lotterypool.FieldGrantEndsAt:
+		return m.GrantEndsAt()
 	case lotterypool.FieldGrantEnabled:
 		return m.GrantEnabled()
 	case lotterypool.FieldDrawEnabled:
@@ -36925,6 +37077,12 @@ func (m *LotteryPoolMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldInviteConfig(ctx)
 	case lotterypool.FieldThresholdUnits:
 		return m.OldThresholdUnits(ctx)
+	case lotterypool.FieldCreditBasis:
+		return m.OldCreditBasis(ctx)
+	case lotterypool.FieldGrantStartsAt:
+		return m.OldGrantStartsAt(ctx)
+	case lotterypool.FieldGrantEndsAt:
+		return m.OldGrantEndsAt(ctx)
 	case lotterypool.FieldGrantEnabled:
 		return m.OldGrantEnabled(ctx)
 	case lotterypool.FieldDrawEnabled:
@@ -36977,6 +37135,27 @@ func (m *LotteryPoolMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetThresholdUnits(v)
+		return nil
+	case lotterypool.FieldCreditBasis:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreditBasis(v)
+		return nil
+	case lotterypool.FieldGrantStartsAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGrantStartsAt(v)
+		return nil
+	case lotterypool.FieldGrantEndsAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGrantEndsAt(v)
 		return nil
 	case lotterypool.FieldGrantEnabled:
 		v, ok := value.(bool)
@@ -37094,6 +37273,12 @@ func (m *LotteryPoolMutation) ClearedFields() []string {
 	if m.FieldCleared(lotterypool.FieldInviteConfig) {
 		fields = append(fields, lotterypool.FieldInviteConfig)
 	}
+	if m.FieldCleared(lotterypool.FieldGrantStartsAt) {
+		fields = append(fields, lotterypool.FieldGrantStartsAt)
+	}
+	if m.FieldCleared(lotterypool.FieldGrantEndsAt) {
+		fields = append(fields, lotterypool.FieldGrantEndsAt)
+	}
 	if m.FieldCleared(lotterypool.FieldActivatedAt) {
 		fields = append(fields, lotterypool.FieldActivatedAt)
 	}
@@ -37116,6 +37301,12 @@ func (m *LotteryPoolMutation) ClearField(name string) error {
 	switch name {
 	case lotterypool.FieldInviteConfig:
 		m.ClearInviteConfig()
+		return nil
+	case lotterypool.FieldGrantStartsAt:
+		m.ClearGrantStartsAt()
+		return nil
+	case lotterypool.FieldGrantEndsAt:
+		m.ClearGrantEndsAt()
 		return nil
 	case lotterypool.FieldActivatedAt:
 		m.ClearActivatedAt()
@@ -37142,6 +37333,15 @@ func (m *LotteryPoolMutation) ResetField(name string) error {
 		return nil
 	case lotterypool.FieldThresholdUnits:
 		m.ResetThresholdUnits()
+		return nil
+	case lotterypool.FieldCreditBasis:
+		m.ResetCreditBasis()
+		return nil
+	case lotterypool.FieldGrantStartsAt:
+		m.ResetGrantStartsAt()
+		return nil
+	case lotterypool.FieldGrantEndsAt:
+		m.ResetGrantEndsAt()
 		return nil
 	case lotterypool.FieldGrantEnabled:
 		m.ResetGrantEnabled()

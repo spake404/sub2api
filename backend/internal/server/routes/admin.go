@@ -99,6 +99,8 @@ func RegisterAdminRoutes(
 		lottery.DELETE("/pools/:id", h.Lottery.DeletePool)
 		lottery.DELETE("/pools/:id/prizes/:prize_id", h.Lottery.DeletePrize)
 		lottery.GET("/pools", h.Lottery.AdminPools)
+		lottery.POST("/migrations", h.Lottery.Migrate)
+		lottery.POST("/migrations/rollback", h.Lottery.RollbackMigration)
 		lottery.POST("/pools", h.Lottery.SavePool)
 		lottery.PUT("/pools/:id", h.Lottery.SavePool)
 		lottery.POST("/pools/:id/prizes", h.Lottery.SavePrize)

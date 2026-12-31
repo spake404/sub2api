@@ -89,6 +89,60 @@ func (_u *LotteryPoolUpdate) AddThresholdUnits(v int64) *LotteryPoolUpdate {
 	return _u
 }
 
+// SetCreditBasis sets the "credit_basis" field.
+func (_u *LotteryPoolUpdate) SetCreditBasis(v string) *LotteryPoolUpdate {
+	_u.mutation.SetCreditBasis(v)
+	return _u
+}
+
+// SetNillableCreditBasis sets the "credit_basis" field if the given value is not nil.
+func (_u *LotteryPoolUpdate) SetNillableCreditBasis(v *string) *LotteryPoolUpdate {
+	if v != nil {
+		_u.SetCreditBasis(*v)
+	}
+	return _u
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (_u *LotteryPoolUpdate) SetGrantStartsAt(v time.Time) *LotteryPoolUpdate {
+	_u.mutation.SetGrantStartsAt(v)
+	return _u
+}
+
+// SetNillableGrantStartsAt sets the "grant_starts_at" field if the given value is not nil.
+func (_u *LotteryPoolUpdate) SetNillableGrantStartsAt(v *time.Time) *LotteryPoolUpdate {
+	if v != nil {
+		_u.SetGrantStartsAt(*v)
+	}
+	return _u
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (_u *LotteryPoolUpdate) ClearGrantStartsAt() *LotteryPoolUpdate {
+	_u.mutation.ClearGrantStartsAt()
+	return _u
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (_u *LotteryPoolUpdate) SetGrantEndsAt(v time.Time) *LotteryPoolUpdate {
+	_u.mutation.SetGrantEndsAt(v)
+	return _u
+}
+
+// SetNillableGrantEndsAt sets the "grant_ends_at" field if the given value is not nil.
+func (_u *LotteryPoolUpdate) SetNillableGrantEndsAt(v *time.Time) *LotteryPoolUpdate {
+	if v != nil {
+		_u.SetGrantEndsAt(*v)
+	}
+	return _u
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (_u *LotteryPoolUpdate) ClearGrantEndsAt() *LotteryPoolUpdate {
+	_u.mutation.ClearGrantEndsAt()
+	return _u
+}
+
 // SetGrantEnabled sets the "grant_enabled" field.
 func (_u *LotteryPoolUpdate) SetGrantEnabled(v bool) *LotteryPoolUpdate {
 	_u.mutation.SetGrantEnabled(v)
@@ -256,6 +310,11 @@ func (_u *LotteryPoolUpdate) check() error {
 			return &ValidationError{Name: "threshold_units", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.threshold_units": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CreditBasis(); ok {
+		if err := lotterypool.CreditBasisValidator(v); err != nil {
+			return &ValidationError{Name: "credit_basis", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.credit_basis": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -288,6 +347,21 @@ func (_u *LotteryPoolUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.AddedThresholdUnits(); ok {
 		_spec.AddField(lotterypool.FieldThresholdUnits, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CreditBasis(); ok {
+		_spec.SetField(lotterypool.FieldCreditBasis, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.GrantStartsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantStartsAt, field.TypeTime, value)
+	}
+	if _u.mutation.GrantStartsAtCleared() {
+		_spec.ClearField(lotterypool.FieldGrantStartsAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.GrantEndsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantEndsAt, field.TypeTime, value)
+	}
+	if _u.mutation.GrantEndsAtCleared() {
+		_spec.ClearField(lotterypool.FieldGrantEndsAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.GrantEnabled(); ok {
 		_spec.SetField(lotterypool.FieldGrantEnabled, field.TypeBool, value)
@@ -397,6 +471,60 @@ func (_u *LotteryPoolUpdateOne) SetNillableThresholdUnits(v *int64) *LotteryPool
 // AddThresholdUnits adds value to the "threshold_units" field.
 func (_u *LotteryPoolUpdateOne) AddThresholdUnits(v int64) *LotteryPoolUpdateOne {
 	_u.mutation.AddThresholdUnits(v)
+	return _u
+}
+
+// SetCreditBasis sets the "credit_basis" field.
+func (_u *LotteryPoolUpdateOne) SetCreditBasis(v string) *LotteryPoolUpdateOne {
+	_u.mutation.SetCreditBasis(v)
+	return _u
+}
+
+// SetNillableCreditBasis sets the "credit_basis" field if the given value is not nil.
+func (_u *LotteryPoolUpdateOne) SetNillableCreditBasis(v *string) *LotteryPoolUpdateOne {
+	if v != nil {
+		_u.SetCreditBasis(*v)
+	}
+	return _u
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (_u *LotteryPoolUpdateOne) SetGrantStartsAt(v time.Time) *LotteryPoolUpdateOne {
+	_u.mutation.SetGrantStartsAt(v)
+	return _u
+}
+
+// SetNillableGrantStartsAt sets the "grant_starts_at" field if the given value is not nil.
+func (_u *LotteryPoolUpdateOne) SetNillableGrantStartsAt(v *time.Time) *LotteryPoolUpdateOne {
+	if v != nil {
+		_u.SetGrantStartsAt(*v)
+	}
+	return _u
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (_u *LotteryPoolUpdateOne) ClearGrantStartsAt() *LotteryPoolUpdateOne {
+	_u.mutation.ClearGrantStartsAt()
+	return _u
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (_u *LotteryPoolUpdateOne) SetGrantEndsAt(v time.Time) *LotteryPoolUpdateOne {
+	_u.mutation.SetGrantEndsAt(v)
+	return _u
+}
+
+// SetNillableGrantEndsAt sets the "grant_ends_at" field if the given value is not nil.
+func (_u *LotteryPoolUpdateOne) SetNillableGrantEndsAt(v *time.Time) *LotteryPoolUpdateOne {
+	if v != nil {
+		_u.SetGrantEndsAt(*v)
+	}
+	return _u
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (_u *LotteryPoolUpdateOne) ClearGrantEndsAt() *LotteryPoolUpdateOne {
+	_u.mutation.ClearGrantEndsAt()
 	return _u
 }
 
@@ -580,6 +708,11 @@ func (_u *LotteryPoolUpdateOne) check() error {
 			return &ValidationError{Name: "threshold_units", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.threshold_units": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CreditBasis(); ok {
+		if err := lotterypool.CreditBasisValidator(v); err != nil {
+			return &ValidationError{Name: "credit_basis", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.credit_basis": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -629,6 +762,21 @@ func (_u *LotteryPoolUpdateOne) sqlSave(ctx context.Context) (_node *LotteryPool
 	}
 	if value, ok := _u.mutation.AddedThresholdUnits(); ok {
 		_spec.AddField(lotterypool.FieldThresholdUnits, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.CreditBasis(); ok {
+		_spec.SetField(lotterypool.FieldCreditBasis, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.GrantStartsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantStartsAt, field.TypeTime, value)
+	}
+	if _u.mutation.GrantStartsAtCleared() {
+		_spec.ClearField(lotterypool.FieldGrantStartsAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.GrantEndsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantEndsAt, field.TypeTime, value)
+	}
+	if _u.mutation.GrantEndsAtCleared() {
+		_spec.ClearField(lotterypool.FieldGrantEndsAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.GrantEnabled(); ok {
 		_spec.SetField(lotterypool.FieldGrantEnabled, field.TypeBool, value)

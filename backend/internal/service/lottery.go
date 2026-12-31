@@ -12,6 +12,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const (
+	LotteryCreditUSD        = "credited_usd"
+	LotteryPaidPrincipalCNY = "paid_principal_cny"
+)
+
+func poolGrantWindowActive(p *dbent.LotteryPool, at time.Time) bool {
+	return p != nil && p.GrantEnabled && (p.GrantStartsAt == nil || !at.Before(*p.GrantStartsAt)) && (p.GrantEndsAt == nil || at.Before(*p.GrantEndsAt))
+}
+
 const lotteryScale = int64(100000000)
 
 type LotteryService struct {
@@ -28,13 +37,16 @@ func NewLotteryService(client *dbent.Client, users UserRepository, subscriptions
 }
 
 type LotteryPoolInput struct {
-	Name         string               `json:"name"`
-	Mode         string               `json:"mode"`
-	Threshold    float64              `json:"threshold"`
-	GrantEnabled bool                 `json:"grant_enabled"`
-	DrawEnabled  bool                 `json:"draw_enabled"`
-	SortOrder    int                  `json:"sort_order"`
-	InviteConfig *LotteryInviteConfig `json:"invite_config,omitempty"`
+	Name          string               `json:"name"`
+	Mode          string               `json:"mode"`
+	Threshold     float64              `json:"threshold"`
+	CreditBasis   string               `json:"credit_basis"`
+	GrantStartsAt *time.Time           `json:"grant_starts_at"`
+	GrantEndsAt   *time.Time           `json:"grant_ends_at"`
+	GrantEnabled  bool                 `json:"grant_enabled"`
+	DrawEnabled   bool                 `json:"draw_enabled"`
+	SortOrder     int                  `json:"sort_order"`
+	InviteConfig  *LotteryInviteConfig `json:"invite_config,omitempty"`
 }
 
 type LotteryPrizeInput struct {
@@ -71,19 +83,22 @@ type LotteryPrizeView struct {
 }
 
 type LotteryPoolView struct {
-	ID           int64                `json:"id"`
-	Name         string               `json:"name"`
-	Mode         string               `json:"mode"`
-	Threshold    float64              `json:"threshold"`
-	GrantEnabled bool                 `json:"grant_enabled"`
-	DrawEnabled  bool                 `json:"draw_enabled"`
-	RuleLocked   bool                 `json:"rule_locked"`
-	SortOrder    int                  `json:"sort_order"`
-	Available    int64                `json:"available"`
-	Debt         int64                `json:"debt"`
-	Progress     float64              `json:"progress"`
-	Prizes       []LotteryPrizeView   `json:"prizes"`
-	InviteConfig *LotteryInviteConfig `json:"invite_config,omitempty"`
+	ID            int64                `json:"id"`
+	Name          string               `json:"name"`
+	Mode          string               `json:"mode"`
+	Threshold     float64              `json:"threshold"`
+	CreditBasis   string               `json:"credit_basis"`
+	GrantStartsAt *time.Time           `json:"grant_starts_at"`
+	GrantEndsAt   *time.Time           `json:"grant_ends_at"`
+	GrantEnabled  bool                 `json:"grant_enabled"`
+	DrawEnabled   bool                 `json:"draw_enabled"`
+	RuleLocked    bool                 `json:"rule_locked"`
+	SortOrder     int                  `json:"sort_order"`
+	Available     int64                `json:"available"`
+	Debt          int64                `json:"debt"`
+	Progress      float64              `json:"progress"`
+	Prizes        []LotteryPrizeView   `json:"prizes"`
+	InviteConfig  *LotteryInviteConfig `json:"invite_config,omitempty"`
 }
 
 type LotteryDrawView struct {
@@ -128,7 +143,7 @@ func lotteryName(name string) (string, error) {
 }
 
 func lotteryPoolView(p *dbent.LotteryPool, a *dbent.LotteryAccount, prizes []LotteryPrizeView) LotteryPoolView {
-	v := LotteryPoolView{ID: p.ID, Name: p.Name, Mode: p.Mode, Threshold: lotteryAmount(p.ThresholdUnits), GrantEnabled: p.GrantEnabled, DrawEnabled: p.DrawEnabled, RuleLocked: p.RuleLocked, SortOrder: p.SortOrder, Prizes: prizes}
+	v := LotteryPoolView{ID: p.ID, Name: p.Name, Mode: p.Mode, Threshold: lotteryAmount(p.ThresholdUnits), CreditBasis: p.CreditBasis, GrantStartsAt: p.GrantStartsAt, GrantEndsAt: p.GrantEndsAt, GrantEnabled: p.GrantEnabled, DrawEnabled: p.DrawEnabled, RuleLocked: p.RuleLocked, SortOrder: p.SortOrder, Prizes: prizes}
 	if lotteryInviteMode(p.Mode) {
 		config := lotteryPoolInviteConfig(p)
 		v.InviteConfig = &config

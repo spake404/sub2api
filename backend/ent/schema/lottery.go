@@ -10,7 +10,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Monetary units are 1e-8 USD, matching the precision of the user balance.
+// Thresholds and contributions use 1e-8 of the pool currency. Balance prizes use USD.
 type LotteryPool struct{ ent.Schema }
 
 func (LotteryPool) Annotations() []schema.Annotation {
@@ -21,6 +21,8 @@ func (LotteryPool) Fields() []ent.Field {
 		field.String("name").MaxLen(100), field.String("mode").MaxLen(20),
 		field.JSON("invite_config", map[string]any{}).Optional(),
 		field.Int64("threshold_units").Positive(),
+		field.String("credit_basis").MaxLen(32).Default("credited_usd"),
+		field.Time("grant_starts_at").Optional().Nillable(), field.Time("grant_ends_at").Optional().Nillable(),
 		field.Bool("grant_enabled").Default(false), field.Bool("draw_enabled").Default(false),
 		field.Bool("rule_locked").Default(false), field.Int("sort_order").Default(0),
 		field.Time("activated_at").Optional().Nillable(),
@@ -87,7 +89,7 @@ func (LotteryLedger) Annotations() []schema.Annotation {
 func (LotteryLedger) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("pool_id"), field.Int64("user_id"), field.String("action").MaxLen(20),
-		field.String("source_type").MaxLen(20), field.String("source_id").MaxLen(128),
+		field.String("source_type").MaxLen(20), field.String("source_id").MaxRuneLen(128),
 		field.Int64("amount_units"), field.Int64("ticket_delta"),
 		field.Time("created_at").Default(time.Now).Immutable(),
 	}

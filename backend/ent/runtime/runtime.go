@@ -1531,28 +1531,34 @@ func init() {
 	lotterypoolDescThresholdUnits := lotterypoolFields[3].Descriptor()
 	// lotterypool.ThresholdUnitsValidator is a validator for the "threshold_units" field. It is called by the builders before save.
 	lotterypool.ThresholdUnitsValidator = lotterypoolDescThresholdUnits.Validators[0].(func(int64) error)
+	// lotterypoolDescCreditBasis is the schema descriptor for credit_basis field.
+	lotterypoolDescCreditBasis := lotterypoolFields[4].Descriptor()
+	// lotterypool.DefaultCreditBasis holds the default value on creation for the credit_basis field.
+	lotterypool.DefaultCreditBasis = lotterypoolDescCreditBasis.Default.(string)
+	// lotterypool.CreditBasisValidator is a validator for the "credit_basis" field. It is called by the builders before save.
+	lotterypool.CreditBasisValidator = lotterypoolDescCreditBasis.Validators[0].(func(string) error)
 	// lotterypoolDescGrantEnabled is the schema descriptor for grant_enabled field.
-	lotterypoolDescGrantEnabled := lotterypoolFields[4].Descriptor()
+	lotterypoolDescGrantEnabled := lotterypoolFields[7].Descriptor()
 	// lotterypool.DefaultGrantEnabled holds the default value on creation for the grant_enabled field.
 	lotterypool.DefaultGrantEnabled = lotterypoolDescGrantEnabled.Default.(bool)
 	// lotterypoolDescDrawEnabled is the schema descriptor for draw_enabled field.
-	lotterypoolDescDrawEnabled := lotterypoolFields[5].Descriptor()
+	lotterypoolDescDrawEnabled := lotterypoolFields[8].Descriptor()
 	// lotterypool.DefaultDrawEnabled holds the default value on creation for the draw_enabled field.
 	lotterypool.DefaultDrawEnabled = lotterypoolDescDrawEnabled.Default.(bool)
 	// lotterypoolDescRuleLocked is the schema descriptor for rule_locked field.
-	lotterypoolDescRuleLocked := lotterypoolFields[6].Descriptor()
+	lotterypoolDescRuleLocked := lotterypoolFields[9].Descriptor()
 	// lotterypool.DefaultRuleLocked holds the default value on creation for the rule_locked field.
 	lotterypool.DefaultRuleLocked = lotterypoolDescRuleLocked.Default.(bool)
 	// lotterypoolDescSortOrder is the schema descriptor for sort_order field.
-	lotterypoolDescSortOrder := lotterypoolFields[7].Descriptor()
+	lotterypoolDescSortOrder := lotterypoolFields[10].Descriptor()
 	// lotterypool.DefaultSortOrder holds the default value on creation for the sort_order field.
 	lotterypool.DefaultSortOrder = lotterypoolDescSortOrder.Default.(int)
 	// lotterypoolDescCreatedAt is the schema descriptor for created_at field.
-	lotterypoolDescCreatedAt := lotterypoolFields[10].Descriptor()
+	lotterypoolDescCreatedAt := lotterypoolFields[13].Descriptor()
 	// lotterypool.DefaultCreatedAt holds the default value on creation for the created_at field.
 	lotterypool.DefaultCreatedAt = lotterypoolDescCreatedAt.Default.(func() time.Time)
 	// lotterypoolDescUpdatedAt is the schema descriptor for updated_at field.
-	lotterypoolDescUpdatedAt := lotterypoolFields[11].Descriptor()
+	lotterypoolDescUpdatedAt := lotterypoolFields[14].Descriptor()
 	// lotterypool.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	lotterypool.DefaultUpdatedAt = lotterypoolDescUpdatedAt.Default.(func() time.Time)
 	// lotterypool.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

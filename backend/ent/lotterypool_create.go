@@ -46,6 +46,48 @@ func (_c *LotteryPoolCreate) SetThresholdUnits(v int64) *LotteryPoolCreate {
 	return _c
 }
 
+// SetCreditBasis sets the "credit_basis" field.
+func (_c *LotteryPoolCreate) SetCreditBasis(v string) *LotteryPoolCreate {
+	_c.mutation.SetCreditBasis(v)
+	return _c
+}
+
+// SetNillableCreditBasis sets the "credit_basis" field if the given value is not nil.
+func (_c *LotteryPoolCreate) SetNillableCreditBasis(v *string) *LotteryPoolCreate {
+	if v != nil {
+		_c.SetCreditBasis(*v)
+	}
+	return _c
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (_c *LotteryPoolCreate) SetGrantStartsAt(v time.Time) *LotteryPoolCreate {
+	_c.mutation.SetGrantStartsAt(v)
+	return _c
+}
+
+// SetNillableGrantStartsAt sets the "grant_starts_at" field if the given value is not nil.
+func (_c *LotteryPoolCreate) SetNillableGrantStartsAt(v *time.Time) *LotteryPoolCreate {
+	if v != nil {
+		_c.SetGrantStartsAt(*v)
+	}
+	return _c
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (_c *LotteryPoolCreate) SetGrantEndsAt(v time.Time) *LotteryPoolCreate {
+	_c.mutation.SetGrantEndsAt(v)
+	return _c
+}
+
+// SetNillableGrantEndsAt sets the "grant_ends_at" field if the given value is not nil.
+func (_c *LotteryPoolCreate) SetNillableGrantEndsAt(v *time.Time) *LotteryPoolCreate {
+	if v != nil {
+		_c.SetGrantEndsAt(*v)
+	}
+	return _c
+}
+
 // SetGrantEnabled sets the "grant_enabled" field.
 func (_c *LotteryPoolCreate) SetGrantEnabled(v bool) *LotteryPoolCreate {
 	_c.mutation.SetGrantEnabled(v)
@@ -193,6 +235,10 @@ func (_c *LotteryPoolCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *LotteryPoolCreate) defaults() {
+	if _, ok := _c.mutation.CreditBasis(); !ok {
+		v := lotterypool.DefaultCreditBasis
+		_c.mutation.SetCreditBasis(v)
+	}
 	if _, ok := _c.mutation.GrantEnabled(); !ok {
 		v := lotterypool.DefaultGrantEnabled
 		_c.mutation.SetGrantEnabled(v)
@@ -243,6 +289,14 @@ func (_c *LotteryPoolCreate) check() error {
 	if v, ok := _c.mutation.ThresholdUnits(); ok {
 		if err := lotterypool.ThresholdUnitsValidator(v); err != nil {
 			return &ValidationError{Name: "threshold_units", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.threshold_units": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.CreditBasis(); !ok {
+		return &ValidationError{Name: "credit_basis", err: errors.New(`ent: missing required field "LotteryPool.credit_basis"`)}
+	}
+	if v, ok := _c.mutation.CreditBasis(); ok {
+		if err := lotterypool.CreditBasisValidator(v); err != nil {
+			return &ValidationError{Name: "credit_basis", err: fmt.Errorf(`ent: validator failed for field "LotteryPool.credit_basis": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.GrantEnabled(); !ok {
@@ -305,6 +359,18 @@ func (_c *LotteryPoolCreate) createSpec() (*LotteryPool, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ThresholdUnits(); ok {
 		_spec.SetField(lotterypool.FieldThresholdUnits, field.TypeInt64, value)
 		_node.ThresholdUnits = value
+	}
+	if value, ok := _c.mutation.CreditBasis(); ok {
+		_spec.SetField(lotterypool.FieldCreditBasis, field.TypeString, value)
+		_node.CreditBasis = value
+	}
+	if value, ok := _c.mutation.GrantStartsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantStartsAt, field.TypeTime, value)
+		_node.GrantStartsAt = &value
+	}
+	if value, ok := _c.mutation.GrantEndsAt(); ok {
+		_spec.SetField(lotterypool.FieldGrantEndsAt, field.TypeTime, value)
+		_node.GrantEndsAt = &value
 	}
 	if value, ok := _c.mutation.GrantEnabled(); ok {
 		_spec.SetField(lotterypool.FieldGrantEnabled, field.TypeBool, value)
@@ -447,6 +513,54 @@ func (u *LotteryPoolUpsert) UpdateThresholdUnits() *LotteryPoolUpsert {
 // AddThresholdUnits adds v to the "threshold_units" field.
 func (u *LotteryPoolUpsert) AddThresholdUnits(v int64) *LotteryPoolUpsert {
 	u.Add(lotterypool.FieldThresholdUnits, v)
+	return u
+}
+
+// SetCreditBasis sets the "credit_basis" field.
+func (u *LotteryPoolUpsert) SetCreditBasis(v string) *LotteryPoolUpsert {
+	u.Set(lotterypool.FieldCreditBasis, v)
+	return u
+}
+
+// UpdateCreditBasis sets the "credit_basis" field to the value that was provided on create.
+func (u *LotteryPoolUpsert) UpdateCreditBasis() *LotteryPoolUpsert {
+	u.SetExcluded(lotterypool.FieldCreditBasis)
+	return u
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (u *LotteryPoolUpsert) SetGrantStartsAt(v time.Time) *LotteryPoolUpsert {
+	u.Set(lotterypool.FieldGrantStartsAt, v)
+	return u
+}
+
+// UpdateGrantStartsAt sets the "grant_starts_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsert) UpdateGrantStartsAt() *LotteryPoolUpsert {
+	u.SetExcluded(lotterypool.FieldGrantStartsAt)
+	return u
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (u *LotteryPoolUpsert) ClearGrantStartsAt() *LotteryPoolUpsert {
+	u.SetNull(lotterypool.FieldGrantStartsAt)
+	return u
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (u *LotteryPoolUpsert) SetGrantEndsAt(v time.Time) *LotteryPoolUpsert {
+	u.Set(lotterypool.FieldGrantEndsAt, v)
+	return u
+}
+
+// UpdateGrantEndsAt sets the "grant_ends_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsert) UpdateGrantEndsAt() *LotteryPoolUpsert {
+	u.SetExcluded(lotterypool.FieldGrantEndsAt)
+	return u
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (u *LotteryPoolUpsert) ClearGrantEndsAt() *LotteryPoolUpsert {
+	u.SetNull(lotterypool.FieldGrantEndsAt)
 	return u
 }
 
@@ -664,6 +778,62 @@ func (u *LotteryPoolUpsertOne) AddThresholdUnits(v int64) *LotteryPoolUpsertOne 
 func (u *LotteryPoolUpsertOne) UpdateThresholdUnits() *LotteryPoolUpsertOne {
 	return u.Update(func(s *LotteryPoolUpsert) {
 		s.UpdateThresholdUnits()
+	})
+}
+
+// SetCreditBasis sets the "credit_basis" field.
+func (u *LotteryPoolUpsertOne) SetCreditBasis(v string) *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetCreditBasis(v)
+	})
+}
+
+// UpdateCreditBasis sets the "credit_basis" field to the value that was provided on create.
+func (u *LotteryPoolUpsertOne) UpdateCreditBasis() *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateCreditBasis()
+	})
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (u *LotteryPoolUpsertOne) SetGrantStartsAt(v time.Time) *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetGrantStartsAt(v)
+	})
+}
+
+// UpdateGrantStartsAt sets the "grant_starts_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsertOne) UpdateGrantStartsAt() *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateGrantStartsAt()
+	})
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (u *LotteryPoolUpsertOne) ClearGrantStartsAt() *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.ClearGrantStartsAt()
+	})
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (u *LotteryPoolUpsertOne) SetGrantEndsAt(v time.Time) *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetGrantEndsAt(v)
+	})
+}
+
+// UpdateGrantEndsAt sets the "grant_ends_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsertOne) UpdateGrantEndsAt() *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateGrantEndsAt()
+	})
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (u *LotteryPoolUpsertOne) ClearGrantEndsAt() *LotteryPoolUpsertOne {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.ClearGrantEndsAt()
 	})
 }
 
@@ -1064,6 +1234,62 @@ func (u *LotteryPoolUpsertBulk) AddThresholdUnits(v int64) *LotteryPoolUpsertBul
 func (u *LotteryPoolUpsertBulk) UpdateThresholdUnits() *LotteryPoolUpsertBulk {
 	return u.Update(func(s *LotteryPoolUpsert) {
 		s.UpdateThresholdUnits()
+	})
+}
+
+// SetCreditBasis sets the "credit_basis" field.
+func (u *LotteryPoolUpsertBulk) SetCreditBasis(v string) *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetCreditBasis(v)
+	})
+}
+
+// UpdateCreditBasis sets the "credit_basis" field to the value that was provided on create.
+func (u *LotteryPoolUpsertBulk) UpdateCreditBasis() *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateCreditBasis()
+	})
+}
+
+// SetGrantStartsAt sets the "grant_starts_at" field.
+func (u *LotteryPoolUpsertBulk) SetGrantStartsAt(v time.Time) *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetGrantStartsAt(v)
+	})
+}
+
+// UpdateGrantStartsAt sets the "grant_starts_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsertBulk) UpdateGrantStartsAt() *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateGrantStartsAt()
+	})
+}
+
+// ClearGrantStartsAt clears the value of the "grant_starts_at" field.
+func (u *LotteryPoolUpsertBulk) ClearGrantStartsAt() *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.ClearGrantStartsAt()
+	})
+}
+
+// SetGrantEndsAt sets the "grant_ends_at" field.
+func (u *LotteryPoolUpsertBulk) SetGrantEndsAt(v time.Time) *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.SetGrantEndsAt(v)
+	})
+}
+
+// UpdateGrantEndsAt sets the "grant_ends_at" field to the value that was provided on create.
+func (u *LotteryPoolUpsertBulk) UpdateGrantEndsAt() *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.UpdateGrantEndsAt()
+	})
+}
+
+// ClearGrantEndsAt clears the value of the "grant_ends_at" field.
+func (u *LotteryPoolUpsertBulk) ClearGrantEndsAt() *LotteryPoolUpsertBulk {
+	return u.Update(func(s *LotteryPoolUpsert) {
+		s.ClearGrantEndsAt()
 	})
 }
 

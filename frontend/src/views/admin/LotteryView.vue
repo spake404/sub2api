@@ -397,7 +397,7 @@
                 <option value="invite_recharge">{{ t('lottery.invite_recharge') }}</option>
               </select></label
             ><label v-if="!isInvitationPool(poolForm) || poolForm.mode === 'invite_recharge'" class="block"
-              ><span class="input-label">{{ t('lottery.threshold') }}</span
+              ><span class="input-label">{{ t(poolForm.credit_basis === 'paid_principal_cny' && !isInvitationPool(poolForm) ? 'lottery.thresholdCNY' : 'lottery.threshold') }}</span
               ><input
                 v-model.number="poolForm.threshold"
                 type="number"
@@ -408,6 +408,19 @@
                 class="input mt-1"
                 :disabled="locked"
             /></label>
+            <label v-if="!isInvitationPool(poolForm)" class="block">
+              <span class="input-label">{{ t('lottery.creditBasis') }}</span>
+              <select v-model="poolForm.credit_basis" class="input mt-1" :disabled="locked">
+                <option value="credited_usd">{{ t('lottery.creditedUSD') }}</option>
+                <option value="paid_principal_cny">{{ t('lottery.principalCNY') }}</option>
+              </select>
+            </label>
+            <label class="block">{{ t('lottery.grantStart') }}
+              <input v-model.trim="poolForm.grant_starts_at" class="input mt-1" :placeholder="t('lottery.optionalTime')" />
+            </label>
+            <label class="block">{{ t('lottery.grantEnd') }}
+              <input v-model.trim="poolForm.grant_ends_at" class="input mt-1" :placeholder="t('lottery.optionalTime')" />
+            </label>
             <template v-if="isInvitationPool(poolForm)">
               <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label><span class="input-label">{{ t('lottery.rewardTo') }}</span><select v-model="inviteForm.reward_to" class="input mt-1" :disabled="locked" data-testid="invite-recipient"><option value="inviter">{{ t('lottery.inviterOnly') }}</option><option value="both">{{ t('lottery.both') }}</option></select></label>
@@ -842,6 +855,9 @@ function editPool(pool?: LotteryPool) {
   Object.assign(poolForm, {
     name: pool?.name ?? '',
     mode: pool?.mode ?? 'single',
+    credit_basis: pool?.credit_basis ?? 'credited_usd',
+    grant_starts_at: pool?.grant_starts_at ?? '',
+    grant_ends_at: pool?.grant_ends_at ?? '',
     threshold: pool?.threshold ?? 100,
     grant_enabled: pool?.grant_enabled ?? false,
     draw_enabled: pool?.draw_enabled ?? false,
@@ -881,6 +897,9 @@ async function savePool() {
   error.value = ''
   try {
     const input: PoolInput = { ...poolForm, invite_config: isInvitationPool(poolForm) ? { ...inviteForm, blocked_ips: splitRules(blockedIPs.value), blocked_countries: splitRules(blockedCountries.value).map(code => code.toUpperCase()) } : undefined }
+    if (isInvitationPool(input)) input.credit_basis = 'credited_usd'
+    input.grant_starts_at ||= null
+    input.grant_ends_at ||= null
     await adminLotteryAPI.savePool(
       poolID.value,
       input,

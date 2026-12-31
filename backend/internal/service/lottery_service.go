@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/lotteryaccount"
@@ -20,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/lotteryprize"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/shopspring/decimal"
 )
 
 type ctxSkipLotteryRecharge struct{}
@@ -40,11 +42,12 @@ func lotteryTxClient(ctx context.Context) (*dbent.Client, error) {
 // All monetary paths lock user -> pools in ID order -> account/prizes. A pool
 // configuration change only locks the pool, so it cannot invert this order.
 func lotteryLockUser(ctx context.Context, c *dbent.Client, uid int64) (*dbent.User, error) {
-	return c.User.Query().Where(user.IDEQ(uid), user.DeletedAtIsNil()).ForUpdate().Only(ctx)
+	// 保持同一用户的写操作串行，同时允许迁移插入账户与账本时的外键 KEY SHARE 检查。
+	return c.User.Query().Where(user.IDEQ(uid), user.DeletedAtIsNil()).ForUpdate(func(o *sql.LockOptions) { o.Strength = sql.LockNoKeyUpdate }).Only(ctx)
 }
 
 func lotteryAccountForUpdate(ctx context.Context, c *dbent.Client, pid, uid int64) (*dbent.LotteryAccount, error) {
-	a, err := c.LotteryAccount.Query().Where(lotteryaccount.PoolIDEQ(pid), lotteryaccount.UserIDEQ(uid)).Only(ctx)
+	a, err := c.LotteryAccount.Query().Where(lotteryaccount.PoolIDEQ(pid), lotteryaccount.UserIDEQ(uid)).ForUpdate().Only(ctx)
 	if dbent.IsNotFound(err) {
 		return c.LotteryAccount.Create().SetPoolID(pid).SetUserID(uid).Save(ctx)
 	}
@@ -53,14 +56,23 @@ func lotteryAccountForUpdate(ctx context.Context, c *dbent.Client, pid, uid int6
 
 // RecordRechargeTx is committed with the successful originating balance operation.
 func (s *LotteryService) RecordRechargeTx(ctx context.Context, uid int64, source, sourceID string, amount float64) error {
+	return s.recordRechargeTx(ctx, uid, source, sourceID, amount, 0, time.Now())
+}
+
+// RecordPaymentOrderTx 仅由余额支付订单完成事务调用，完成时间与订单写入值相同。
+func (s *LotteryService) RecordPaymentOrderTx(ctx context.Context, uid, orderID int64, creditedUSD, paidPrincipalCNY float64, completedAt time.Time) error {
+	return s.recordRechargeTx(ctx, uid, "payment", strconv.FormatInt(orderID, 10), creditedUSD, paidPrincipalCNY, completedAt)
+}
+
+func (s *LotteryService) recordRechargeTx(ctx context.Context, uid int64, source, sourceID string, amount, principal float64, completedAt time.Time) error {
 	if s == nil || ctx.Value(ctxSkipLotteryRecharge{}) != nil || amount <= 0 {
 		return nil
 	}
-	units, err := lotteryUnits(amount)
+	credited, err := lotteryUnits(amount)
 	if err != nil {
 		return err
 	}
-	if units == 0 {
+	if credited == 0 {
 		return nil
 	}
 	c, err := lotteryTxClient(ctx)
@@ -79,6 +91,22 @@ func (s *LotteryService) RecordRechargeTx(ctx context.Context, uid int64, source
 		return err
 	}
 	for _, p := range pools {
+		if !poolGrantWindowActive(p, completedAt) {
+			continue
+		}
+		units := credited
+		if p.CreditBasis == LotteryPaidPrincipalCNY {
+			if source != "payment" || principal <= 0 {
+				continue
+			}
+			units, err = lotteryUnits(principal)
+			if err != nil {
+				return err
+			}
+			if units == 0 {
+				continue
+			}
+		}
 		if lotteryInviteMode(p.Mode) {
 			if p.Mode == "invite_recharge" {
 				if err = s.recordInvitationRechargeTx(ctx, c, p, uid, source, sourceID, units); err != nil {
@@ -122,6 +150,10 @@ func (s *LotteryService) RecordRechargeTx(ctx context.Context, uid int64, source
 // RefundPaymentTx accepts the cumulative refunded USD amount, making retries
 // idempotent. Awarded prizes are retained; earned-used may become negative.
 func (s *LotteryService) RefundPaymentTx(ctx context.Context, uid, orderID int64, refunded float64) error {
+	return s.RefundPaymentOrderTx(ctx, uid, orderID, 0, refunded)
+}
+
+func (s *LotteryService) RefundPaymentOrderTx(ctx context.Context, uid, orderID int64, orderAmount, refunded float64) error {
 	if s == nil {
 		return nil
 	}
@@ -146,7 +178,24 @@ func (s *LotteryService) RefundPaymentTx(ctx context.Context, uid, orderID int64
 		if err != nil {
 			return err
 		}
-		net := contribution.AmountUnits - units
+		refundUnits := units
+		if p.CreditBasis == LotteryPaidPrincipalCNY {
+			if orderAmount <= 0 {
+				order, e := c.PaymentOrder.Get(ctx, orderID)
+				if e != nil {
+					return e
+				}
+				orderAmount = order.Amount
+			}
+			if orderAmount <= 0 {
+				return fmt.Errorf("订单到账额无效")
+			}
+			refundUnits = contribution.AmountUnits
+			if refunded < orderAmount-1e-6 {
+				refundUnits = decimal.NewFromInt(contribution.AmountUnits).Mul(decimal.NewFromFloat(refunded)).DivRound(decimal.NewFromFloat(orderAmount), 0).IntPart()
+			}
+		}
+		net := contribution.AmountUnits - refundUnits
 		if net < 0 {
 			net = 0
 		}
@@ -232,6 +281,7 @@ func (s *LotteryService) Pools(ctx context.Context, uid int64, admin bool) ([]Lo
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	result := make([]LotteryPoolView, 0, len(pools))
 	for _, p := range pools {
 		var account *dbent.LotteryAccount
@@ -250,6 +300,7 @@ func (s *LotteryService) Pools(ctx context.Context, uid int64, admin bool) ([]Lo
 		}
 		v := lotteryPoolView(p, account, prizes)
 		if !admin {
+			v.GrantEnabled = poolGrantWindowActive(p, now)
 			lotteryPublicPool(&v)
 		}
 		result = append(result, v)

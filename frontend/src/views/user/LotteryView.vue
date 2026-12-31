@@ -85,11 +85,11 @@
               <div v-if="pool.mode === 'cumulative'" class="progress-group">
                 <div class="progress-label">
                   <span>{{ t('lottery.progress') }}</span>
-                  <span class="tabular-nums">{{ money(pool.progress) }} / {{ money(pool.threshold) }} USD</span>
+                  <span class="tabular-nums">{{ money(pool.progress) }} / {{ money(pool.threshold) }} {{ pool.credit_basis === 'paid_principal_cny' ? t('lottery.cny') : 'USD' }}</span>
                 </div>
                 <progress :value="pool.progress" :max="pool.threshold" :aria-label="t('lottery.progress')" class="lottery-progress"></progress>
               </div>
-              <p v-else-if="!isInvitationPool(pool)" class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('lottery.singleRule', { amount: money(pool.threshold) }) }}</p>
+              <p v-else-if="!isInvitationPool(pool)" class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(lotteryRuleKey(pool), { amount: money(pool.threshold) }) }}</p>
               <p v-if="!pool.grant_enabled" class="text-xs text-gray-500 dark:text-gray-400">{{ t('lottery.grantStopped') }}</p>
               <router-link v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'" to="/purchase" class="recharge-link">
                 {{ t('lottery.rechargeLink') }}<Icon name="arrowRight" size="sm" />
@@ -142,7 +142,8 @@
               <div class="space-y-2 pb-4 text-xs leading-5 text-gray-500 dark:text-gray-400">
                 <p>{{ t(lotteryRuleKey(pool), lotteryRuleParams(pool)) }}</p>
                 <p v-if="isInvitationPool(pool)">{{ t('lottery.inviteOnce') }}</p>
-                <p v-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'">{{ t('lottery.creditRule') }}</p>
+                <p v-if="pool.credit_basis === 'paid_principal_cny'">{{ t('lottery.principalRule') }}</p>
+                <p v-else-if="!isInvitationPool(pool) || pool.mode === 'invite_recharge'">{{ t('lottery.creditRule') }}</p>
                 <p>{{ t('lottery.refundRule') }}</p>
               </div>
             </details>

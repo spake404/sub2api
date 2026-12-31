@@ -9891,6 +9891,15 @@
             v-model:notice="form.payment_recharge_bonus_notice"
           />
 
+          <div v-if="form.payment_enabled" class="grid gap-3 sm:grid-cols-2">
+            <label>充值优惠开始时间（含）
+              <input v-model.trim="form.payment_recharge_bonus_starts_at" class="input mt-1" placeholder="RFC3339 格式，含时区，留空不限" />
+            </label>
+            <label>充值优惠结束时间（不含）
+              <input v-model.trim="form.payment_recharge_bonus_ends_at" class="input mt-1" placeholder="RFC3339 格式，含时区，留空不限" />
+            </label>
+          </div>
+
           <!-- Provider Management -->
           <BinanceUIDRateSettings
             v-if="form.payment_enabled && (form.payment_enabled_types.includes('binance_pay') || form.payment_enabled_types.includes('okx_pay'))"
@@ -11327,6 +11336,8 @@ type SettingsForm = Omit<
   payment_recharge_bonus_tiers: RechargeBonusTierDraft[];
   payment_recharge_bonus_mode: RechargeBonusMode;
   payment_recharge_bonus_notice: string;
+  payment_recharge_bonus_starts_at?: string;
+  payment_recharge_bonus_ends_at?: string;
   // 系统全局平台限额 map；form 内始终归一化为全部平台对象（模板非空绑定依赖此不变量）
   default_platform_quotas: DefaultPlatformQuotasMap;
   account_scheduling_thresholds: ReturnType<typeof normalizeAccountSchedulingThresholdsMap>;
@@ -12816,6 +12827,8 @@ async function loadSettings() {
       settings.payment_recharge_bonus_mode,
     );
     form.payment_recharge_bonus_notice = settings.payment_recharge_bonus_notice || "";
+    form.payment_recharge_bonus_starts_at = settings.payment_recharge_bonus_starts_at;
+    form.payment_recharge_bonus_ends_at = settings.payment_recharge_bonus_ends_at;
     form.payment_visible_method_alipay_source = normalizePaymentVisibleMethodSource('alipay', settings.payment_visible_method_alipay_source);
     form.payment_visible_method_wxpay_source = normalizePaymentVisibleMethodSource('wxpay', settings.payment_visible_method_wxpay_source);
     form.default_platform_quotas = normalizePlatformQuotasMap(settings.default_platform_quotas);
@@ -13617,6 +13630,8 @@ async function saveSettings() {
       ),
       payment_recharge_bonus_mode: form.payment_recharge_bonus_mode,
       payment_recharge_bonus_notice: form.payment_recharge_bonus_notice,
+      payment_recharge_bonus_starts_at: form.payment_recharge_bonus_starts_at,
+      payment_recharge_bonus_ends_at: form.payment_recharge_bonus_ends_at,
       payment_enabled_types: form.payment_enabled_types,
       payment_visible_method_alipay_source: normalizePaymentVisibleMethodSource('alipay', form.payment_visible_method_alipay_source),
       payment_visible_method_wxpay_source: normalizePaymentVisibleMethodSource('wxpay', form.payment_visible_method_wxpay_source),
