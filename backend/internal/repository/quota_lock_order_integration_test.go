@@ -158,6 +158,30 @@ func TestQuotaMixedAdmission(t *testing.T) {
 	require.Equal(t, 10., live.QuotaUsed)
 }
 
+func TestQuotaDeltaRunBoundaries(t *testing.T) {
+	r, c, _, _ := durableBillingFixture(t)
+	_, err := r.db.Exec(`CREATE TABLE quota_writes(amount numeric);
+ CREATE FUNCTION record_quota_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ INSERT INTO quota_writes VALUES(NEW.quota_used); RETURN NEW; END $$;
+ CREATE TRIGGER record_quota_write AFTER UPDATE OF quota_used ON api_keys FOR EACH ROW EXECUTE FUNCTION record_quota_write()`)
+	require.NoError(t, err)
+	for i, d := range []float64{1, 2, -5, 4, 5, 0.000000004, 0.000000004} {
+		require.NoError(t, insertTestDelta(r, c.APIKeyID, d, fmt.Sprint(i)))
+	}
+	for i := range 2 {
+		require.NoError(t, insertTestDelta(r, 987654321, 1, fmt.Sprintf("missing%d", i)))
+	}
+	n, err := r.FlushAPIKeyQuotaDeltas(context.Background(), nil)
+	require.NoError(t, err)
+	require.Equal(t, 9, n)
+	var ok bool
+	require.NoError(t, r.db.QueryRow(`SELECT (SELECT count(*)=5 AND sum(amount)=30 FROM quota_writes)
+ AND (SELECT quota_used=9 FROM api_keys WHERE id=$1)
+ AND count(*)=9 AND bool_and(attempts=1 AND CASE WHEN api_key_id=$1 THEN applied AND applied_at IS NOT NULL AND status='applied'
+ ELSE NOT applied AND applied_at IS NULL AND status='orphaned_missing_key' END) FROM api_key_quota_delta_ledger`, c.APIKeyID).Scan(&ok))
+	require.True(t, ok)
+}
+
 func TestQuotaTeamBatchLocksAllFundsBeforeKeys(t *testing.T) {
 	db, team, user, key := teamBillingFixture(t)
 	ctx := context.Background()

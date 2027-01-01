@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sort"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 const quotaDeltaBatchSize = 256
@@ -32,7 +32,7 @@ func writeQuotaDelta(ctx context.Context, tx *sql.Tx, keyID int64, delta float64
  FROM (VALUES(1)) seed(n) LEFT JOIN (SELECT quota_reset_epoch FROM api_keys WHERE id=$1 FOR NO KEY UPDATE) k ON true
  ON CONFLICT (api_key_id,idempotency_key) DO NOTHING`, keyID, delta, idempotencyKey, source, epoch, parent)
 	if err == nil && syncQuotaSettlement() {
-		_, err = consumeQuotaReceipts(ctx, tx, make(map[int64]string), `SELECT id,api_key_id,delta,quota_epoch FROM api_key_quota_delta_ledger
+		_, err = consumeQuotaReceipts(ctx, tx, make(map[int64]string), `SELECT id,api_key_id,(delta>0 AND delta=round(delta,8)),quota_epoch FROM api_key_quota_delta_ledger
  WHERE api_key_id=$1 AND NOT applied AND status='pending' ORDER BY id`, keyID)
 	}
 	return err
@@ -81,7 +81,7 @@ func (r *usageBillingRepository) FlushAPIKeyQuotaDeltas(ctx context.Context, aut
 		return 0, err
 	}
 	flips := make(map[int64]string)
-	n, err := consumeQuotaReceipts(ctx, tx, flips, `SELECT id,api_key_id,delta,quota_epoch FROM api_key_quota_delta_ledger
+	n, err := consumeQuotaReceipts(ctx, tx, flips, `SELECT id,api_key_id,(delta>0 AND delta=round(delta,8)),quota_epoch FROM api_key_quota_delta_ledger
  WHERE applied=FALSE AND status='pending' ORDER BY id LIMIT $1`, quotaDeltaBatchSize)
 	if err != nil || n == 0 {
 		return 0, err
@@ -100,85 +100,100 @@ func (r *usageBillingRepository) FlushAPIKeyQuotaDeltas(ctx context.Context, aut
 	return n, nil
 }
 
-// A synchronous video refund may follow a hold from an earlier asynchronous
-// deployment. Consume the original debit before the refund under the key lock.
+// One round contains at most one run per key. A refund has its own round:
+// clamping at zero and forwarding late positive charges are order-sensitive.
+// Sub-cent precision beyond the key column's scale also needs its original
+// per-write rounding and quota comparison.
 func consumeQuotaReceipts(ctx context.Context, tx *sql.Tx, flips map[int64]string, query string, arg any) (int, error) {
 	rows, err := tx.QueryContext(ctx, query, arg)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = rows.Close() }()
-	type item struct {
-		id, key, epoch int64
-		delta          string
+	defer rows.Close()
+	type cursor struct {
+		epoch    int64
+		round    int
+		positive bool
 	}
-	var items []item
+	positions := make(map[int64]cursor)
+	var keys []int64
+	var rounds [][]int64
+	count := 0
 	for rows.Next() {
-		var x item
-		if err = rows.Scan(&x.id, &x.key, &x.delta, &x.epoch); err != nil {
+		var id, key, epoch int64
+		var positive bool
+		if err = rows.Scan(&id, &key, &positive, &epoch); err != nil {
 			return 0, err
 		}
-		items = append(items, x)
+		pos, seen := positions[key]
+		if !seen {
+			keys = append(keys, key)
+		} else if !positive || !pos.positive || epoch != pos.epoch {
+			pos.round++
+		}
+		if pos.round == len(rounds) {
+			rounds = append(rounds, nil)
+		}
+		rounds[pos.round] = append(rounds[pos.round], id)
+		positions[key] = cursor{epoch, pos.round, positive}
+		count++
 	}
-	if err = rows.Err(); err != nil || len(items) == 0 {
+	if err = rows.Err(); err != nil || count == 0 {
 		return 0, err
 	}
-	// Preserve debit-before-refund ordering within each key and acquire
-	// multi-key batches in the same key order as the synchronous path.
-	sort.SliceStable(items, func(i, j int) bool { return items[i].key < items[j].key })
-
-	for _, x := range items {
-		var key string
-		var matched int64
-		// Lock the key before the receipt, as reset and manual reconciliation do.
-		// Recheck status after waiting. The advisory lock serializes peer flushers.
-		if _, err = tx.ExecContext(ctx, "SELECT id FROM api_keys WHERE id=$1 FOR NO KEY UPDATE", x.key); err != nil {
+	// Reset and synchronous settlement also lock keys before receipts.
+	// Take a new statement snapshot after waiting, then recheck pending rows.
+	if _, err = tx.ExecContext(ctx, `SELECT id FROM api_keys WHERE id=ANY($1::bigint[]) ORDER BY id FOR NO KEY UPDATE`, pq.Array(keys)); err != nil {
+		return 0, err
+	}
+	for _, ids := range rounds {
+		if err = applyQuotaRound(ctx, tx, ids, flips); err != nil {
 			return 0, err
-		}
-		var pending bool
-		if err = tx.QueryRowContext(ctx, "SELECT status='pending' FROM api_key_quota_delta_ledger WHERE id=$1 FOR UPDATE", x.id).Scan(&pending); errors.Is(err, sql.ErrNoRows) {
-			continue
-		} else if err != nil {
-			return 0, err
-		}
-		if !pending {
-			continue
-		}
-		err = tx.QueryRowContext(ctx, `UPDATE api_keys k SET
-			quota_used=GREATEST(0,k.quota_used+$1::numeric),
-			status=CASE WHEN k.deleted_at IS NOT NULL THEN k.status WHEN k.status=$2::varchar AND k.quota>0 AND GREATEST(0,k.quota_used+$1::numeric)>=k.quota THEN $3::varchar
-				WHEN k.status=$3::varchar AND (k.quota<=0 OR GREATEST(0,k.quota_used+$1::numeric)<k.quota) THEN $2::varchar ELSE k.status END,
-			updated_at=NOW() WHERE k.id=$4 AND k.quota_reset_epoch=$5
-			RETURNING k.id,k.key`, x.delta, service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted, x.key, x.epoch).Scan(&matched, &key)
-		if errors.Is(err, sql.ErrNoRows) {
-			var exists bool
-			if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM api_keys WHERE id=$1)`, x.key).Scan(&exists); err != nil {
-				return 0, err
-			}
-			status, message := "orphaned_missing_key", "API key row does not exist"
-			if exists {
-				status, message = "discarded_stale_epoch", "quota reset epoch changed"
-			}
-			if _, err = tx.ExecContext(ctx, `UPDATE api_key_quota_delta_ledger SET status=$2,discard_reason=$2,error_message=$3,attempts=attempts+1,applied=$4,applied_at=CASE WHEN $4 THEN NOW() END WHERE id=$1`, x.id, status, message, exists); err != nil {
-				return 0, err
-			}
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE api_key_quota_delta_ledger SET status='applied',applied=TRUE,applied_at=NOW(),attempts=attempts+1 WHERE id=$1`, x.id); err != nil {
-			return 0, err
-		}
-		if matched != x.key {
-			return 0, errors.New("quota update returned unexpected key")
-		}
-		if key != "" {
-			flips[matched] = key
 		}
 	}
+	return count, nil
+}
 
-	return len(items), nil
+func applyQuotaRound(ctx context.Context, tx *sql.Tx, ids []int64, flips map[int64]string) error {
+	rows, err := tx.QueryContext(ctx, `WITH pending AS MATERIALIZED (
+ SELECT id,api_key_id,quota_epoch,delta FROM api_key_quota_delta_ledger
+ WHERE id=ANY($1::bigint[]) AND status='pending' AND NOT applied ORDER BY id FOR UPDATE
+ ), totals AS (
+ SELECT api_key_id,quota_epoch,sum(delta) AS amount FROM pending GROUP BY api_key_id,quota_epoch
+ ), changed AS (
+ UPDATE api_keys k SET quota_used=GREATEST(0,k.quota_used+t.amount),
+ status=CASE WHEN k.deleted_at IS NOT NULL THEN k.status
+ WHEN k.status=$2::varchar AND k.quota>0 AND GREATEST(0,k.quota_used+t.amount)>=k.quota THEN $3::varchar
+ WHEN k.status=$3::varchar AND (k.quota<=0 OR GREATEST(0,k.quota_used+t.amount)<k.quota) THEN $2::varchar ELSE k.status END,
+ updated_at=now() FROM totals t WHERE k.id=t.api_key_id AND k.quota_reset_epoch=t.quota_epoch
+ RETURNING k.id,k.key
+ ), outcomes AS (
+ SELECT p.id,CASE WHEN c.id IS NOT NULL THEN 'applied'
+ WHEN k.id IS NULL THEN 'orphaned_missing_key' ELSE 'discarded_stale_epoch' END AS result
+ FROM pending p LEFT JOIN changed c ON c.id=p.api_key_id LEFT JOIN api_keys k ON k.id=p.api_key_id
+ ), marked AS (
+ UPDATE api_key_quota_delta_ledger d SET status=o.result,attempts=d.attempts+1,
+ applied=o.result<>'orphaned_missing_key',applied_at=CASE WHEN o.result<>'orphaned_missing_key' THEN now() END,
+ discard_reason=CASE WHEN o.result='applied' THEN d.discard_reason ELSE o.result END,
+ error_message=CASE o.result WHEN 'orphaned_missing_key' THEN 'API key row does not exist'
+ WHEN 'discarded_stale_epoch' THEN 'quota reset epoch changed' ELSE d.error_message END
+ FROM outcomes o WHERE d.id=o.id
+ ) SELECT id,key FROM changed`, pq.Array(ids), service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var key string
+		if err = rows.Scan(&id, &key); err != nil {
+			return err
+		}
+		if key != "" {
+			flips[id] = key
+		}
+	}
+	return rows.Err()
 }
 
 func StartAPIKeyQuotaDeltaWorker(ctx context.Context, repo *usageBillingRepository, auth service.APIKeyAuthCacheInvalidator) {
@@ -186,11 +201,11 @@ func StartAPIKeyQuotaDeltaWorker(ctx context.Context, repo *usageBillingReposito
 		return
 	}
 	run := func() {
-		ticker := time.NewTicker(250 * time.Millisecond)
+		ticker := time.NewTimer(250 * time.Millisecond)
 		defer ticker.Stop()
 		cleanup := time.NewTicker(time.Second)
 		defer cleanup.Stop()
-		for {
+		for ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
 				return
@@ -202,6 +217,7 @@ func StartAPIKeyQuotaDeltaWorker(ctx context.Context, repo *usageBillingReposito
 					slog.Warn("quota delta cleanup failed", "error_type", fmt.Sprintf("%T", err))
 				}
 			case <-ticker.C:
+				delay := 250 * time.Millisecond
 				cycle, cancel := context.WithTimeout(ctx, 4*time.Second)
 				n, err := repo.FlushAPIKeyQuotaDeltas(cycle, auth)
 				cancel()
@@ -209,7 +225,11 @@ func StartAPIKeyQuotaDeltaWorker(ctx context.Context, repo *usageBillingReposito
 					slog.Warn("api key quota delta flush failed", "error_type", fmt.Sprintf("%T", err))
 				} else if n > 0 {
 					slog.Info("api key quota deltas flushed", "count", n)
+					if n == quotaDeltaBatchSize {
+						delay = 0
+					}
 				}
+				ticker.Reset(delay)
 			}
 		}
 	}
