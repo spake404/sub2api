@@ -11,6 +11,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,7 @@ func balanceTestAdmin(f lotteryFixture, interrupt bool) service.AdminService {
 }
 
 func testBalanceLotteryOrder(t *testing.T, c *dbent.Client, db *sql.DB) {
+	t.Run("跨来源", func(t *testing.T) { testBalanceCrossSource(t, c, db) })
 	ctx := context.Background()
 	for _, mode := range []string{"顺序", "倒序", "并发"} {
 		t.Run(mode, func(t *testing.T) {
@@ -162,4 +164,88 @@ func testBalanceTimeout(t *testing.T, c *dbent.Client, db *sql.DB) {
 	require.EqualValues(t, 9, quota)
 	require.Equal(t, 1, reversals)
 	require.Equal(t, 1, receipts)
+}
+
+func testBalanceCrossSource(t *testing.T, c *dbent.Client, db *sql.DB) {
+	ctx := context.Background()
+	for _, source := range []string{"redeem", "payment"} {
+		for _, tc := range []struct{ amount, want int64 }{{9, 0}, {19, 2}} {
+			for _, delayed := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%d/延迟%t", source, tc.amount, delayed), func(t *testing.T) {
+					f := newLotteryFixture(t, c, db)
+					p := f.pool(t, "cumulative", 10, "text", -1)
+					paid := f.pool(t, "cumulative", 1, "text", -1)
+					defer func() {
+						_, err := db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id IN ($1,$2)", p.ID, paid.ID)
+						require.NoError(t, err)
+					}()
+					_, err := f.s.SavePool(ctx, paid.ID, service.LotteryPoolInput{Name: paid.Name, Mode: paid.Mode, Threshold: 1, GrantEnabled: true, DrawEnabled: true, CreditBasis: service.LotteryPaidPrincipalCNY})
+					require.NoError(t, err)
+					key := service.WithAdminBalanceOperation(ctx, "cross", fmt.Sprint(f.uid))
+					require.PanicsWithValue(t, "after balance commit", func() {
+						_, _ = balanceTestAdmin(f, true).UpdateUserBalance(key, f.uid, float64(tc.amount), "add", "cross")
+					})
+					_, err = f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: 20, GrantEnabled: true, DrawEnabled: true})
+					require.NoError(t, err)
+					admin := balanceTestAdmin(f, false)
+					replay := func() {
+						_, err := admin.UpdateUserBalance(key, f.uid, float64(tc.amount), "add", "retry")
+						require.NoError(t, err)
+					}
+					account := func(total, earned int64) {
+						t.Helper()
+						var gotTotal, gotEarned int64
+						require.NoError(t, db.QueryRow("SELECT total_units,earned FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&gotTotal, &gotEarned))
+						require.Equal(t, total*100_000_000, gotTotal)
+						require.Equal(t, earned, gotEarned)
+					}
+					if !delayed {
+						replay()
+						account(tc.amount, tc.amount/10)
+					}
+					creditCrossSource(t, f, source)
+					if delayed {
+						account(1, 0)
+						replay()
+					}
+					replay()
+					account(tc.amount+1, tc.want)
+					var count, matched, paidRows, paidPayments int
+					require.NoError(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE l.source_type='admin' AND l.created_at=o.occurred_at)
+ FROM lottery_contributions l JOIN admin_balance_post_ops o ON o.user_id=l.user_id AND o.op_type='lottery_recharge'
+ WHERE l.pool_id=$1 AND l.user_id=$2 AND o.status='succeeded' AND o.attempts=1`, p.ID, f.uid).Scan(&count, &matched))
+					require.Equal(t, 2, count)
+					require.Equal(t, 1, matched)
+					require.NoError(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE source_type='payment' AND net_units=100000000)
+ FROM lottery_contributions WHERE pool_id=$1 AND user_id=$2`, paid.ID, f.uid).Scan(&paidRows, &paidPayments))
+					require.Equal(t, paidPayments, paidRows)
+					require.Equal(t, map[string]int{"redeem": 0, "payment": 1}[source], paidRows)
+				})
+			}
+		}
+	}
+}
+
+func creditCrossSource(t *testing.T, f lotteryFixture, source string) {
+	t.Helper()
+	ctx := context.Background()
+	codes := repository.NewRedeemCodeRepository(f.c)
+	redeem := service.ProvideRedeemService(codes, f.users, f.subs, nil, nil, f.c, nil, nil, f.s)
+	ref := fmt.Sprint("cross-", f.uid)
+	if source == "redeem" {
+		code := &service.RedeemCode{Code: ref, Type: service.RedeemTypeBalance, Value: 1, Status: service.StatusUnused}
+		require.NoError(t, codes.Create(ctx, code))
+		_, err := redeem.Redeem(ctx, f.uid, code.Code)
+		require.NoError(t, err)
+		return
+	}
+	payments := service.ProvidePaymentService(f.c, payment.NewRegistry(), nil, redeem, f.subs, nil, f.users, nil, nil, nil, f.s)
+	order, err := f.c.PaymentOrder.Create().SetUserID(f.uid).SetUserEmail("cross@test.invalid").SetUserName("Test").
+		SetAmount(1).SetPayAmount(1).SetProviderSnapshot(map[string]any{"paid_principal_cny": "1"}).
+		SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").SetPaymentTradeNo("").
+		SetStatus(service.OrderStatusPaid).SetOrderType(payment.OrderTypeBalance).
+		SetClientIP("127.0.0.1").SetSrcHost("localhost").SetExpiresAt(time.Now().Add(time.Hour)).Save(ctx)
+	require.NoError(t, err)
+	require.NoError(t, payments.ExecuteBalanceFulfillment(ctx, order.ID))
+	require.NoError(t, payments.ExecuteBalanceFulfillment(ctx, order.ID))
 }

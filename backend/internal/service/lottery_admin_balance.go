@@ -114,39 +114,100 @@ func StartAdminBalancePostOpsWorker(parent context.Context, admin AdminService) 
 
 type rechargeSnapshotKey struct{}
 
+type rechargePool struct {
+	rule             *dbent.LotteryPool
+	currentThreshold int64
+}
+
 // 提交后即便关闭活动也按原窗口发放。仍锁定当前池，并拒绝向已改为实付的池写入。
-func rechargePools(ctx context.Context, c *dbent.Client) ([]*dbent.LotteryPool, error) {
+func rechargePools(ctx context.Context, c *dbent.Client) ([]rechargePool, error) {
 	q := c.LotteryPool.Query()
-	rules, ok := ctx.Value(rechargeSnapshotKey{}).([]*dbent.LotteryPool)
-	if !ok {
+	rules, snapshot := ctx.Value(rechargeSnapshotKey{}).([]*dbent.LotteryPool)
+	if !snapshot {
 		enabled, err := lotteryEnabled(ctx, c, true)
 		if err != nil || !enabled {
 			return nil, err
 		}
-		pools, err := q.Where(lotterypool.DeletedAtIsNil(), lotterypool.GrantEnabledEQ(true)).Order(dbent.Asc(lotterypool.FieldID)).ForUpdate().All(ctx)
-		if pools == nil && err == nil {
-			pools = []*dbent.LotteryPool{}
+		q.Where(lotterypool.GrantEnabledEQ(true))
+	} else {
+		if len(rules) == 0 {
+			return nil, nil
 		}
-		return pools, err
+		ids := make([]int64, 0, len(rules))
+		for _, r := range rules {
+			ids = append(ids, r.ID)
+		}
+		q.Where(lotterypool.IDIn(ids...))
 	}
-	if len(rules) == 0 {
-		return nil, nil
-	}
-	ids := make([]int64, 0, len(rules))
-	for _, r := range rules {
-		ids = append(ids, r.ID)
-	}
-	live, err := q.Where(lotterypool.IDIn(ids...), lotterypool.DeletedAtIsNil()).Order(dbent.Asc(lotterypool.FieldID)).ForUpdate().All(ctx)
+	live, err := q.Where(lotterypool.DeletedAtIsNil()).Order(dbent.Asc(lotterypool.FieldID)).ForUpdate().All(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !snapshot {
+		rules = live
 	}
 	if len(live) != len(rules) {
 		return nil, errors.New("lottery pool missing")
 	}
+	pools := make([]rechargePool, len(live))
 	for i, p := range live {
-		if p.ID != rules[i].ID || p.CreditBasis == LotteryPaidPrincipalCNY || p.Mode != rules[i].Mode {
+		if snapshot && (p.ID != rules[i].ID || p.CreditBasis == LotteryPaidPrincipalCNY || p.Mode != rules[i].Mode) {
 			return nil, errors.New("incompatible lottery pool")
 		}
+		pools[i] = rechargePool{rule: rules[i], currentThreshold: p.ThresholdUnits}
 	}
-	return rules, nil
+	return pools, nil
+}
+
+// 调用方已按用户、奖池、账户加锁。仅跨门槛的延迟累计需要拆出先落地的后续净贡献。
+func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent.LotteryAccount, units int64, at time.Time) (int64, error) {
+	delta, err := lotteryTicketDelta(p.rule.Mode, p.rule.ThresholdUnits, a.TotalUnits, 0, units)
+	if err != nil || p.rule.Mode != "cumulative" || p.rule.ThresholdUnits == p.currentThreshold || a.TotalUnits == 0 {
+		return delta, err
+	}
+	rows, err := c.QueryContext(ctx, `SELECT LEAST($4::numeric,COALESCE(SUM(net_units),0))::bigint
+ FROM lottery_contributions WHERE pool_id=$1 AND user_id=$2 AND created_at>$3 AND net_units>0`, p.rule.ID, a.UserID, at, a.TotalUnits)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, errors.New("missing lottery contribution total")
+	}
+	var later int64
+	if err := rows.Scan(&later); err != nil {
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if later == 0 {
+		return delta, nil
+	}
+	return backfillTicketDelta(p.rule.ThresholdUnits, p.currentThreshold, a.TotalUnits, units, later)
+}
+
+// 先计算原时点应得次数，再补后续贡献因累计起点变化而产生的差额。累计本金只加本笔一次。
+func backfillTicketDelta(snapshot, current, total, units, later int64) (int64, error) {
+	before := total - later
+	atOccurred, err := lotteryTicketDelta("cumulative", snapshot, before, 0, units)
+	if err != nil {
+		return 0, err
+	}
+	without, err := lotteryTicketDelta("cumulative", current, before, 0, later)
+	if err != nil {
+		return 0, err
+	}
+	with, err := lotteryTicketDelta("cumulative", current, before+units, 0, later)
+	if err != nil {
+		return 0, err
+	}
+	delta := atOccurred + (with - without)
+	if delta < 0 {
+		return 0, nil
+	}
+	return delta, nil
 }

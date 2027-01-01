@@ -90,7 +90,8 @@ func (s *LotteryService) recordRechargeTx(ctx context.Context, uid int64, source
 	if err != nil || pools == nil {
 		return err
 	}
-	for _, p := range pools {
+	for _, pool := range pools {
+		p := pool.rule
 		if !poolGrantWindowActive(p, completedAt) {
 			continue
 		}
@@ -126,11 +127,11 @@ func (s *LotteryService) recordRechargeTx(ctx context.Context, uid int64, source
 		if err != nil {
 			return err
 		}
-		delta, err := lotteryTicketDelta(p.Mode, p.ThresholdUnits, a.TotalUnits, 0, units)
+		delta, err := pool.ticketDelta(ctx, c, a, units, completedAt)
 		if err != nil {
 			return err
 		}
-		if _, err = c.LotteryContribution.Create().SetPoolID(p.ID).SetUserID(uid).SetSourceType(source).SetSourceID(sourceID).SetAmountUnits(units).SetNetUnits(units).Save(ctx); err != nil {
+		if _, err = c.LotteryContribution.Create().SetPoolID(p.ID).SetUserID(uid).SetSourceType(source).SetSourceID(sourceID).SetAmountUnits(units).SetNetUnits(units).SetCreatedAt(completedAt).Save(ctx); err != nil {
 			return err
 		}
 		if _, err = c.LotteryAccount.UpdateOneID(a.ID).AddTotalUnits(units).AddEarned(delta).Save(ctx); err != nil {

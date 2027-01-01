@@ -56,3 +56,23 @@ func TestAdminBalanceReversalConservation(t *testing.T) {
 		require.InDelta(t, 3, total, 1e-8)
 	}
 }
+
+func TestAdminBalanceCrossSourceTicketDelta(t *testing.T) {
+	for _, tc := range []struct {
+		name                                         string
+		snapshot, current, total, units, later, want int64
+	}{
+		{"不跨档", 10, 20, 1, 9, 1, 0},
+		{"补齐后续跨档", 10, 20, 1, 19, 1, 2},
+		{"后续已发次数不重发", 10, 20, 21, 19, 21, 2},
+		{"扣除旧累计已获次数", 10, 20, 20, 1, 1, 0},
+		{"无后续贡献", 10, 20, 9, 1, 0, 1},
+		{"差额不倒扣", 20, 10, 10, 1, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			delta, err := backfillTicketDelta(tc.snapshot, tc.current, tc.total, tc.units, tc.later)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, delta)
+		})
+	}
+}
