@@ -147,13 +147,16 @@ func (tc poolBoundaryCase) check(t *testing.T, f lotteryFixture) {
 
 func testBalancePaymentRefund(t *testing.T, c *dbent.Client, db *sql.DB) {
 	for _, tc := range []struct {
-		name            string
-		payment, refund float64
-		total, earned   int64
+		name                           string
+		first, payment, second, refund float64
+		total, earned                  int64
 	}{
-		{"全额", 1, 1, 900_000_000, 0},
-		{"部分退至门槛以下", 2, 1.5, 950_000_000, 0},
-		{"部分退至门槛", 2, 1, 1_000_000_000, 1},
+		{"全额", 9, 1, 0, 1, 900_000_000, 0},
+		{"部分退至门槛以下", 9, 2, 0, 1.5, 950_000_000, 0},
+		{"部分退至门槛", 9, 2, 0, 1, 1_000_000_000, 1},
+		{"晚退后不足门槛", 8, 2, 1, 2, 900_000_000, 0},
+		{"晚退后恰达门槛", 9, 2, 1, 2, 1_000_000_000, 1},
+		{"晚退后超过门槛", 10, 2, 1, 2, 1_100_000_000, 1},
 	} {
 		for _, delayed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/延迟%t", tc.name, delayed), func(t *testing.T) {
@@ -163,20 +166,33 @@ func testBalancePaymentRefund(t *testing.T, c *dbent.Client, db *sql.DB) {
 					_, err := db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id=$1", p.ID)
 					require.NoError(t, err)
 				}()
-				ctx := service.WithAdminBalanceOperation(context.Background(), "refund", fmt.Sprint(f.uid))
-				apply := func(interrupt bool) {
-					_, err := balanceTestAdmin(f, interrupt).UpdateUserBalance(ctx, f.uid, 9, "add", "refund")
-					require.NoError(t, err)
+				apply := func(index int, amount float64, interrupt bool) {
+					t.Helper()
+					ctx := service.WithAdminBalanceOperation(context.Background(), "refund", fmt.Sprintf("%d-%d", f.uid, index))
+					run := func() {
+						_, err := balanceTestAdmin(f, interrupt).UpdateUserBalance(ctx, f.uid, amount, "add", "refund")
+						require.NoError(t, err)
+					}
+					if interrupt {
+						require.PanicsWithValue(t, "after balance commit", run)
+					} else {
+						run()
+					}
 				}
-				if delayed {
-					require.PanicsWithValue(t, "after balance commit", func() { apply(true) })
-				} else {
-					apply(false)
-				}
+				apply(1, tc.first, delayed)
 				f.recharge(t, "payment", fmt.Sprint(f.uid), tc.payment)
+				if tc.second > 0 {
+					apply(2, tc.second, delayed)
+				}
 				f.refund(t, f.uid, tc.refund)
 				if delayed {
-					apply(false)
+					apply(1, tc.first, false)
+					if tc.second > 0 {
+						var prefix int64
+						require.NoError(t, db.QueryRow("SELECT earned FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&prefix))
+						require.Equal(t, tc.earned, prefix)
+						apply(2, tc.second, false)
+					}
 				}
 				var total, earned int64
 				require.NoError(t, db.QueryRow("SELECT total_units,earned FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&total, &earned))

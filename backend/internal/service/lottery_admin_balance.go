@@ -171,16 +171,16 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 	if err != nil || p.rule.Mode != "cumulative" || opID == 0 {
 		return delta, err
 	}
-	rows, err := c.QueryContext(ctx, rechargeReplaySQL, p.rule.ID, a.UserID, at, opID, units, p.rule.ThresholdUnits, p.currentThreshold)
+	rows, err := c.QueryContext(ctx, rechargeReplaySQL, p.rule.ID, a.UserID, at, opID, units, p.rule.ThresholdUnits)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
-	var replay rechargeReplay
+	replay := rechargeReplay{endThreshold: p.currentThreshold}
 	for rows.Next() {
 		var event rechargeEvent
-		if err := rows.Scan(&replay.acc, &replay.target, &replay.earned, &replay.endThreshold,
-			&event.units, &event.admin, &event.threshold); err != nil {
+		if err := rows.Scan(&replay.acc, &replay.target, &replay.earned,
+			&event.units, &event.admin, &event.threshold, &event.future); err != nil {
 			return 0, err
 		}
 		replay.events = append(replay.events, event)
@@ -197,20 +197,17 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 // 上界和历史锚点共用快照归属条件。其他池的待办不能截断本池的重放区间。
 // 不物化整份用户历史，使后续待办查询仍能使用按用户、时间和 ID 排序的部分索引。
 const rechargeReplaySQL = `WITH pool_ops AS NOT MATERIALIZED (
- SELECT id,occurred_at,status,operation_key,adjustment_id,rule_snapshot
+ SELECT id,occurred_at,status,operation_key,adjustment_id,delta,
+        (SELECT (pool->>'threshold_units')::bigint FROM jsonb_array_elements(rule_snapshot->'pools') pool
+         WHERE (pool->>'id')::bigint=$1 LIMIT 1) AS threshold
  FROM admin_balance_post_ops
  WHERE user_id=$2 AND op_type='lottery_recharge'
  AND rule_snapshot->'pools' @> jsonb_build_array(jsonb_build_object('id',$1::bigint))
-), next_op AS (
- SELECT occurred_at, rule_snapshot FROM pool_ops
- WHERE status IN ('pending','failed')
- AND (occurred_at,id)>($3::timestamptz,$4::bigint)
- ORDER BY occurred_at,id LIMIT 1
 ), history AS (
  SELECT CASE WHEN l.action='refund' THEN l.created_at ELSE c.created_at END AS event_at,
         CASE WHEN l.action='refund' THEN l.id ELSE c.id END AS seq,
         l.amount_units AS units,l.ticket_delta AS tickets,c.source_type='admin' AS admin,
-        o.rule_snapshot,
+        o.threshold,
         MAX(c.created_at) FILTER (WHERE c.source_type<>'admin' AND l.action='recharge')
           OVER (ORDER BY l.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS overtaken_at
  FROM lottery_ledger l JOIN lottery_contributions c USING(pool_id,user_id,source_type,source_id)
@@ -218,32 +215,28 @@ const rechargeReplaySQL = `WITH pool_ops AS NOT MATERIALIZED (
  LEFT JOIN pool_ops o ON o.operation_key=r.code AND o.adjustment_id::text=c.source_id
  WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')
 ), bounds AS (
- SELECT LEAST($3,MIN(event_at) FILTER (WHERE admin AND rule_snapshot IS NOT NULL AND overtaken_at>event_at)) AS start_at,
-        COALESCE((SELECT occurred_at FROM next_op),'infinity'::timestamptz) AS end_at,
-        COALESCE((SELECT (pool->>'threshold_units')::bigint FROM next_op
-                  CROSS JOIN LATERAL jsonb_array_elements(rule_snapshot->'pools') pool
-                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),$7::bigint) AS end_threshold,
+ SELECT LEAST($3,MIN(event_at) FILTER (WHERE admin AND threshold IS NOT NULL AND overtaken_at>event_at)) AS start_at,
         COALESCE(SUM(tickets),0)::bigint AS earned
  FROM history
 ), baseline AS (
  SELECT COALESCE(SUM(units),0)::bigint AS acc,COALESCE(SUM(tickets),0)::bigint AS target
  FROM history,bounds WHERE event_at<start_at
 ), events AS (
- SELECT h.event_at,h.seq,h.units,h.admin,
-        COALESCE((SELECT (pool->>'threshold_units')::bigint
-                  FROM jsonb_array_elements(h.rule_snapshot->'pools') pool
-                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),0) AS threshold
- FROM history h CROSS JOIN bounds b
- WHERE h.event_at BETWEEN b.start_at AND b.end_at
- UNION ALL SELECT $3,9223372036854775807,$5::bigint,true,$6::bigint
+ SELECT h.event_at,h.seq,h.units,h.admin,COALESCE(h.threshold,0) AS threshold,false AS future
+ FROM history h CROSS JOIN bounds b WHERE h.event_at>=b.start_at
+ UNION ALL SELECT $3,9223372036854775807,$5::bigint,true,$6::bigint,false
+ UNION ALL
+ SELECT occurred_at,id,(delta*100000000)::bigint,true,threshold,true
+ FROM pool_ops WHERE status IN ('pending','failed')
+ AND (occurred_at,id)>($3::timestamptz,$4::bigint)
 )
-SELECT acc,target,earned,end_threshold,units,admin,threshold
-FROM events,bounds,baseline ORDER BY event_at,seq`
+SELECT acc,target,earned,units,admin,threshold,future
+FROM events,bounds,baseline ORDER BY event_at,future,seq`
 
 type rechargeEvent struct {
-	units     int64
-	admin     bool
-	threshold int64
+	units         int64
+	admin, future bool
+	threshold     int64
 }
 type rechargeReplay struct {
 	acc, target, earned, endThreshold int64
@@ -254,17 +247,26 @@ func (r rechargeReplay) delta() (int64, error) {
 	if len(r.events) == 0 {
 		return 0, errors.New("missing lottery replay events")
 	}
-	// 反向传递下一条管理员快照的门槛，最后一段使用上界快照或当前门槛。
+	// 反向传递下一条管理员快照的门槛，最后一段使用当前门槛。
+	prefixEnd := len(r.events)
 	threshold := r.endThreshold
 	for i := len(r.events) - 1; i >= 0; i-- {
 		event := &r.events[i]
+		if event.future {
+			prefixEnd = i
+		}
 		if event.admin {
 			threshold = event.threshold
 		} else {
 			event.threshold = threshold
 		}
 	}
-	for _, event := range r.events {
+	// 后续待办只用于计算晚到退款后的上限，不提前发放其贡献产生的次数。
+	var prefixTarget int64
+	for i, event := range r.events {
+		if i == prefixEnd {
+			prefixTarget = r.target
+		}
 		// 延迟入账会改变退款前的累计余数，原流水的扣次不能直接沿用。
 		if event.threshold <= 0 || r.acc < 0 || event.units > math.MaxInt64-r.acc {
 			return 0, errors.New("invalid lottery accounting state")
@@ -282,6 +284,9 @@ func (r rechargeReplay) delta() (int64, error) {
 			r.target = 0
 		}
 		r.acc = nextAcc
+	}
+	if prefixEnd < len(r.events) {
+		r.target = min(prefixTarget, r.target)
 	}
 	if r.target <= r.earned {
 		return 0, nil

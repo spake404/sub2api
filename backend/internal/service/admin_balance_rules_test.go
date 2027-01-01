@@ -176,3 +176,31 @@ func TestAdminBalanceReplayAllRemainders(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminBalanceReplayCommittedLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name                                 string
+		first, payment, refund, earned, want int64
+		future                               []int64
+	}{
+		{"后续正贡献不可预发", 8, 1, 0, 0, 0, []int64{1}},
+		{"退款冲回前段次数", 8, 2, 2, 0, 0, []int64{1}},
+		{"第二条后续待办使终态恰达门槛", 8, 2, 2, 0, 1, []int64{1, 1}},
+		{"全局已发只扣一次", 18, 22, 12, 1, 2, []int64{1, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replay := rechargeReplay{endThreshold: 10, earned: tc.earned, events: []rechargeEvent{
+				{units: tc.first, admin: true, threshold: 10}, {units: tc.payment},
+			}}
+			for _, amount := range tc.future {
+				replay.events = append(replay.events, rechargeEvent{units: amount, admin: true, future: true, threshold: 10})
+			}
+			if tc.refund > 0 {
+				replay.events = append(replay.events, rechargeEvent{units: -tc.refund})
+			}
+			delta, err := replay.delta()
+			require.NoError(t, err)
+			require.Equal(t, tc.want, delta)
+		})
+	}
+}
