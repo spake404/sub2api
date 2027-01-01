@@ -35,6 +35,7 @@
           </div>
         </div>
       </header>
+      <p v-if="appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY'" class="text-sm text-gray-500">{{ t('usage.historyCurrencyUnknown') }}</p>
 
       <div v-if="showUsageControls && usageStats" class="editorial-usage-stats">
         <UsageStatsCards :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />

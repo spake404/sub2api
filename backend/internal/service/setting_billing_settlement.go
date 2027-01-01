@@ -129,17 +129,12 @@ func (s *SettingService) loadBillingSettlement(ctx context.Context) (BillingSett
 	if err := stored.validate(); err != nil {
 		return legacy, fmt.Errorf("invalid stored billing settlement: %v", err)
 	}
-	// 只保留参考汇率，历史配置不得切换当前结算单位。
-	stored.Currency = "USD"
 	return stored, nil
 }
 
 // UpdateBillingSettlement saves the complete configuration without writing any
 // unrelated settings or wallet amounts, and publishes it after a successful write.
 func (s *SettingService) UpdateBillingSettlement(ctx context.Context, cfg BillingSettlementConfig) error {
-	if cfg.Currency == "CNY" {
-		return infraerrors.BadRequest("BILLING_SETTLEMENT_USD_ONLY", "当前仅支持 USD 结算，暂不允许切换至 CNY")
-	}
 	if err := cfg.validate(); err != nil {
 		return err
 	}

@@ -1,10 +1,10 @@
 <template>
-  <AppLayout>
+  <component :is="embedded ? 'div' : AppLayout">
     <div
       data-testid="profile-shell"
       class="mx-auto w-full max-w-[1260px] space-y-6 pb-8"
     >
-      <header class="flex flex-wrap items-end justify-between gap-4 px-1 pt-1">
+      <header v-if="!embedded" class="flex flex-wrap items-end justify-between gap-4 px-1 pt-1">
         <div>
           <p class="text-[11px] font-medium uppercase tracking-[0.2em] text-[var(--ed-text-muted)]">
             {{ t('editorial.profile.eyebrow') }}
@@ -18,7 +18,11 @@
         </div>
       </header>
 
-      <ProfileInfoCard
+      <template v-if="embedded">
+        <ProfileAvatarCard :user="user" embedded />
+        <ProfileEditForm :initial-username="user?.username || ''" embedded />
+      </template>
+      <ProfileInfoCard v-else
         :user="user"
         :show-auth-bindings="false"
       />
@@ -40,10 +44,12 @@
         </div>
       </div>
 
-      <ProfileQQBotCard />
+      <ProfileQQBotCard v-if="!embedded" />
+      <SecurityRecords v-if="embedded" />
+      <ProfilePasswordForm v-if="embedded" />
 
       <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
+        v-if="!embedded && user && balanceLowNotifyEnabled"
         :enabled="user.balance_notify_enabled ?? true"
         :threshold="user.balance_notify_threshold"
         :extra-emails="user.balance_notify_extra_emails ?? []"
@@ -52,6 +58,7 @@
       />
 
       <section
+        v-if="!embedded"
         data-testid="profile-security-link-card"
         class="card flex flex-wrap items-center justify-between gap-4 border border-[var(--ed-border)] bg-[var(--ed-surface-subtle)] p-5 sm:p-6"
       >
@@ -77,7 +84,7 @@
         </RouterLink>
       </section>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -87,12 +94,17 @@ import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
+import ProfileAvatarCard from '@/components/user/profile/ProfileAvatarCard.vue'
+import ProfileEditForm from '@/components/user/profile/ProfileEditForm.vue'
+import SecurityRecords from '@/features/security-penalties/SecurityRecords.vue'
+import ProfilePasswordForm from '@/components/user/profile/ProfilePasswordForm.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import ProfileQQBotCard from '@/components/user/profile/ProfileQQBotCard.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const { embedded = false } = defineProps<{ embedded?: boolean }>()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)

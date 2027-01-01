@@ -20,7 +20,7 @@
             {{ t('editorial.balance') }}
             <RouterLink v-if="rechargeLink" :to="rechargeLink" class="btn btn-secondary rounded-md px-2.5 py-0.5 text-[11px] font-medium">{{ t('editorial.recharge') }}</RouterLink>
           </dt>
-          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">${{ formatBalance(balance) }}</dd>
+          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">{{ walletSymbol ?? '$' }}{{ formatBalance(balance) }}</dd>
         </div>
         <div>
           <dt class="text-xs text-[var(--ed-text-secondary)]">{{ t('editorial.todayCost') }}</dt>
@@ -137,6 +137,7 @@ ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip)
 
 const props = defineProps<{
   builtinChat?: boolean
+  walletSymbol?: string
   costPrefix?: string
   stats: UserWorkbenchStats | null
   user: User | null

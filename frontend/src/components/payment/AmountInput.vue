@@ -77,7 +77,9 @@ import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
 import { formatPaymentAmount, paymentCurrencyFractionDigits } from './currency'
 
+import { settlementSymbol } from '@/utils/settlementCurrency'
 const props = withDefaults(defineProps<{
+  settlementCurrency?: string
   amounts?: number[]
   fixedOnly?: boolean
   modelValue: number | null
@@ -154,7 +156,7 @@ function secondLine(amt: number): string {
   if (props.bonusMode === 'discount') {
     return t('payment.rechargeBonus.payShort', { amount: formatPaymentAmount(quote.payBase, props.currency) })
   }
-  return t('payment.rechargeBonus.creditedShort', { amount: '$' + quote.credited.toFixed(2) })
+  return t('payment.rechargeBonus.creditedShort', { amount: settlementSymbol(props.settlementCurrency) + quote.credited.toFixed(2) })
 }
 
 const placeholderText = computed(() => {

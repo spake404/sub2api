@@ -35,7 +35,7 @@ func TestSettingHandler_PublicBillingSettlementCurrency(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/settings/public", nil)
 			h.GetPublicSettings(c)
 			require.Equal(t, http.StatusOK, recorder.Code)
-			require.Equal(t, "USD", gjson.Get(recorder.Body.String(), "data.billing_settlement_currency").String())
+			require.Equal(t, tt.currency, gjson.Get(recorder.Body.String(), "data.billing_settlement_currency").String())
 			require.False(t, gjson.Get(recorder.Body.String(), "data.billing_usd_to_cny_rate").Exists())
 		})
 	}

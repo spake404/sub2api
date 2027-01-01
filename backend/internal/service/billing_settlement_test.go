@@ -61,6 +61,15 @@ func TestBillingSettlementCatalogQuoteAndCharge(t *testing.T) {
 				require.NoError(t, err)
 				require.InDelta(t, tc.want-tc.storage, charge.TotalCost, 1e-12)
 				require.InDelta(t, 2*(tc.want-tc.storage), charge.ActualCost, 1e-12)
+
+				zero := 0.0
+				rates := newUserGroupRateResolver(&userGroupRateResolverRepoStub{rate: &zero}, nil, time.Minute, nil, "service.test")
+				freeInput := input
+				freeInput.RateMultiplier = rates.Resolve(t.Context(), 101, 202, 1.4)
+				freeCharge, err := billing.CalculateCostUnified(freeInput)
+				require.NoError(t, err)
+				require.Equal(t, charge.TotalCost, freeCharge.TotalCost)
+				require.Zero(t, freeCharge.ActualCost)
 			}
 		})
 	}

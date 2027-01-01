@@ -390,15 +390,14 @@ func TestModelPlazaHandler_SettlementQuoteAndOriginalCurrency(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	data := gjson.GetBytes(w.Body.Bytes(), "data")
 	require.Equal(t, 8.4, data.Get("usd_to_cny_rate").Float())
-	require.False(t, data.Get("billing_settlement").Exists())
+	require.JSONEq(t, `{"currency":"CNY","usd_to_cny_rate":7.3}`, data.Get("billing_settlement").Raw)
 	require.Equal(t, 0.5, data.Get("groups.0.rate_multiplier").Float())
 	model := data.Get("groups.0.models.0")
 	require.Equal(t, "USD", model.Get("official_pricing.currency").String())
-	require.False(t, model.Get("default_price_currency").Exists())
-	require.False(t, model.Get("default_pricing").Exists())
-	require.InDelta(t, 15e-6, model.Get("official_pricing.output_price").Float(), 1e-15)
+	require.Equal(t, "USD", model.Get("default_price_currency").String())
+	require.InDelta(t, 15e-6, model.Get("default_pricing.output_price").Float(), 1e-15)
 	require.InDelta(t, 2e-6, model.Get("pricing.input_price").Float(), 1e-15)
-	require.InDelta(t, 15e-6, model.Get("pricing.output_price").Float(), 1e-15)
+	require.InDelta(t, 109.5e-6, model.Get("pricing.output_price").Float(), 1e-15)
 }
 
 func TestModelPlazaHandler_VaryKeepsCORSOrigin(t *testing.T) {

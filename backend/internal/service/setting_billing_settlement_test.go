@@ -34,9 +34,9 @@ func TestBillingSettlementSettingsAreIsolatedFromDisplayAndPayment(t *testing.T)
 	}
 	read(BillingSettlementConfig{Currency: "USD"})
 	for _, want := range []BillingSettlementConfig{
-		{Currency: "USD", USDToCNYRate: 0.000001},
-		{Currency: "USD", USDToCNYRate: 7.24},
-		{Currency: "USD", USDToCNYRate: 1_000_000},
+		{Currency: "CNY", USDToCNYRate: 0.000001},
+		{Currency: "CNY", USDToCNYRate: 7.24},
+		{Currency: "CNY", USDToCNYRate: 1_000_000},
 		{Currency: "USD", USDToCNYRate: 6.75},
 	} {
 		stillCurrent := svc.GetBillingSettlement(t.Context())
@@ -70,10 +70,10 @@ func TestBillingSettlementRejectsInvalidCurrencyAndRate(t *testing.T) {
 		{"unsupported currency", BillingSettlementConfig{Currency: "EUR", USDToCNYRate: 7.2}},
 		{"CNY zero rate", BillingSettlementConfig{Currency: "CNY"}},
 		{"negative rate", BillingSettlementConfig{Currency: "USD", USDToCNYRate: -1}},
-		{"below minimum rate", BillingSettlementConfig{Currency: "USD", USDToCNYRate: 0.0000009}},
-		{"above maximum rate", BillingSettlementConfig{Currency: "USD", USDToCNYRate: 1_000_001}},
-		{"nan rate", BillingSettlementConfig{Currency: "USD", USDToCNYRate: math.NaN()}},
-		{"infinite rate", BillingSettlementConfig{Currency: "USD", USDToCNYRate: math.Inf(1)}},
+		{"below minimum rate", BillingSettlementConfig{Currency: "CNY", USDToCNYRate: 0.0000009}},
+		{"above maximum rate", BillingSettlementConfig{Currency: "CNY", USDToCNYRate: 1_000_001}},
+		{"nan rate", BillingSettlementConfig{Currency: "CNY", USDToCNYRate: math.NaN()}},
+		{"infinite rate", BillingSettlementConfig{Currency: "CNY", USDToCNYRate: math.Inf(1)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			require.Error(t, svc.UpdateBillingSettlement(t.Context(), test.cfg))
@@ -86,7 +86,7 @@ func TestBillingSettlementReloadUsesOnlyValidStoredSettings(t *testing.T) {
 	repo := &billingSettlementRepoStub{values: map[string]string{}}
 	writing := NewSettingService(repo, &config.Config{})
 	reading := NewSettingService(repo, &config.Config{})
-	want := BillingSettlementConfig{Currency: "USD", USDToCNYRate: 7.24}
+	want := BillingSettlementConfig{Currency: "CNY", USDToCNYRate: 7.24}
 	require.NoError(t, writing.UpdateBillingSettlement(t.Context(), want))
 	stored, err := reading.ReadBillingSettlement(t.Context())
 	require.NoError(t, err)
@@ -122,16 +122,4 @@ func (r *billingSettlementRepoStub) SetMultiple(_ context.Context, values map[st
 		r.values[key] = value
 	}
 	return nil
-}
-
-func TestBillingSettlementUSDOnly(t *testing.T) {
-	repo := &billingSettlementRepoStub{values: map[string]string{}}
-	svc := NewSettingService(repo, &config.Config{})
-	require.ErrorContains(t, svc.UpdateBillingSettlement(t.Context(), BillingSettlementConfig{Currency: "CNY", USDToCNYRate: 7.24}), "仅支持 USD")
-	require.Empty(t, repo.values)
-	repo.values[SettingKeyBillingSettlement] = `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}`
-	cfg, err := svc.ReadBillingSettlement(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, BillingSettlementConfig{Currency: "USD", USDToCNYRate: 7.24}, cfg)
-	require.Equal(t, cfg, svc.GetBillingSettlement(t.Context()))
 }

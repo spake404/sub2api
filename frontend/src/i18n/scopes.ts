@@ -11,7 +11,7 @@ const PUBLIC_CORE_PATHS = new Set([
 ])
 
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
-  if (path.startsWith('/supplier')) return ['core', 'supplier']
+  if (path.startsWith('/supplier')) return ['core', 'console', 'admin', 'supplier']
   if (path === '/register') return ['core', 'supplier']
   if (PUBLIC_CORE_PATHS.has(path)) return ['core']
   if (authenticated && administrator) return ['core', 'console', 'admin', 'supplier']

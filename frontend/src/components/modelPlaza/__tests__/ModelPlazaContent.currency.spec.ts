@@ -1,4 +1,4 @@
-import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
+import { defaultPlazaCurrencySettings, formatPlazaPrice, plazaComparableOfficial, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -55,6 +55,19 @@ describe('ModelPlazaContent currency selection', () => {
     expect(wrapper.text()).toContain('CNY')
     wrapper.unmount()
   })
+
+  it('结算汇率独立于广场参考汇率，固定渠道价和已结算报价保持原值', async () => {
+    const settlement = { currency: 'CNY' as const, usd_to_cny_rate: 7.3 }
+    const { wrapper } = await render({ ...response, usd_to_cny_rate: 8.4, billing_settlement: settlement })
+    const display = wrapper.findComponent(PlazaGroupSection).props('priceDisplay') as PlazaPriceDisplay
+    expect(display).toEqual({ usdToCny: 7.3, settings: response.currency, settlement })
+    expect(plazaComparableOfficial(15, 'USD', display.settlement)).toBeCloseTo(109.5)
+    expect(plazaComparableOfficial(15, 'CNY', display.settlement)).toBe(15)
+    expect(formatPlazaPrice(109.5e-6, 1e6, 'credit', display)).toBe('¥109.50')
+    expect(formatPlazaPrice(2e-6, 1e6, 'credit', display)).toBe('¥2.00')
+    wrapper.unmount()
+  })
+
   it('keeps an old backend in explicitly labelled native units', async () => {
     const { wrapper } = await render({ ...response, usd_to_cny_rate: undefined, currency: undefined })
     expect(wrapper.find('[data-currency]').exists()).toBe(false)

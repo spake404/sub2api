@@ -106,13 +106,12 @@ describe('Price catalog workbench', () => {
     expect(writer.reset.mock.calls).toEqual([[5, 'demo-cn'], [6, 'next-us']])
   })
 
-  it('locks settlement to USD, validates rates and retries through step-up using the same settings', async () => {
-    const usdSettings = { currency: 'USD', usdToCnyRate: 7.5 } as const
+  it('validates before submitting CNY settlement and retries through step-up using the same settings', async () => {
     const previous = { currency: 'USD', usdToCnyRate: 0 } as const
     settlementAPI.get.mockResolvedValue(previous)
     settlementAPI.update
       .mockRejectedValueOnce({ reason: 'STEP_UP_REQUIRED' })
-      .mockResolvedValueOnce(usdSettings)
+      .mockResolvedValueOnce(cnySettings)
     const wrapper = mount(BillingSettlementPanel, {
       props: { settings: previous },
       global: testGlobals(),
@@ -120,7 +119,7 @@ describe('Price catalog workbench', () => {
     await flushPromises()
     expect(wrapper.emitted('loaded')).toEqual([[previous]])
     await wrapper.findAll('button').find(button => button.text() === en.workbench.settlementConfigure)!.trigger('click')
-    expect(wrapper.find('input[value="CNY"]').exists()).toBe(false)
+    await wrapper.get<HTMLInputElement>('input[value="CNY"]').setValue(true)
     const form = wrapper.get('#billing-settlement-form')
     const rate = wrapper.get('[data-testid="settlement-rate"]')
     for (const invalidRate of ['', '0.0000009', '1000001']) {
@@ -135,8 +134,8 @@ describe('Price catalog workbench', () => {
     await flushPromises()
     await wrapper.get('[data-testid="finish-step-up"]').trigger('click')
     await flushPromises()
-    expect(settlementAPI.update.mock.calls).toEqual([[usdSettings], [usdSettings]])
-    expect(wrapper.emitted('loaded')?.at(-1)).toEqual([usdSettings])
+    expect(settlementAPI.update.mock.calls).toEqual([[cnySettings], [cnySettings]])
+    expect(wrapper.emitted('loaded')?.at(-1)).toEqual([cnySettings])
     expect(wrapper.emitted('saved')).toHaveLength(1)
     wrapper.unmount()
   })

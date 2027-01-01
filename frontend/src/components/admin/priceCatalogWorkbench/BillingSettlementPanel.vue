@@ -79,7 +79,7 @@ const { t, locale } = useI18n()
 const stepUp = useStepUp()
 const p = (key: string) => t('priceCatalog.' + key)
 const w = (key: string, values: Record<string, string> = {}) => t('priceCatalog.workbench.' + key, values)
-const currencies: BillingCurrency[] = ['USD']
+const currencies: BillingCurrency[] = ['USD', 'CNY']
 const minRate = 0.000001
 const maxRate = 1_000_000
 const show = ref(false)
@@ -91,7 +91,7 @@ const draftCurrency = ref<BillingCurrency>('USD')
 const draftRate = ref<number | string>('')
 const validRate = computed(() => {
   const rate = Number(draftRate.value)
-  return draftRate.value !== '' && Number.isFinite(rate) && (rate >= minRate && rate <= maxRate || rate === 0 && draftCurrency.value === 'USD')
+  return Number.isFinite(rate) && (rate >= minRate && rate <= maxRate || rate === 0 && draftCurrency.value === 'USD')
 })
 const formattedRate = (value: number) => value.toLocaleString(locale.value, { maximumSignificantDigits: 12 })
 
@@ -109,8 +109,8 @@ async function load() {
 
 function open() {
   if (!props.settings) return
-  draftCurrency.value = 'USD'
-  draftRate.value = props.settings.usdToCnyRate
+  draftCurrency.value = props.settings.currency
+  draftRate.value = props.settings.usdToCnyRate || ''
   error.value = ''
   show.value = true
 }

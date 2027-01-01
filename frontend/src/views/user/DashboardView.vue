@@ -1,9 +1,11 @@
 <template>
   <AppLayout>
     <WebChatEntry ref="chatEntry" dashboard />
+    <p v-if="appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY'" class="text-sm text-gray-500">{{ t('usage.historyCurrencyUnknown') }}</p>
     <EditorialWorkbench
       :builtin-chat="chatEntry?.enabled" :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
       v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity"
+      :wallet-symbol="settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency)"
       :stats="stats" :user="user" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode"
       :platform-quotas="platformQuotas" :trend-data="trendData" :model-stats="modelStats" :recent-usage="recentUsage"
       :loading="loading" :loading-charts="loadingCharts" :loading-usage="loadingUsage"
@@ -21,9 +23,11 @@ import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/t
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
 
-import { historicalAmountPrefix } from '@/utils/settlementCurrency'
+import { historicalAmountPrefix, settlementSymbol } from '@/utils/settlementCurrency'
 import { useAppStore } from '@/stores/app'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const appStore = useAppStore()
 const chatEntry = ref<InstanceType<typeof WebChatEntry>>()
 const authStore = useAuthStore(); const user = computed(() => authStore.user)

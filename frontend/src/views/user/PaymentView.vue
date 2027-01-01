@@ -16,7 +16,7 @@
           <div class="payment-balance-card rounded-2xl border px-4 py-3 sm:ml-auto sm:w-64">
             <p class="text-[11px] font-medium text-[var(--ed-text-secondary)]">{{ t('payment.currentBalance') }}</p>
             <p class="editorial-tabular mt-1 text-xl font-bold tracking-tight text-[var(--ed-text)]">
-              ${{ user?.balance?.toFixed(2) || '0.00' }}
+              {{ walletSymbol }}{{ user?.balance?.toFixed(2) || '0.00' }}
             </p>
             <p class="mt-0.5 text-[11px] text-[var(--ed-text-muted)]">{{ t('editorial.payment.balanceHint') }}</p>
           </div>
@@ -88,6 +88,7 @@
                   v-html="renderedBonusNotice"
                 ></div>
                 <AmountInput
+                  :settlement-currency="settlementCurrency"
                   v-model="amount"
                   :key="shopSelected ? 'shop' : 'balance'"
                   :amounts="shopSelected ? shopFaces : [10, 50, 100, 200, 500, 1000]"
@@ -154,14 +155,14 @@
                     </div>
                     <div v-if="showBonusRow" class="flex justify-between" :class="{ 'border-t border-[var(--ed-border)] pt-2.5': !showActualPay }" data-testid="recharge-bonus-row">
                       <span class="text-[var(--ed-text-secondary)]">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                      <span class="editorial-tabular font-medium text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
+                      <span class="editorial-tabular font-medium text-red-600 dark:text-red-400">+{{ walletSymbol }}{{ bonusQuote.bonus.toFixed(2) }}</span>
                     </div>
                     <div v-if="showCreditedBalance || validAmount === 0" class="flex justify-between" :class="{ 'border-t border-[var(--ed-border)] pt-2.5': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
                       <span class="text-[var(--ed-text-secondary)]">{{ t('payment.creditedBalance') }}</span>
-                      <span class="editorial-tabular font-semibold text-[var(--ed-text)]">${{ (validAmount > 0 ? creditedAmount : 0).toFixed(2) }}</span>
+                      <span class="editorial-tabular font-semibold text-[var(--ed-text)]">{{ walletSymbol }}{{ (validAmount > 0 ? creditedAmount : 0).toFixed(2) }}</span>
                     </div>
                     <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-[var(--ed-border)] pt-2 text-xs text-[var(--ed-text-muted)]">
-                      {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
+                      {{ t('payment.rechargeRatePreviewSettlement', { currency: selectedCurrency, amount: formatBalanceRechargeMultiplier(balanceRechargeMultiplier), settlement: settlementCurrency }) }}
                     </p>
                   </div>
 
@@ -437,6 +438,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vue'
 import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
 import type { CouponQuote } from '@/api/coupons'
+import { settlementSymbol } from '@/utils/settlementCurrency'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import RechargeCreditEstimator from '@/components/payment/RechargeCreditEstimator.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
@@ -474,6 +476,8 @@ const authStore = useAuthStore()
 const paymentStore = usePaymentStore()
 const subscriptionStore = useSubscriptionStore()
 const appStore = useAppStore()
+const settlementCurrency = computed(() => appStore.cachedPublicSettings?.billing_settlement_currency === 'CNY' ? 'CNY' : 'USD')
+const walletSymbol = computed(() => settlementSymbol(settlementCurrency.value))
 
 const user = computed(() => authStore.user)
 const activeSubscriptions = computed(() => subscriptionStore.activeSubscriptions)

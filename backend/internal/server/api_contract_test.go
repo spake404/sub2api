@@ -75,13 +75,13 @@ func TestAPIContracts(t *testing.T) {
 			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}}`,
 		},
 		{
-			name:       "PUT /api/v1/admin/settings/billing-settlement rejects CNY even with a fixed rate",
+			name:       "PUT /api/v1/admin/settings/billing-settlement enables CNY with a fixed rate",
 			method:     http.MethodPut,
 			path:       "/api/v1/admin/settings/billing-settlement",
 			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}`,
 			headers:    map[string]string{"Content-Type": "application/json"},
-			wantStatus: http.StatusBadRequest,
-			wantJSON:   `{"code":400,"message":"当前仅支持 USD 结算，暂不允许切换至 CNY","reason":"BILLING_SETTLEMENT_USD_ONLY"}`,
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}}`,
 		},
 		{
 			name:       "PUT /api/v1/admin/settings/billing-settlement accepts zero rate in USD mode",
@@ -99,7 +99,7 @@ func TestAPIContracts(t *testing.T) {
 			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":0}`,
 			headers:    map[string]string{"Content-Type": "application/json"},
 			wantStatus: http.StatusBadRequest,
-			wantJSON:   `{"code":400,"message":"当前仅支持 USD 结算，暂不允许切换至 CNY","reason":"BILLING_SETTLEMENT_USD_ONLY"}`,
+			wantJSON:   `{"code":400,"message":"CNY settlement requires a positive USD to CNY rate","reason":"BILLING_EXCHANGE_RATE_REQUIRED"}`,
 		},
 		{
 			name:       "GET /api/v1/admin/profit-operations/reconciliation",
