@@ -503,7 +503,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	channelMonitorV2Aggregator := service.ProvideChannelMonitorV2Aggregator(channelMonitorV2Repository, db, settingService, configConfig)
 	channelMonitorV3Prober := service.ProvideChannelMonitorV3Prober(channelMonitorV3Repository, pelicanGroupTestService, settingService, configConfig)
 	userPlatformQuotaUsageFlusher := service.ProvideUserPlatformQuotaUsageFlusher(configConfig, billingCache, serviceUserPlatformQuotaRepository, timingWheelService)
-	appLifecycle := provideAppLifecycle(channelHandler, qqbotService, autoCreditEmailWorker, configConfig, manager, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, concurrencyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, nativeIPv6Service, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, controlledExperimentService, accountOpsService, accountPerformanceService, openAIReloginService, accountTokenGuardV2Service, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, channelMonitorV3Prober, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, promptService, pluginManager, contentModerationService)
+	appLifecycle := provideAppLifecycle(adminService, channelHandler, qqbotService, autoCreditEmailWorker, configConfig, manager, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, opsService, opsIngressRejectAggregator, apiKeyService, concurrencyService, authCacheInvalidationWorker, schedulerSnapshotService, tokenRefreshService, accountExpiryService, cnProviderBalanceCheckService, openAICodexVersionSyncService, claudeCodeVersionSyncService, proxyExpiryService, nativeIPv6Service, subscriptionExpiryService, usageCleanupService, idempotencyCleanupService, geminiCachedContentService, batchImageCleanupService, batchImageWorkerRuntime, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, usageBillingLaneCombiner, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, grokOAuthService, openAIGatewayService, scheduledTestRunnerService, controlledExperimentService, accountOpsService, accountPerformanceService, openAIReloginService, accountTokenGuardV2Service, backupService, paymentOrderExpiryService, channelMonitorRunner, channelMonitorV2Aggregator, channelMonitorV3Prober, userPlatformQuotaUsageFlusher, upstreamBillingProbeService, ollamaCloudUsageService, openCodeGoUsageService, auditLogService, openAIQuotaAutoResetService, promptService, pluginManager, contentModerationService)
 	v := provideCleanupFromLifecycle(appLifecycle)
 	application := &Application{
 		Server:          httpServer,
@@ -561,6 +561,7 @@ func provideCleanupFromLifecycle(lifecycle *AppLifecycle) func() {
 }
 
 func provideAppLifecycle(
+	adminService service.AdminService,
 	providerChannels *admin.ChannelHandler,
 	qqBot *qqbot.Service,
 	autoCreditEmail *service.AutoCreditEmailWorker,
@@ -626,6 +627,10 @@ func provideAppLifecycle(
 	pluginManager *service.PluginManager,
 	cyberModeration *service.ContentModerationService,
 ) *AppLifecycle {
+	stopBalanceWorker := func() {}
+	if cfg.RunsBackgroundJobs() {
+		stopBalanceWorker = service.StartAdminBalancePostOpsWorker(context.Background(), adminService)
+	}
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
 		if cfg.RunsBackgroundJobs() {
@@ -657,6 +662,7 @@ func provideAppLifecycle(
 	stopBackground := func() {
 		bgOnce.Do(func() {
 			runParallel([]cleanupStep{
+				{"AdminBalancePostOps", func() error { stopBalanceWorker(); return nil }},
 				{"AutoCreditEmailWorker", func() error { autoCreditEmail.Stop(); return nil }},
 				{"BPSWarmPool", func() error {
 					if openAIGateway != nil {

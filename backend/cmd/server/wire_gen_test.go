@@ -54,6 +54,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	accountPerformanceSvc := service.NewAccountPerformanceService(nil)
 
 	appLifecycle := provideAppLifecycle(
+		nil, // 管理员调账补偿
 		nil, // provider refresh worker
 		nil, // QQ community worker
 		nil, // auto credit email worker

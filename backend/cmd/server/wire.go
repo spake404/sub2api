@@ -106,6 +106,7 @@ func provideCleanupFromLifecycle(lifecycle *AppLifecycle) func() {
 }
 
 func provideAppLifecycle(
+	adminService service.AdminService,
 	providerChannels *admin.ChannelHandler,
 	qqBot *qqbot.Service,
 	autoCreditEmail *service.AutoCreditEmailWorker,
@@ -171,6 +172,10 @@ func provideAppLifecycle(
 	pluginManager *service.PluginManager,
 	cyberModeration *service.ContentModerationService,
 ) *AppLifecycle {
+	stopBalanceWorker := func() {}
+	if cfg.RunsBackgroundJobs() {
+		stopBalanceWorker = service.StartAdminBalancePostOpsWorker(context.Background(), adminService)
+	}
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
 		if cfg.RunsBackgroundJobs() {
@@ -202,6 +207,7 @@ func provideAppLifecycle(
 	stopBackground := func() {
 		bgOnce.Do(func() {
 			runParallel([]cleanupStep{
+				{"AdminBalancePostOps", func() error { stopBalanceWorker(); return nil }},
 				{"AutoCreditEmailWorker", func() error { autoCreditEmail.Stop(); return nil }},
 				{"BPSWarmPool", func() error {
 					if openAIGateway != nil {

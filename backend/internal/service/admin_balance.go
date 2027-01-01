@@ -60,7 +60,7 @@ func (s *adminServiceImpl) updateAdminBalance(ctx context.Context, uid int64, am
 		// A disconnected caller must not cancel cache invalidation after commit.
 		effects, end := context.WithTimeout(context.WithoutCancel(ctx), min(5*time.Second, time.Until(deadline)))
 		defer end()
-		s.afterAdminBalance(effects, uid, operation, amount, record)
+		s.afterAdminBalance(effects, uid, record)
 	}
 	return s.userRepo.GetByID(ctx, uid)
 }
@@ -109,7 +109,7 @@ func (s *adminServiceImpl) adminBalanceAttempt(ctx context.Context, repo AdminBa
 		if existing.Type != AdjustmentTypeAdminBalance || existing.UsedBy == nil || *existing.UsedBy != uid {
 			return nil, errors.New("balance operation key already used")
 		}
-		return nil, nil
+		return existing, nil
 	}
 	if !errors.Is(err, ErrRedeemCodeNotFound) {
 		return nil, err
@@ -119,12 +119,12 @@ func (s *adminServiceImpl) adminBalanceAttempt(ctx context.Context, repo AdminBa
 		return nil, err
 	}
 	delta := decimal.NewFromFloat(change.New).Sub(decimal.NewFromFloat(change.Old)).Round(8).InexactFloat64()
-	if s.lottery == nil && delta == 0 {
-		return nil, tx.Commit()
-	}
 	now := time.Now()
 	record := &RedeemCode{Code: code, Type: AdjustmentTypeAdminBalance, Value: delta, Status: StatusUsed, UsedBy: &uid, UsedAt: &now, Notes: notes}
 	if err = s.redeemCodeRepo.Create(txCtx, record); err != nil {
+		return nil, err
+	}
+	if err = s.enqueueBalanceEffects(txCtx, record, operation, amount); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

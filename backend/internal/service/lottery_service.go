@@ -56,7 +56,11 @@ func lotteryAccountForUpdate(ctx context.Context, c *dbent.Client, pid, uid int6
 
 // RecordRechargeTx is committed with the successful originating balance operation.
 func (s *LotteryService) RecordRechargeTx(ctx context.Context, uid int64, source, sourceID string, amount float64) error {
-	return s.recordRechargeTx(ctx, uid, source, sourceID, amount, 0, time.Now())
+	return s.RecordRechargeAtTx(ctx, uid, source, sourceID, amount, time.Now())
+}
+
+func (s *LotteryService) RecordRechargeAtTx(ctx context.Context, uid int64, source, sourceID string, amount float64, occurredAt time.Time) error {
+	return s.recordRechargeTx(ctx, uid, source, sourceID, amount, 0, occurredAt)
 }
 
 // RecordPaymentOrderTx 仅由余额支付订单完成事务调用，完成时间与订单写入值相同。
@@ -65,7 +69,7 @@ func (s *LotteryService) RecordPaymentOrderTx(ctx context.Context, uid, orderID 
 }
 
 func (s *LotteryService) recordRechargeTx(ctx context.Context, uid int64, source, sourceID string, amount, principal float64, completedAt time.Time) error {
-	if s == nil || ctx.Value(ctxSkipLotteryRecharge{}) != nil || amount <= 0 {
+	if s == nil || (ctx.Value(ctxSkipLotteryRecharge{}) != nil && ctx.Value(rechargeSnapshotKey{}) == nil) || amount <= 0 {
 		return nil
 	}
 	credited, err := lotteryUnits(amount)
@@ -82,12 +86,8 @@ func (s *LotteryService) recordRechargeTx(ctx context.Context, uid int64, source
 	if _, err := lotteryLockUser(ctx, c, uid); err != nil {
 		return err
 	}
-	enabled, err := lotteryEnabled(ctx, c, true)
-	if err != nil || !enabled {
-		return err
-	}
-	pools, err := c.LotteryPool.Query().Where(lotterypool.DeletedAtIsNil(), lotterypool.GrantEnabledEQ(true)).Order(dbent.Asc(lotterypool.FieldID)).ForUpdate().All(ctx)
-	if err != nil {
+	pools, err := rechargePools(ctx, c)
+	if err != nil || pools == nil {
 		return err
 	}
 	for _, p := range pools {

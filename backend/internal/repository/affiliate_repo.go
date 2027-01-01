@@ -12,6 +12,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/service/adminbalance"
 	"github.com/lib/pq"
 )
 
@@ -142,14 +143,14 @@ func (r *affiliateRepository) AccrueQuota(ctx context.Context, inviterID, invite
 		if freezeHours > 0 {
 			if _, err = txClient.ExecContext(txCtx, `
 INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, frozen_until, base_amount, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, NOW() + make_interval(hours => $5), $6, NOW(), NOW())`,
-				inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), freezeHours, affiliateBaseAmountArg(baseAmount)); err != nil {
+VALUES ($1, 'accrue', $2, $3, $4, COALESCE($7::timestamptz,NOW()) + make_interval(hours => $5), $6, COALESCE($7::timestamptz,NOW()), NOW())`,
+				inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), freezeHours, affiliateBaseAmountArg(baseAmount), adminbalance.AffiliateTime(txCtx)); err != nil {
 				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
 			}
 		} else {
 			if _, err = txClient.ExecContext(txCtx, `
 INSERT INTO user_affiliate_ledger (user_id, action, amount, source_user_id, source_order_id, base_amount, created_at, updated_at)
-VALUES ($1, 'accrue', $2, $3, $4, $5, NOW(), NOW())`, inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), affiliateBaseAmountArg(baseAmount)); err != nil {
+VALUES ($1, 'accrue', $2, $3, $4, $5, COALESCE($6::timestamptz,NOW()), NOW())`, inviterID, amount, inviteeUserID, nullableInt64Arg(sourceOrderID), affiliateBaseAmountArg(baseAmount), adminbalance.AffiliateTime(txCtx)); err != nil {
 				return fmt.Errorf("insert affiliate accrue ledger: %w", err)
 			}
 		}
@@ -261,9 +262,10 @@ LEFT JOIN LATERAL (
 WHERE a.user_id = $1
   AND a.source_user_id = $2
   AND a.action = 'accrue'
+  AND ($4::timestamptz IS NULL OR a.created_at <= $4)
   AND ($3::bigint IS NULL OR a.source_order_id = $3::bigint)
   AND a.amount + COALESCE(rev.total, 0) > 0
-ORDER BY a.created_at DESC, a.id DESC`, inviterID, inviteeUserID, nullableInt64Arg(sourceOrderID))
+ORDER BY a.created_at DESC, a.id DESC`, inviterID, inviteeUserID, nullableInt64Arg(sourceOrderID), adminbalance.AffiliateTime(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("query reversible affiliate accruals: %w", err)
 	}
@@ -287,10 +289,10 @@ ORDER BY a.created_at DESC, a.id DESC`, inviterID, inviteeUserID, nullableInt64A
 func insertAffiliateReversal(ctx context.Context, client affiliateQueryExecer, item service.AffiliateReversal) (bool, error) {
 	rows, err := client.QueryContext(ctx, `
 INSERT INTO user_affiliate_ledger (user_id, action, amount, base_amount, source_user_id, source_order_id, source_ledger_id, frozen_until, created_at, updated_at)
-SELECT user_id, 'reverse', -($2::numeric), $3::numeric, source_user_id, source_order_id, id, frozen_until, NOW(), NOW()
+SELECT user_id, 'reverse', -($2::numeric), $3::numeric, source_user_id, source_order_id, id, frozen_until, COALESCE($4::timestamptz,NOW()), NOW()
 FROM user_affiliate_ledger
 WHERE id = $1
-RETURNING frozen_until IS NOT NULL`, item.LedgerID, item.Amount, affiliateBaseAmountArg(item.BaseAmount))
+RETURNING frozen_until IS NOT NULL`, item.LedgerID, item.Amount, affiliateBaseAmountArg(item.BaseAmount), adminbalance.AffiliateTime(ctx))
 	if err != nil {
 		return false, fmt.Errorf("insert affiliate reversal ledger: %w", err)
 	}
