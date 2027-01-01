@@ -206,6 +206,13 @@ func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingReposi
 	p.billingRecoveryCancel = cancel
 	p.startBalanceSettlements(ctx, cfg, billing, cache, settings)
 	p.startGifts(ctx, cache, auth)
+	// The repository owns the quota delta ledger worker. It is started only with
+	// the provider so constructing a repository in tests remains side-effect free.
+	if ledger, ok := billing.(interface {
+		StartQuotaDeltaWorker(context.Context, APIKeyAuthCacheInvalidator)
+	}); ok {
+		ledger.StartQuotaDeltaWorker(ctx, auth)
+	}
 	p.lifecycleWg.Add(1)
 	go func() {
 		defer p.lifecycleWg.Done()
@@ -270,5 +277,13 @@ func deferUsageBillingCache(repo DurableUsageBillingRepository, parent context.C
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), time.Second)
 		defer cancel()
 		_ = retry.DeferUsageBillingCache(ctx, key)
+	}
+}
+
+func (r *durableUsageBillingLanes) StartQuotaDeltaWorker(ctx context.Context, auth APIKeyAuthCacheInvalidator) {
+	if ledger, ok := r.DurableUsageBillingRepository.(interface {
+		StartQuotaDeltaWorker(context.Context, APIKeyAuthCacheInvalidator)
+	}); ok {
+		ledger.StartQuotaDeltaWorker(ctx, auth)
 	}
 }

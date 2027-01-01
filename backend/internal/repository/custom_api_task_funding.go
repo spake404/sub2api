@@ -100,7 +100,7 @@ func checkCustomTaskKeyFunding(ctx context.Context, tx *sql.Tx, h *customTaskHol
 	err = tx.QueryRowContext(ctx, `WITH held AS (
 		SELECT coalesce(sum(amount),0) AS total FROM custom_api_task_holds WHERE api_key_id=$1 AND state='held'
 	)
-	SELECT (k.quota<=0 OR k.quota_used + h.total <= k.quota),
+	SELECT (k.quota<=0 OR k.quota_used + h.total + coalesce((SELECT sum(delta) FROM api_key_quota_delta_ledger WHERE api_key_id=k.id AND NOT applied),0) <= k.quota),
 		(k.rate_limit_5h<=0 OR CASE WHEN k.window_5h_start>now()-interval '5 hours' THEN k.usage_5h ELSE 0 END + h.total <= k.rate_limit_5h),
 		(k.rate_limit_1d<=0 OR CASE WHEN k.window_1d_start>=$2 THEN k.usage_1d ELSE 0 END + h.total <= k.rate_limit_1d),
 		(k.rate_limit_7d<=0 OR CASE WHEN k.window_7d_start>now()-interval '168 hours' THEN k.usage_7d ELSE 0 END + h.total <= k.rate_limit_7d)
