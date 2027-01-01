@@ -70,6 +70,9 @@ func (s *adminServiceImpl) processBalanceOps(ctx context.Context, key string, li
 		var uid int64
 		id, err := adminbalance.RunOne(ctx, s.entClient, key, after, func(txCtx context.Context, op adminbalance.PostOp) error {
 			uid = op.UserID
+			if op.Type == balanceLottery {
+				txCtx = context.WithValue(txCtx, rechargeOpIDKey{}, op.ID)
+			}
 			return s.applyBalanceEffect(txCtx, op)
 		})
 		if err != nil {
@@ -113,6 +116,12 @@ func StartAdminBalancePostOpsWorker(parent context.Context, admin AdminService) 
 }
 
 type rechargeSnapshotKey struct{}
+type rechargeOpIDKey struct{}
+
+type laterContributions struct {
+	units, earned int64
+	backlog       bool
+}
 
 type rechargePool struct {
 	rule             *dbent.LotteryPool
@@ -165,8 +174,21 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 	if err != nil || p.rule.Mode != "cumulative" || p.rule.ThresholdUnits == p.currentThreshold || a.TotalUnits == 0 {
 		return delta, err
 	}
-	rows, err := c.QueryContext(ctx, `SELECT LEAST($4::numeric,COALESCE(SUM(net_units),0))::bigint
- FROM lottery_contributions WHERE pool_id=$1 AND user_id=$2 AND created_at>$3 AND net_units>0`, p.rule.ID, a.UserID, at, a.TotalUnits)
+	opID, _ := ctx.Value(rechargeOpIDKey{}).(int64)
+	// 先独立汇总净额，避免一次充值对应多次退款时重复累计。只等待同池且发生在后续贡献之前的待办。
+	rows, err := c.QueryContext(ctx, `WITH later AS (
+ SELECT source_type,source_id,net_units,created_at FROM lottery_contributions
+ WHERE pool_id=$1 AND user_id=$2 AND created_at>$3 AND net_units>0
+ )
+ SELECT LEAST($4::numeric,COALESCE(SUM(net_units),0))::bigint,
+ (SELECT COALESCE(SUM(l.ticket_delta),0)::bigint FROM lottery_ledger l
+ JOIN later USING(source_type,source_id)
+ WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')),
+ EXISTS (SELECT 1 FROM admin_balance_post_ops o
+ WHERE o.user_id=$2 AND o.op_type='lottery_recharge' AND o.status IN ('pending','failed')
+ AND (o.occurred_at,o.id)>($3,$5::bigint) AND o.occurred_at<(SELECT MAX(created_at) FROM later)
+ AND o.rule_snapshot->'pools' @> jsonb_build_array(jsonb_build_object('id',$1::bigint)))
+ FROM later`, p.rule.ID, a.UserID, at, a.TotalUnits, opID)
 	if err != nil {
 		return 0, err
 	}
@@ -177,35 +199,32 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 		}
 		return 0, errors.New("missing lottery contribution total")
 	}
-	var later int64
-	if err := rows.Scan(&later); err != nil {
+	var later laterContributions
+	if err := rows.Scan(&later.units, &later.earned, &later.backlog); err != nil {
 		return 0, err
 	}
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
-	if later == 0 {
+	if later.units == 0 {
 		return delta, nil
 	}
 	return backfillTicketDelta(p.rule.ThresholdUnits, p.currentThreshold, a.TotalUnits, units, later)
 }
 
 // 先计算原时点应得次数，再补后续贡献因累计起点变化而产生的差额。累计本金只加本笔一次。
-func backfillTicketDelta(snapshot, current, total, units, later int64) (int64, error) {
-	before := total - later
+func backfillTicketDelta(snapshot, current, total, units int64, later laterContributions) (int64, error) {
+	before := total - later.units
 	atOccurred, err := lotteryTicketDelta("cumulative", snapshot, before, 0, units)
+	// 中间步骤只发本笔，避免暂时多发的次数在下笔到达前已被消费。
+	if err != nil || later.backlog {
+		return atOccurred, err
+	}
+	with, err := lotteryTicketDelta("cumulative", current, before+units, 0, later.units)
 	if err != nil {
 		return 0, err
 	}
-	without, err := lotteryTicketDelta("cumulative", current, before, 0, later)
-	if err != nil {
-		return 0, err
-	}
-	with, err := lotteryTicketDelta("cumulative", current, before+units, 0, later)
-	if err != nil {
-		return 0, err
-	}
-	delta := atOccurred + (with - without)
+	delta := atOccurred + (with - later.earned)
 	if delta < 0 {
 		return 0, nil
 	}

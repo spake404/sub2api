@@ -166,64 +166,95 @@ func testBalanceTimeout(t *testing.T, c *dbent.Client, db *sql.DB) {
 	require.Equal(t, 1, receipts)
 }
 
+type crossSourceCase struct {
+	old, current int64
+	amounts      []int64
+	first, final int64
+}
+
 func testBalanceCrossSource(t *testing.T, c *dbent.Client, db *sql.DB) {
-	ctx := context.Background()
-	for _, source := range []string{"redeem", "payment"} {
-		for _, tc := range []struct{ amount, want int64 }{{9, 0}, {19, 2}} {
+	for _, tc := range []crossSourceCase{
+		{10, 20, []int64{9}, 0, 0},
+		{10, 20, []int64{19}, 2, 2},
+		{10, 15, []int64{14, 1}, 1, 1},
+		{20, 10, []int64{9, 1}, 0, 0},
+		{10, 20, []int64{14, 5}, 1, 2},
+	} {
+		for _, source := range []string{"redeem", "payment"} {
 			for _, delayed := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%d/延迟%t", source, tc.amount, delayed), func(t *testing.T) {
-					f := newLotteryFixture(t, c, db)
-					p := f.pool(t, "cumulative", 10, "text", -1)
-					paid := f.pool(t, "cumulative", 1, "text", -1)
-					defer func() {
-						_, err := db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id IN ($1,$2)", p.ID, paid.ID)
-						require.NoError(t, err)
-					}()
-					_, err := f.s.SavePool(ctx, paid.ID, service.LotteryPoolInput{Name: paid.Name, Mode: paid.Mode, Threshold: 1, GrantEnabled: true, DrawEnabled: true, CreditBasis: service.LotteryPaidPrincipalCNY})
-					require.NoError(t, err)
-					key := service.WithAdminBalanceOperation(ctx, "cross", fmt.Sprint(f.uid))
-					require.PanicsWithValue(t, "after balance commit", func() {
-						_, _ = balanceTestAdmin(f, true).UpdateUserBalance(key, f.uid, float64(tc.amount), "add", "cross")
-					})
-					_, err = f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: 20, GrantEnabled: true, DrawEnabled: true})
-					require.NoError(t, err)
-					admin := balanceTestAdmin(f, false)
-					replay := func() {
-						_, err := admin.UpdateUserBalance(key, f.uid, float64(tc.amount), "add", "retry")
-						require.NoError(t, err)
-					}
-					account := func(total, earned int64) {
-						t.Helper()
-						var gotTotal, gotEarned int64
-						require.NoError(t, db.QueryRow("SELECT total_units,earned FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&gotTotal, &gotEarned))
-						require.Equal(t, total*100_000_000, gotTotal)
-						require.Equal(t, earned, gotEarned)
-					}
-					if !delayed {
-						replay()
-						account(tc.amount, tc.amount/10)
-					}
-					creditCrossSource(t, f, source)
-					if delayed {
-						account(1, 0)
-						replay()
-					}
-					replay()
-					account(tc.amount+1, tc.want)
-					var count, matched, paidRows, paidPayments int
-					require.NoError(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE l.source_type='admin' AND l.created_at=o.occurred_at)
- FROM lottery_contributions l JOIN admin_balance_post_ops o ON o.user_id=l.user_id AND o.op_type='lottery_recharge'
- WHERE l.pool_id=$1 AND l.user_id=$2 AND o.status='succeeded' AND o.attempts=1`, p.ID, f.uid).Scan(&count, &matched))
-					require.Equal(t, 2, count)
-					require.Equal(t, 1, matched)
-					require.NoError(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE source_type='payment' AND net_units=100000000)
- FROM lottery_contributions WHERE pool_id=$1 AND user_id=$2`, paid.ID, f.uid).Scan(&paidRows, &paidPayments))
-					require.Equal(t, paidPayments, paidRows)
-					require.Equal(t, map[string]int{"redeem": 0, "payment": 1}[source], paidRows)
+				t.Run(fmt.Sprintf("%s/%d到%d/%v/延迟%t", source, tc.old, tc.current, tc.amounts, delayed), func(t *testing.T) {
+					tc.check(t, newLotteryFixture(t, c, db), source, delayed)
 				})
 			}
 		}
 	}
+}
+
+func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, delayed bool) {
+	ctx := context.Background()
+	db := f.db
+	p := f.pool(t, "cumulative", float64(tc.old), "text", -1)
+	paid := f.pool(t, "cumulative", 1, "text", -1)
+	defer func() {
+		_, err := db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id IN ($1,$2)", p.ID, paid.ID)
+		require.NoError(t, err)
+	}()
+	_, err := f.s.SavePool(ctx, paid.ID, service.LotteryPoolInput{Name: paid.Name, Mode: paid.Mode, Threshold: 1, GrantEnabled: true, DrawEnabled: true, CreditBasis: service.LotteryPaidPrincipalCNY})
+	require.NoError(t, err)
+	key := func(i int) context.Context {
+		return service.WithAdminBalanceOperation(ctx, "cross", fmt.Sprintf("%d-%d", f.uid, i))
+	}
+	for i, amount := range tc.amounts {
+		require.PanicsWithValue(t, "after balance commit", func() {
+			_, _ = balanceTestAdmin(f, true).UpdateUserBalance(key(i), f.uid, float64(amount), "add", "cross")
+		})
+	}
+	_, err = f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: float64(tc.current), GrantEnabled: true, DrawEnabled: true})
+	require.NoError(t, err)
+	admin := balanceTestAdmin(f, false)
+	replay := func(i int) {
+		_, err := admin.UpdateUserBalance(key(i), f.uid, 999, "add", "retry")
+		require.NoError(t, err)
+	}
+	account := func(total, available int64) {
+		t.Helper()
+		var gotTotal, gotAvailable int64
+		require.NoError(t, db.QueryRow("SELECT total_units,earned-used FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&gotTotal, &gotAvailable))
+		require.Equal(t, total*100_000_000, gotTotal)
+		require.Equal(t, available, gotAvailable)
+	}
+	if delayed {
+		creditCrossSource(t, f, source)
+		account(1, 0)
+	}
+	var sum int64
+	for i, amount := range tc.amounts {
+		replay(i)
+		sum += amount
+		if !delayed {
+			account(sum, sum/tc.old)
+		} else if i == 0 {
+			account(sum+1, tc.first)
+		} else {
+			account(sum+1, tc.final)
+		}
+	}
+	if !delayed {
+		creditCrossSource(t, f, source)
+	}
+	replay(0)
+	account(sum+1, tc.final)
+	var count, matched, paidRows, paidPayments int
+	require.NoError(t, db.QueryRow(`SELECT count(*),count(o.id) FROM lottery_contributions l
+ LEFT JOIN admin_balance_post_ops o ON l.source_type='admin' AND o.user_id=l.user_id AND o.op_type='lottery_recharge'
+ AND o.adjustment_id::text=l.source_id AND o.occurred_at=l.created_at AND o.status='succeeded' AND o.attempts=1
+ WHERE l.pool_id=$1 AND l.user_id=$2`, p.ID, f.uid).Scan(&count, &matched))
+	require.Equal(t, len(tc.amounts)+1, count)
+	require.Equal(t, len(tc.amounts), matched)
+	require.NoError(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE source_type='payment' AND net_units=100000000)
+ FROM lottery_contributions WHERE pool_id=$1 AND user_id=$2`, paid.ID, f.uid).Scan(&paidRows, &paidPayments))
+	require.Equal(t, paidPayments, paidRows)
+	require.Equal(t, map[string]int{"redeem": 0, "payment": 1}[source], paidRows)
 }
 
 func creditCrossSource(t *testing.T, f lotteryFixture, source string) {

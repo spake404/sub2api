@@ -59,20 +59,47 @@ func TestAdminBalanceReversalConservation(t *testing.T) {
 
 func TestAdminBalanceCrossSourceTicketDelta(t *testing.T) {
 	for _, tc := range []struct {
-		name                                         string
-		snapshot, current, total, units, later, want int64
+		name                                                 string
+		snapshot, current, total, units, later, earned, want int64
 	}{
-		{"不跨档", 10, 20, 1, 9, 1, 0},
-		{"补齐后续跨档", 10, 20, 1, 19, 1, 2},
-		{"后续已发次数不重发", 10, 20, 21, 19, 21, 2},
-		{"扣除旧累计已获次数", 10, 20, 20, 1, 1, 0},
-		{"无后续贡献", 10, 20, 9, 1, 0, 1},
-		{"差额不倒扣", 20, 10, 10, 1, 1, 0},
+		{"不跨档", 10, 20, 1, 9, 1, 0, 0},
+		{"补齐后续跨档", 10, 20, 1, 19, 1, 0, 2},
+		{"后续已发次数不重发", 10, 20, 21, 19, 21, 1, 2},
+		{"扣除旧累计已获次数", 10, 20, 20, 1, 1, 1, 0},
+		{"后续实际未发", 10, 20, 20, 1, 1, 0, 1},
+		{"无后续贡献", 10, 20, 9, 1, 0, 0, 1},
+		{"差额不倒扣", 20, 10, 10, 1, 1, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			delta, err := backfillTicketDelta(tc.snapshot, tc.current, tc.total, tc.units, tc.later)
+			delta, err := backfillTicketDelta(tc.snapshot, tc.current, tc.total, tc.units, laterContributions{units: tc.later, earned: tc.earned})
 			require.NoError(t, err)
 			require.Equal(t, tc.want, delta)
+		})
+	}
+}
+
+func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
+	for _, tc := range []struct {
+		name                                             string
+		old, current, first, second, intermediate, final int64
+	}{
+		{"九加一", 10, 20, 9, 0, 0, 0},
+		{"十九加一", 10, 20, 19, 0, 2, 2},
+		{"提高门槛", 10, 15, 14, 1, 1, 1},
+		{"降低门槛", 20, 10, 9, 1, 0, 0},
+		{"末笔补齐", 10, 20, 14, 5, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			later := laterContributions{units: 1, backlog: tc.second > 0}
+			first, err := backfillTicketDelta(tc.old, tc.current, 1, tc.first, later)
+			require.NoError(t, err)
+			require.Equal(t, tc.intermediate, first)
+			if tc.second > 0 {
+				later.backlog = false
+				second, err := backfillTicketDelta(tc.old, tc.current, 1+tc.first, tc.second, later)
+				require.NoError(t, err)
+				require.Equal(t, tc.final, first+second)
+			}
 		})
 	}
 }
