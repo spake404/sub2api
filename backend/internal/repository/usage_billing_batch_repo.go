@@ -38,7 +38,7 @@ type usageBillingRequestKey struct {
 //   - 逐条命令的扣费后余额、是否透支、Key 额度是否在该条耗尽、账号额度状态，
 //     由合并语句返回的累加后值按命令顺序推算。
 //
-// 行锁按 user_subscriptions → users → api_keys → accounts 的顺序获取，表内按主键升序，
+// 行锁按 teams → users → user_subscriptions → api_keys → accounts 的顺序获取，表内按主键升序，
 // 与 Apply 的加锁顺序一致。
 //
 // 命令校验失败（混合用户、重复请求键、缺 request_id、非有限金额）时直接返回 error。
@@ -80,6 +80,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		}
 	}
 
+	if err := lockBatchFunding(ctx, tx, userID, cmds, applied); err != nil {
+		return nil, err
+	}
 	if hasTeamBilling(cmds) {
 		for i, cmd := range cmds {
 			if applied[i] {

@@ -50,7 +50,7 @@ func (r *videoTaskRepository) ReserveVideo(ctx context.Context, v *service.Video
 	// its FK key-share lock, rather than upgrading it against another POST.
 	if v.Event.Command.SubscriptionID == nil && v.Event.Command.TeamID == nil {
 		var owner int64
-		if err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, t.UserID).Scan(&owner); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE`, t.UserID).Scan(&owner); err != nil {
 			return err
 		}
 	}
@@ -121,7 +121,7 @@ func reserveVideoPlatformQuota(ctx context.Context, tx *sql.Tx, v *service.Video
 func checkVideoKey(ctx context.Context, tx *sql.Tx, v *service.VideoPrecharge) error {
 	c := &v.Event.Command
 	var keyID int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id=$1 AND user_id=$2 AND team_id IS NOT DISTINCT FROM $3::bigint AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE`, c.APIKeyID, c.UserID, c.TeamID).Scan(&keyID)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id=$1 AND user_id=$2 AND team_id IS NOT DISTINCT FROM $3::bigint AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at>now()) FOR NO KEY UPDATE`, c.APIKeyID, c.UserID, c.TeamID).Scan(&keyID)
 	if err != nil {
 		return err
 	}

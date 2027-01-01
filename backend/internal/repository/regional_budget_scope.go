@@ -42,15 +42,14 @@ func (s RegionalBudgetScope) Reserve(ctx context.Context, tx *sql.Tx, id string,
 	if unattributed {
 		return errors.New("legacy held allocation requires billing attribution drain")
 	}
+	group, subscription, err := lockRegionalFunding(ctx, tx, user, key)
+	if err != nil {
+		return err
+	}
 	if err = regionalKeyWindows(ctx, tx, key, admitted); err != nil {
 		return err
 	}
-	var group int64
 	var enough bool
-	var lockedKey int64
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM api_keys WHERE id=$1 FOR UPDATE", key).Scan(&lockedKey); err != nil {
-		return err
-	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(group_id,0), quota=0 OR quota_committed_and_held(id,quota_reset_epoch,quota_used)+$2::numeric<=quota FROM api_keys WHERE id=$1 AND user_id=$3 AND status='active' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR UPDATE`, key, amount, user).Scan(&group, &enough)
 	if err != nil {
 		return err
@@ -96,11 +95,7 @@ func (s RegionalBudgetScope) Reserve(ctx context.Context, tx *sql.Tx, id string,
 	if !member {
 		return ledger.ErrConflict
 	}
-	var subscription int64
 	if subscriptionType == "subscription" {
-		if err = tx.QueryRowContext(ctx, "SELECT id FROM user_subscriptions WHERE user_id=$1 AND group_id=$2 AND status='active' AND deleted_at IS NULL AND starts_at<=clock_timestamp() AND expires_at>clock_timestamp() FOR UPDATE", user, group).Scan(&subscription); err != nil {
-			return err
-		}
 		if err = regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
 			return err
 		}
@@ -158,13 +153,13 @@ func (s RegionalBudgetScope) Charge(ctx context.Context, tx *sql.Tx, id string, 
 		return ledger.ErrConflict
 	}
 	admitted := e.Usage.AdmittedAt
+	if err := regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
+		return err
+	}
 	if err := regionalKeyWindows(ctx, tx, key, admitted); err != nil {
 		return err
 	}
 	if err := regionalAccountWindows(ctx, tx, account, admitted); err != nil {
-		return err
-	}
-	if err := regionalSubscriptionWindows(ctx, tx, subscription, admitted); err != nil {
 		return err
 	}
 	if err := regionalPlatformWindows(ctx, tx, user, platform, admitted); err != nil {

@@ -62,6 +62,8 @@ CREATE INDEX IF NOT EXISTS quota_team_lease ON team_request_leases(api_key_id);
 CREATE OR REPLACE FUNCTION quota_capture_lease_epoch() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE kid bigint;
 BEGIN
+    -- Explicit epochs are captured under the application key lock.
+    IF NEW.quota_epoch IS NOT NULL THEN RETURN NEW; END IF;
     IF TG_TABLE_NAME='personal_transfer_leases' THEN kid:=NEW.origin_api_key_id;
     ELSE kid:=NEW.api_key_id;
     END IF;
@@ -73,6 +75,8 @@ DO $$
 DECLARE t text;
 BEGIN
     FOREACH t IN ARRAY ARRAY['regional_budget_allocations','custom_api_task_holds','personal_transfer_leases','team_request_leases'] LOOP
+        -- An omitted epoch must reach BEFORE INSERT as NULL, including on re-entry.
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN quota_epoch DROP DEFAULT',t);
         EXECUTE format('DROP TRIGGER IF EXISTS quota_capture_epoch ON %I',t);
         EXECUTE format('CREATE TRIGGER quota_capture_epoch BEFORE INSERT ON %I FOR EACH ROW EXECUTE FUNCTION quota_capture_lease_epoch()',t);
     END LOOP;
