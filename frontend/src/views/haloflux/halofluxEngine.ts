@@ -193,10 +193,19 @@ interface RingSlot {
   a: number
   da: number
   hpx: number
-  c: HTMLCanvasElement | null
-  cLo: HTMLCanvasElement | null
+  dirty: boolean
   flash: number
   live: boolean
+  hiPage: number
+  hiX: number
+  hiY: number
+  hiW: number
+  hiH: number
+  loPage: number
+  loX: number
+  loY: number
+  loW: number
+  loH: number
 }
 
 interface Pulse {
@@ -339,6 +348,41 @@ export function createHaloFluxController(
     return { canvas, x, w: r.width, h: r.height }
   }
 
+  function releaseCanvas(c: OffscreenCanvas2D | null | undefined): null {
+    if (!c) return null
+    try {
+      c.canvas.width = 0
+      c.canvas.height = 0
+    } catch {
+      // Ignore detached canvas cleanup errors.
+    }
+    return null
+  }
+
+  function ensureCanvas(
+    existing: OffscreenCanvas2D | null | undefined,
+    w: number,
+    h: number,
+    d: number
+  ): OffscreenCanvas2D {
+    const pw = Math.max(1, Math.ceil(w * d))
+    const ph = Math.max(1, Math.ceil(h * d))
+    let canvas: HTMLCanvasElement
+    if (!existing || existing.canvas.width !== pw || existing.canvas.height !== ph) {
+      releaseCanvas(existing)
+      canvas = document.createElement('canvas')
+      canvas.width = pw
+      canvas.height = ph
+    } else {
+      canvas = existing.canvas
+    }
+    const x = canvas.getContext('2d')!
+    x.setTransform(1, 0, 0, 1, 0, 0)
+    x.clearRect(0, 0, pw, ph)
+    x.setTransform(d, 0, 0, d, 0, 0)
+    return { canvas, x, w, h }
+  }
+
   function mkd(w: number, h: number, d: number): OffscreenCanvas2D {
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.ceil(w * d))
@@ -373,6 +417,7 @@ export function createHaloFluxController(
   const sampler = createStageSampler(maybeS)
   const S = sampler.scene
   let stageDpr = 1
+  let ctxLost = false
   let W = 0
   let H = 0
   let cx = 0
@@ -389,6 +434,8 @@ export function createHaloFluxController(
   let glowC: OffscreenCanvas2D = mkd(4, 4, 1)
   let glowBlurC: OffscreenCanvas2D = mkd(4, 4, 1)
   let laneC: OffscreenCanvas2D = mkd(4, 4, 1)
+  let slotAtlasHi: OffscreenCanvas2D[] = []
+  let slotAtlasLo: OffscreenCanvas2D[] = []
   let curves: QuadCurve[] = []
   let runners: Runner[] = []
   let comets: Comet[] = []
@@ -401,6 +448,74 @@ export function createHaloFluxController(
   let flyers: Flyer[] = []
   let flyBands: FlyBand[] = []
   const GR: CanvasGradient[] = []
+  const strandSegs: [number[], number[], number[]] = [[], [], []]
+  const runnerSegsW: number[] = []
+  const runnerSegsB: number[] = []
+  const rimSegs: number[] = []
+  const flySegs: number[][] = Array.from({ length: 12 }, () => [])
+  const gradCache: {
+    bg: CanvasGradient | null
+    bgKey: string
+    ringShadow: CanvasGradient | null
+    ringShadowKey: string
+    atmos: CanvasGradient | null
+    atmosKey: string
+    ringLight: CanvasGradient | null
+    ringLightKey: string
+  } = {
+    bg: null,
+    bgKey: '',
+    ringShadow: null,
+    ringShadowKey: '',
+    atmos: null,
+    atmosKey: '',
+    ringLight: null,
+    ringLightKey: '',
+  }
+  function resetGradCache(): void {
+    gradCache.bgKey = ''
+    gradCache.ringShadowKey = ''
+    gradCache.atmosKey = ''
+    gradCache.ringLightKey = ''
+  }
+  function segVis(x0: number, y0: number, x1: number, y1: number, pad: number): boolean {
+    const hw = W / (2 * cam.z) + pad
+    const hh = H / (2 * cam.z) + pad
+    const minX = cam.x - hw
+    const maxX = cam.x + hw
+    const minY = cam.y - hh
+    const maxY = cam.y + hh
+    return !(
+      Math.max(x0, x1) < minX ||
+      Math.min(x0, x1) > maxX ||
+      Math.max(y0, y1) < minY ||
+      Math.min(y0, y1) > maxY
+    )
+  }
+  function strokeLine(
+    ctx: CanvasRenderingContext2D,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number
+  ): void {
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.stroke()
+  }
+  function strokeSegs(ctx: CanvasRenderingContext2D, arr: number[], cull = false): void {
+    if (!arr.length) return
+    const pad = cull ? 40 / Math.max(1, cam.z) : 0
+    for (let i = 0; i < arr.length; i += 4) {
+      const x0 = arr[i]
+      const y0 = arr[i + 1]
+      const x1 = arr[i + 2]
+      const y1 = arr[i + 3]
+      if (cull && !segVis(x0, y0, x1, y1, pad)) continue
+      strokeLine(ctx, x0, y0, x1, y1)
+    }
+  }
   let webRot = 0
   let ringRot = 0
   let T = 0
@@ -813,8 +928,10 @@ export function createHaloFluxController(
   function buildWeb(): void {
     const size = 2 * R + 4
     const webDensity = Math.min(stageDpr, 4096 / size)
-    webBase = mkd(size, size, webDensity)
-    webLayers = [0, 1, 2].map(() => mkd(size, size, webDensity))
+    webBase = ensureCanvas(webBase, size, size, webDensity)
+    for (let i = 0; i < 3; i++) {
+      webLayers[i] = ensureCanvas(webLayers[i], size, size, webDensity)
+    }
     const all = [webBase, ...webLayers]
     all.forEach((c) => c.x.translate(R + 2, R + 2))
     const b = webBase.x
@@ -949,7 +1066,7 @@ export function createHaloFluxController(
   }
 
   function spawnComet(aimRightWall: boolean): void {
-    if (!R) return
+    if (!R || !ready || document.hidden || comets.length >= 36) return
     const lines: CometLine[] = []
     const n = 8 + ((rnd() * 10) | 0)
     if (!aimRightWall && rnd() < 0.55) {
@@ -1090,7 +1207,7 @@ export function createHaloFluxController(
   }
 
   function spawnFlyBurst(): void {
-    if (!RO) return
+    if (!RO || !ready || document.hidden || flyers.length >= 4500) return
     const a = rr(-thS, thS) * 0.94
     const n = Math.max(2, Math.round((14 + ((rnd() * 26) | 0)) * C.burstSize))
     const spread = rr(0.01, 0.044)
@@ -1114,6 +1231,7 @@ export function createHaloFluxController(
   }
 
   function spawnHaze(init: boolean): void {
+    if (hazes.length >= Math.max(40, C.hazeCount * 2)) return
     hazes.push({
       a: rr(-thS, thS) - ringRot,
       w: rnd() < 0.7 ? rr(0.015, 0.068) : rr(0.08, 0.17),
@@ -1128,6 +1246,7 @@ export function createHaloFluxController(
   }
 
   function spawnFlare(a?: number | null): void {
+    if (flares.length >= 64) return
     flares.push({
       a: a == null ? rr(-thS, thS) * 0.94 - ringRot : a,
       w: rr(0.006, 0.04),
@@ -1163,7 +1282,7 @@ export function createHaloFluxController(
   function buildLanes(): void {
     laneKey = [halo.modelColor, ...halo.tgtRgb].join()
     const lane = buildPaletteFromRgb(halo.tgtRgb).lane
-    laneC = mkd(W, H, stageDpr)
+    laneC = ensureCanvas(laneC, W, H, stageDpr)
     const x = laneC.x
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS)
@@ -1227,6 +1346,88 @@ export function createHaloFluxController(
     if (best && bd < 0.09) best.flash = Math.max(best.flash, 0.85)
   }
 
+  function releaseSlotAtlases(): void {
+    for (const c of slotAtlasHi) releaseCanvas(c)
+    for (const c of slotAtlasLo) releaseCanvas(c)
+    slotAtlasHi = []
+    slotAtlasLo = []
+  }
+
+  function packSlotAtlas(band: number): void {
+    releaseSlotAtlases()
+    const PAD = 2
+    const MAX_W = 1400
+    const MAX_H = 1024
+    const alloc = (
+      pages: OffscreenCanvas2D[],
+      list: RingSlot[],
+      getSize: (s: RingSlot) => [number, number],
+      assign: (s: RingSlot, page: number, x: number, y: number, w: number, h: number) => void
+    ) => {
+      const specs: Array<{ w: number; h: number }> = []
+      let p = -1
+      let x = 0
+      let y = 0
+      let rowH = 0
+      const newPage = () => {
+        specs.push({ w: 0, h: 0 })
+        p = specs.length - 1
+        x = 0
+        y = 0
+        rowH = 0
+      }
+      for (const s of list) {
+        const [sw, sh] = getSize(s)
+        if (p < 0) newPage()
+        if (x > 0 && x + sw > MAX_W) {
+          y += rowH + PAD
+          x = 0
+          rowH = 0
+        }
+        if (y > 0 && y + sh > MAX_H) newPage()
+        assign(s, p, x, y, sw, sh)
+        if (x + sw > specs[p].w) specs[p].w = x + sw
+        if (y + sh > specs[p].h) specs[p].h = y + sh
+        x += sw + PAD
+        if (sh > rowH) rowH = sh
+      }
+      for (const sp of specs) {
+        const w = Math.max(1, sp.w)
+        const h = Math.max(1, sp.h)
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        pages.push({ canvas, x: canvas.getContext('2d')!, w, h })
+      }
+    }
+    const hiW = Math.max(1, Math.ceil(band * RING_HI))
+    const loW = Math.max(1, Math.ceil(hiW / 2))
+    alloc(
+      slotAtlasHi,
+      slots,
+      (s) => [hiW, Math.max(1, Math.ceil((s.hpx + 2) * RING_HI))],
+      (s, page, x, y, w, h) => {
+        s.hiPage = page
+        s.hiX = x
+        s.hiY = y
+        s.hiW = w
+        s.hiH = h
+      }
+    )
+    alloc(
+      slotAtlasLo,
+      slots,
+      (s) => [loW, Math.max(1, Math.ceil(s.hiH / 2))],
+      (s, page, x, y, w, h) => {
+        s.loPage = page
+        s.loX = x
+        s.loY = y
+        s.loW = w
+        s.loH = h
+      }
+    )
+  }
+
   function buildCards(): void {
     slots = []
     const band = RO - R
@@ -1236,9 +1437,27 @@ export function createHaloFluxController(
       const hpx = rr(18, 62)
       const da = hpx / mid
       const gap = rr(3, 9) / mid
-      slots.push({ a: a + da / 2, da, hpx, c: null, cLo: null, flash: 0, live: false })
+      slots.push({
+        a: a + da / 2,
+        da,
+        hpx,
+        dirty: true,
+        flash: 0,
+        live: false,
+        hiPage: 0,
+        hiX: 0,
+        hiY: 0,
+        hiW: 1,
+        hiH: 1,
+        loPage: 0,
+        loX: 0,
+        loY: 0,
+        loW: 1,
+        loH: 1,
+      })
       a += da + gap
     }
+    packSlotAtlas(band)
   }
 
   const rimW = () => Math.max(3, (RO - R) * 0.065 * C.rimWidth)
@@ -1625,14 +1844,20 @@ export function createHaloFluxController(
   const LIVE_KEYS = ['models', 'traffic', 'latest']
 
   function renderSlot(s: RingSlot): void {
+    const hiC = slotAtlasHi[s.hiPage]
+    const loC = slotAtlasLo[s.loPage]
+    if (!hiC || !loC) return
     const band = RO - R
     const h = s.hpx
     const sc = RING_HI
-    const c = document.createElement('canvas')
-    c.width = Math.ceil(band * sc)
-    c.height = Math.ceil((h + 2) * sc)
-    const x = c.getContext('2d')!
-    x.scale(sc, sc)
+    const x = hiC.x
+    x.save()
+    x.setTransform(1, 0, 0, 1, 0, 0)
+    x.clearRect(s.hiX, s.hiY, s.hiW, s.hiH)
+    x.beginPath()
+    x.rect(s.hiX, s.hiY, s.hiW, s.hiH)
+    x.clip()
+    x.setTransform(sc, 0, 0, sc, s.hiX, s.hiY)
     x.textBaseline = 'top'
     const RB = rimW()
     const dz0 = RB + 6
@@ -1684,15 +1909,16 @@ export function createHaloFluxController(
         xx += ltR ? rr(2.6, 3.8) : rr(2.4, 3.6)
       }
     }
-    const cLo = document.createElement('canvas')
-    cLo.width = Math.max(1, Math.ceil(c.width / 2))
-    cLo.height = Math.max(1, Math.ceil(c.height / 2))
-    const xLo = cLo.getContext('2d')!
+    x.restore()
+    const xLo = loC.x
+    xLo.save()
+    xLo.setTransform(1, 0, 0, 1, 0, 0)
+    xLo.clearRect(s.loX, s.loY, s.loW, s.loH)
     xLo.imageSmoothingEnabled = true
     xLo.imageSmoothingQuality = 'high'
-    xLo.drawImage(c, 0, 0, cLo.width, cLo.height)
-    s.c = c
-    s.cLo = cLo
+    xLo.drawImage(hiC.canvas, s.hiX, s.hiY, s.hiW, s.hiH, s.loX, s.loY, s.loW, s.loH)
+    xLo.restore()
+    s.dirty = false
   }
 
   function refreshLiveSlots(count: number, flashAmt: number): void {
@@ -1707,7 +1933,7 @@ export function createHaloFluxController(
     const pool = vis.length ? vis : slots
     for (let i = 0; i < count; i++) {
       const s = pool[halo.liveSlotCursor++ % pool.length]
-      s.c = null
+      s.dirty = true
       s.live = true
       if (flashAmt) s.flash = Math.max(s.flash, flashAmt)
     }
@@ -1727,6 +1953,7 @@ export function createHaloFluxController(
     layerEnv[(rnd() * 3) | 0] = 1
     const dir = rnd() < 0.5 ? 1 : -1
     const big = beatN % 8 === 0
+    if (pulses.length >= 64) pulses.shift()
     pulses.push({
       c: dir > 0 ? -thS - 0.15 : thS + 0.15,
       v: dir * rr(0.8, 1.55),
@@ -1747,7 +1974,7 @@ export function createHaloFluxController(
   const EDGE_A = [0.28, 0.62, 1]
   const FLY_A = [0.16, 0.36, 0.7]
 
-  function radialLines(
+  function strokeRadialLines(
     a0: number,
     a1: number,
     st: number,
@@ -1759,19 +1986,21 @@ export function createHaloFluxController(
     width: number,
     alpha: number
   ): void {
-    S.beginPath()
+    const pad = 40 / Math.max(1, cam.z)
+    S.strokeStyle = GR[row]
+    S.globalAlpha = alpha
+    S.lineWidth = width
     let k = 0
     for (let a = a0; a < a1; a += st, k++) {
       const l = L * (lo + (1 - lo) * hash(k + seed))
       const ca = Math.cos(a)
       const sa = Math.sin(a)
-      S.moveTo(cx + ca * r0, cy + sa * r0)
-      S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l))
+      const x0 = cx + ca * r0
+      const y0 = cy + sa * r0
+      const x1 = cx + ca * (r0 + l)
+      const y1 = cy + sa * (r0 + l)
+      if (segVis(x0, y0, x1, y1, pad)) strokeLine(S, x0, y0, x1, y1)
     }
-    S.strokeStyle = GR[row]
-    S.globalAlpha = alpha
-    S.lineWidth = width
-    S.stroke()
   }
 
   function drawStrands(
@@ -1783,6 +2012,7 @@ export function createHaloFluxController(
     const rotA = ringRot * Lr.rotK + Lr.off
     const lenM = 0.8 + halo.load * 0.28 + halo.burst * 0.36
     const brtM = 0.82 + halo.load * 0.24 + halo.outBright * 0.62
+    const pad = 40 / Math.max(1, cam.z)
     S.lineCap = 'butt'
     for (const w of Lr.wedges) {
       if (!w.vis) continue
@@ -1797,7 +2027,9 @@ export function createHaloFluxController(
       )
       if (alpha < 0.006) continue
       const lwW = Lr.lw * w.lwK * C.beamWidth * (isLightStage() ? 1.15 : 1)
-      const paths = [new Path2D(), new Path2D(), new Path2D()]
+      strandSegs[0].length = 0
+      strandSegs[1].length = 0
+      strandSegs[2].length = 0
       for (let k = 0; k < w.n; k++) {
         const a = a0 + (k + 0.5) * Lr.step
         const ca = Math.cos(a)
@@ -1808,8 +2040,11 @@ export function createHaloFluxController(
         const l =
           L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]))
         const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK))
-        paths[b].moveTo(cx + ca * r0, cy + sa * r0)
-        paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid))
+        const x0 = cx + ca * r0
+        const y0 = cy + sa * r0
+        const x1 = cx + ca * (r0 + solid)
+        const y1 = cy + sa * (r0 + solid)
+        if (segVis(x0, y0, x1, y1, pad)) strandSegs[b].push(x0, y0, x1, y1)
         if (!collect) continue
         const tail = l - solid
         const da = alpha * EDGE_A[b]
@@ -1824,47 +2059,55 @@ export function createHaloFluxController(
       S.strokeStyle = GR[w.tint % 3]
       S.lineWidth = lwW
       for (let b = 0; b < 3; b++) {
-        S.globalAlpha = alpha * EDGE_A[b]
-        S.stroke(paths[b])
+        if (strandSegs[b].length) {
+          S.globalAlpha = alpha * EDGE_A[b]
+          strokeSegs(S, strandSegs[b])
+        }
       }
-      if (w.lum > 0.85 && C.beamGlow > 0) {
+      if (w.lum > 0.85 && C.beamGlow > 0 && strandSegs[2].length) {
         S.globalAlpha = Math.min(1, alpha * 0.05 * C.beamGlow)
         S.lineWidth = lwW * 2.4
-        S.stroke(paths[2])
+        strokeSegs(S, strandSegs[2])
       }
     }
   }
 
   function drawFlyers(bursts: boolean): void {
     const scale = bursts ? curPal.burstAlphaScale : 1
-    const brightness = (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.8 : 0.65)
-    const buckets: Record<number, Array<{ f: Flyer; a: number }>> = {}
+    const lt = isLightStage()
+    const brightness = (bursts ? C.burstBright : C.flyerBright) * (lt ? 0.8 : 0.65)
+    const pad = 40 / Math.max(1, cam.z)
+    for (let k = 0; k < 12; k++) flySegs[k].length = 0
     for (const f of flyers) {
       if (f.burst !== bursts) continue
       const a = normA(f.a + ringRot)
       if (a < -thS - 0.05 || a > thS + 0.05) continue
-      const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0)
-      if (!buckets[key]) buckets[key] = []
-      buckets[key].push({ f, a })
+      const r0 = Math.max(RO + 3, f.r - f.len)
+      const r1 = f.r
+      if (r1 <= r0) continue
+      const ca = Math.cos(a)
+      const sa = Math.sin(a)
+      const x0 = cx + ca * r0
+      const y0 = cy + sa * r0
+      const x1 = cx + ca * r1
+      const y1 = cy + sa * r1
+      if (!segVis(x0, y0, x1, y1, pad)) continue
+      const k = (f.tint ? 6 : 0) + (f.lw > 1.15 ? 3 : 0) + f.lv
+      flySegs[k].push(x0, y0, x1, y1)
     }
-    for (const kStr of Object.keys(buckets)) {
-      const key = Number(kStr)
-      const arr = buckets[key]
-      const f0 = arr[0].f
-      S.strokeStyle = GR[f0.tint ? 7 : 6]
-      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * brightness) * scale
-      S.lineWidth = (key % 1000 >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1)
-      S.beginPath()
-      for (const item of arr) {
-        const r0 = Math.max(RO + 3, item.f.r - item.f.len)
-        const r1 = item.f.r
-        if (r1 <= r0) continue
-        const ca = Math.cos(item.a)
-        const sa = Math.sin(item.a)
-        S.moveTo(cx + ca * r0, cy + sa * r0)
-        S.lineTo(cx + ca * r1, cy + sa * r1)
+    for (let k = 0; k < 12; k++) {
+      const pts = flySegs[k]
+      if (!pts.length) continue
+      const tint = k >= 6 ? 1 : 0
+      const rem = k - tint * 6
+      const thick = rem >= 3 ? 1 : 0
+      const lv = rem - thick * 3
+      S.strokeStyle = GR[tint ? 7 : 6]
+      S.globalAlpha = Math.min(1, FLY_A[lv] * brightness) * scale
+      S.lineWidth = (thick ? 1.4 : 0.8) * C.flyerWidth * (lt ? 1.28 : 1)
+      for (let i = 0; i < pts.length; i += 4) {
+        strokeLine(S, pts[i], pts[i + 1], pts[i + 2], pts[i + 3])
       }
-      S.stroke()
     }
     S.globalAlpha = 1
   }
@@ -1885,11 +2128,16 @@ export function createHaloFluxController(
       S.beginPath()
       S.arc(0, 0, RO, 0, TAU)
       S.arc(0, 0, R, 0, TAU, true)
-      const rg = S.createRadialGradient(0, 0, R, 0, 0, RO)
-      rg.addColorStop(0, LIGHT_SPEC.lightRingStops[0])
-      rg.addColorStop(0.48, LIGHT_SPEC.lightRingStops[1])
-      rg.addColorStop(1, LIGHT_SPEC.lightRingStops[2])
-      S.fillStyle = rg
+      const rlk = `${R.toFixed(1)},${RO.toFixed(1)}`
+      if (gradCache.ringLightKey !== rlk || !gradCache.ringLight) {
+        const rg = S.createRadialGradient(0, 0, R, 0, 0, RO)
+        rg.addColorStop(0, LIGHT_SPEC.lightRingStops[0])
+        rg.addColorStop(0.48, LIGHT_SPEC.lightRingStops[1])
+        rg.addColorStop(1, LIGHT_SPEC.lightRingStops[2])
+        gradCache.ringLight = rg
+        gradCache.ringLightKey = rlk
+      }
+      S.fillStyle = gradCache.ringLight
       S.fill('evenodd')
       S.restore()
     } else {
@@ -1900,6 +2148,7 @@ export function createHaloFluxController(
       S.fill('evenodd')
     }
     const effScale = cam.z * stageDpr
+    const useHi = effScale >= 2.15
     let slotBudget = 2
     for (const s of slots) {
       const A = s.a + ringRot
@@ -1907,16 +2156,21 @@ export function createHaloFluxController(
       const mid = R + band * 0.42
       const sp = toScreen(cx + Math.cos(A) * mid, cy + Math.sin(A) * mid)
       if (sp.x < -150 || sp.x > W + 150 || sp.y < -150 || sp.y > H + 150) continue
-      if (!s.c) {
+      if (s.dirty) {
         if (slotBudget <= 0) continue
         renderSlot(s)
         slotBudget--
       }
-      const img = effScale >= 2.15 || !s.cLo ? s.c! : s.cLo
+      const page = useHi ? slotAtlasHi[s.hiPage] : slotAtlasLo[s.loPage]
+      if (!page) continue
+      const sx = useHi ? s.hiX : s.loX
+      const sy = useHi ? s.hiY : s.loY
+      const sw = useHi ? s.hiW : s.loW
+      const sh = useHi ? s.hiH : s.loH
       S.save()
       S.rotate(A)
       const hh = s.hpx + 2
-      S.drawImage(img, R, -hh / 2, band, hh)
+      S.drawImage(page.canvas, sx, sy, sw, sh, R, -hh / 2, band, hh)
       if (s.flash > 0.02) {
         if (ltRg) {
           S.fillStyle = `rgba(7, 87, 81, ${s.flash * 0.15})`
@@ -1924,7 +2178,7 @@ export function createHaloFluxController(
         } else {
           S.globalCompositeOperation = 'lighter'
           S.globalAlpha = s.flash
-          S.drawImage(img, R, -hh / 2, band, hh)
+          S.drawImage(page.canvas, sx, sy, sw, sh, R, -hh / 2, band, hh)
           S.globalAlpha = 1
           S.globalCompositeOperation = 'source-over'
         }
@@ -1943,27 +2197,58 @@ export function createHaloFluxController(
     const rimCol = curPal.rim
     const minRimStep = 2.2 / Math.max(200, R)
     const rimStep = Math.max(minRimStep, ((0.24 / C.rimDensity) * Math.PI) / 180)
-    S.beginPath()
+    const pad = 40 / Math.max(1, cam.z)
+    const hw = W / (2 * cam.z) + pad
+    const hh = H / (2 * cam.z) + pad
+    const vMinX = cam.x - cx - hw
+    const vMaxX = cam.x - cx + hw
+    const vMinY = cam.y - cy - hh
+    const vMaxY = cam.y - cy + hh
+    rimSegs.length = 0
     tick(rimStep, (ca, sa, n) => {
       const m = ((n % 6) + 6) % 6
       const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n))
       const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77))
-      S.moveTo(ca * (R + 1.5), sa * (R + 1.5))
-      S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li))
-      S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5))
-      S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo))
+      const ix0 = ca * (R + 1.5)
+      const iy0 = sa * (R + 1.5)
+      const ix1 = ca * (R + 1.5 + li)
+      const iy1 = sa * (R + 1.5 + li)
+      if (
+        !(
+          Math.max(ix0, ix1) < vMinX ||
+          Math.min(ix0, ix1) > vMaxX ||
+          Math.max(iy0, iy1) < vMinY ||
+          Math.min(iy0, iy1) > vMaxY
+        )
+      ) {
+        rimSegs.push(ix0, iy0, ix1, iy1)
+      }
+      const ox0 = ca * (RO - 1.5)
+      const oy0 = sa * (RO - 1.5)
+      const ox1 = ca * (RO - 1.5 - lo)
+      const oy1 = sa * (RO - 1.5 - lo)
+      if (
+        !(
+          Math.max(ox0, ox1) < vMinX ||
+          Math.min(ox0, ox1) > vMaxX ||
+          Math.max(oy0, oy1) < vMinY ||
+          Math.min(oy0, oy1) > vMaxY
+        )
+      ) {
+        rimSegs.push(ox0, oy0, ox1, oy1)
+      }
     })
     if (!ltRg) {
       S.globalCompositeOperation = 'lighter'
       S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.07 * C.rimBright)})`
       S.lineWidth = 2.4
-      S.stroke()
+      strokeSegs(S, rimSegs)
     }
     S.globalCompositeOperation = 'source-over'
     const rimRgb = ltRg ? '5,8,15' : rimCol
     S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)})`
     S.lineWidth = ltRg ? 1.25 : 0.85
-    S.stroke()
+    strokeSegs(S, rimSegs)
     const arc = (r: number, lw: number, a: number) => {
       S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a})`
       S.lineWidth = ltRg ? lw * 1.28 : lw
@@ -2154,11 +2439,16 @@ export function createHaloFluxController(
     S.globalCompositeOperation = 'source-over'
     S.globalAlpha = 1
     if (ltStage) {
-      const bgG = S.createRadialGradient(cx, cy, R * 0.22, cx, cy, RMAX)
-      bgG.addColorStop(0, LIGHT_SPEC.stageStops[0])
-      bgG.addColorStop(0.55, LIGHT_SPEC.stageStops[1])
-      bgG.addColorStop(1, LIGHT_SPEC.stageStops[2])
-      S.fillStyle = bgG
+      const bgk = `${cx.toFixed(1)},${cy.toFixed(1)},${R.toFixed(1)},${RMAX.toFixed(1)}`
+      if (gradCache.bgKey !== bgk || !gradCache.bg) {
+        const bgG = S.createRadialGradient(cx, cy, R * 0.22, cx, cy, RMAX)
+        bgG.addColorStop(0, LIGHT_SPEC.stageStops[0])
+        bgG.addColorStop(0.55, LIGHT_SPEC.stageStops[1])
+        bgG.addColorStop(1, LIGHT_SPEC.stageStops[2])
+        gradCache.bg = bgG
+        gradCache.bgKey = bgk
+      }
+      S.fillStyle = gradCache.bg
     } else {
       S.fillStyle = '#08090b'
     }
@@ -2202,10 +2492,8 @@ export function createHaloFluxController(
     tx.save()
     tx.translate(R + 2, R + 2)
     tx.lineCap = 'round'
-    const rPathW = new Path2D()
-    const rPathB = new Path2D()
-    let hasW = false
-    let hasB = false
+    runnerSegsW.length = 0
+    runnerSegsB.length = 0
     for (let i = 0; i < runners.length; i++) {
       const r = runners[i]
       r.t +=
@@ -2218,30 +2506,26 @@ export function createHaloFluxController(
       }
       const p = qpt(r.cv, r.t)
       if (r.b) {
-        rPathB.moveTo(r.px, r.py)
-        rPathB.lineTo(p.x, p.y)
-        hasB = true
+        runnerSegsB.push(r.px, r.py, p.x, p.y)
       } else {
-        rPathW.moveTo(r.px, r.py)
-        rPathW.lineTo(p.x, p.y)
-        hasW = true
+        runnerSegsW.push(r.px, r.py, p.x, p.y)
       }
       r.px = p.x
       r.py = p.y
     }
-    if (hasW) {
+    if (runnerSegsW.length) {
       tx.strokeStyle = ltStage
         ? `rgba(${LIGHT_SPEC.curveInk},${0.92 * C.runnerBright})`
         : `rgba(250,251,255,${0.72 * C.runnerBright})`
       tx.lineWidth = ltStage ? 1.25 : 0.9
-      tx.stroke(rPathW)
+      strokeSegs(tx, runnerSegsW)
     }
-    if (hasB) {
+    if (runnerSegsB.length) {
       tx.strokeStyle = ltStage
         ? `rgba(${LIGHT_SPEC.curvePink},${0.96 * C.runnerBright})`
         : `rgba(240,166,198,${0.9 * C.runnerBright})`
       tx.lineWidth = ltStage ? 1.55 : 1.3
-      tx.stroke(rPathB)
+      strokeSegs(tx, runnerSegsB)
     }
     tx.restore()
     S.globalCompositeOperation = beamOp
@@ -2251,14 +2535,19 @@ export function createHaloFluxController(
     camT(S, stageDpr)
     if (C.ringShadow > 0) {
       const inRad = ltStage ? R - 85 : R - 110
-      const sg = S.createRadialGradient(cx, cy, inRad, cx, cy, R)
-      sg.addColorStop(0, 'rgba(18,24,32,0)')
-      sg.addColorStop(
-        1,
-        ltStage ? `rgba(18,24,32,${0.055 * C.ringShadow})` : `rgba(4,5,6,${0.8 * C.ringShadow})`
-      )
+      const sk = `${cx.toFixed(1)},${cy.toFixed(1)},${R.toFixed(1)},${ltStage},${C.ringShadow}`
+      if (gradCache.ringShadowKey !== sk || !gradCache.ringShadow) {
+        const sg = S.createRadialGradient(cx, cy, inRad, cx, cy, R)
+        sg.addColorStop(0, 'rgba(18,24,32,0)')
+        sg.addColorStop(
+          1,
+          ltStage ? `rgba(18,24,32,${0.055 * C.ringShadow})` : `rgba(4,5,6,${0.8 * C.ringShadow})`
+        )
+        gradCache.ringShadow = sg
+        gradCache.ringShadowKey = sk
+      }
       S.globalCompositeOperation = 'source-over'
-      S.fillStyle = sg
+      S.fillStyle = gradCache.ringShadow
       S.beginPath()
       S.arc(cx, cy, R, 0, TAU)
       S.arc(cx, cy, inRad, 0, TAU, true)
@@ -2312,11 +2601,16 @@ export function createHaloFluxController(
     S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter'
     S.drawImage(laneC.canvas, 0, 0, W, H)
     if (C.atmos > 0) {
-      const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
-      ag.addColorStop(0, `rgba(${curPal.atmos0},${0.07 * C.atmos})`)
-      ag.addColorStop(0.4, `rgba(${curPal.atmos1},${0.028 * C.atmos})`)
-      ag.addColorStop(1, 'rgba(0,0,0,0)')
-      S.fillStyle = ag
+      const ak = `${cx.toFixed(1)},${cy.toFixed(1)},${RO.toFixed(1)},${RMAX.toFixed(1)},${curPal.atmos0},${curPal.atmos1},${C.atmos}`
+      if (gradCache.atmosKey !== ak || !gradCache.atmos) {
+        const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7)
+        ag.addColorStop(0, `rgba(${curPal.atmos0},${0.07 * C.atmos})`)
+        ag.addColorStop(0.4, `rgba(${curPal.atmos1},${0.028 * C.atmos})`)
+        ag.addColorStop(1, 'rgba(0,0,0,0)')
+        gradCache.atmos = ag
+        gradCache.atmosKey = ak
+      }
+      S.fillStyle = gradCache.atmos
       S.beginPath()
       S.arc(cx, cy, RMAX, 0, TAU)
       S.arc(cx, cy, RO, 0, TAU, true)
@@ -2329,7 +2623,7 @@ export function createHaloFluxController(
         Math.min(1, h.age / 0.12) *
         (h.age > h.life ? Math.max(0, 1 - (h.age - h.life) / 0.6) : 1)
       if (e <= 0.01) continue
-      radialLines(
+      strokeRadialLines(
         h.a + ringRot - h.w / 2,
         h.a + ringRot + h.w / 2,
         OSTEP * 0.6,
@@ -2346,6 +2640,7 @@ export function createHaloFluxController(
     drawStrands(strandLayers[1], null)
     drawFlyers(false)
 
+    const pad = 40 / Math.max(1, cam.z)
     const col = { dash: [] as number[], tip: [] as number[] }
     drawStrands(strandLayers[2], col)
     drawStrands(strandLayers[4], col)
@@ -2354,28 +2649,31 @@ export function createHaloFluxController(
     S.lineWidth = ltStage ? 1.35 : 1.05
     for (const lv of [0.35, 0.65, 1]) {
       S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1))
-      S.beginPath()
       const dp = col.dash
       for (let i = 0; i < dp.length; i += 5) {
         const a = dp[i + 4]
         if (a > lv || a <= lv - 0.35) continue
-        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]))
-        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]))
+        const x0 = cx + dp[i] * (r0 + dp[i + 2])
+        const y0 = cy + dp[i + 1] * (r0 + dp[i + 2])
+        const x1 = cx + dp[i] * (r0 + dp[i + 3])
+        const y1 = cy + dp[i + 1] * (r0 + dp[i + 3])
+        if (segVis(x0, y0, x1, y1, pad)) strokeLine(S, x0, y0, x1, y1)
       }
-      S.stroke()
     }
     S.fillStyle = curPal.tip
     for (let i = 0; i < col.tip.length; i += 4) {
       S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2))
       const r = r0 + col.tip[i + 2]
-      S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6)
+      const x = cx + col.tip[i] * r
+      const y = cy + col.tip[i + 1] * r
+      if (segVis(x, y, x, y, pad)) S.fillRect(x - 0.8, y - 0.8, 1.6, 1.6)
     }
     drawFlyers(true)
     for (const f of flares) {
       const t = f.age / f.life
       const e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha
       const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)))
-      radialLines(
+      strokeRadialLines(
         f.a + ringRot - f.w / 2,
         f.a + ringRot + f.w / 2,
         OSTEP * 0.48,
@@ -3467,6 +3765,7 @@ export function createHaloFluxController(
   let panelTick = 0
   let started = false
   let ready = false
+  let lastStageKey = ''
   let lastFrame = performance.now()
 
   function resizeStage(): void {
@@ -3486,13 +3785,15 @@ export function createHaloFluxController(
     RMAX = Math.hypot(W - cx, H / 2) + 60
     thV = Math.asin(Math.min(1, (H / 2 + 60) / R))
     thS = Math.asin(Math.min(1, (H / 2 + 40) / RO))
+    resetGradCache()
     buildWeb()
     buildLanes()
     buildCards()
     buildOuter()
-    trailC = mkd(2 * R + 4, 2 * R + 4, 1)
-    glowC = mkd(Math.max(1, Math.ceil(W / GS)), Math.max(1, Math.ceil(H / GS)), 1)
-    glowBlurC = mkd(
+    trailC = ensureCanvas(trailC, 2 * R + 4, 2 * R + 4, 1)
+    glowC = ensureCanvas(glowC, Math.max(1, Math.ceil(W / GS)), Math.max(1, Math.ceil(H / GS)), 1)
+    glowBlurC = ensureCanvas(
+      glowBlurC,
       Math.max(1, Math.ceil(glowC.canvas.width / 2)),
       Math.max(1, Math.ceil(glowC.canvas.height / 2)),
       1
@@ -3521,23 +3822,33 @@ export function createHaloFluxController(
     const dt = Math.min(0.05, elapsed)
     lastFrame = now
     T += dt
-    if (ready && !document.hidden) {
-      drawStage(dt, elapsed)
-      drawAdv(dt)
-      if (panelTick++ % 3 === 0) {
-        drawDiff()
-        drawVal()
-        drawIdx()
+    if (ready && !document.hidden && !ctxLost) {
+      try {
+        drawStage(dt, elapsed)
+        drawAdv(dt)
+        if (panelTick++ % 3 === 0) {
+          drawDiff()
+          drawVal()
+          drawIdx()
+        }
+      } catch {
+        // Recover cleanly on transient canvas errors.
       }
     }
     mainRaf = requestAnimationFrame(frame)
   }
 
-  function resizeAll(): void {
+  function resizeAll(force = false): void {
     if (destroyed) return
     const r = dom.stageWrap.getBoundingClientRect()
-    if (r.width < 20 || r.height < 20) return
+    if (r.width < 20 || r.height < 20) {
+      ready = false
+      return
+    }
     DPR = Math.min(window.devicePixelRatio || 1, 1.5)
+    const key = `${Math.round(r.width * DPR)}x${Math.round(r.height * DPR)}@${DPR}`
+    if (!force && ready && key === lastStageKey) return
+    lastStageKey = key
     resizeStage()
     resizePanels()
     ready = true
@@ -3547,6 +3858,18 @@ export function createHaloFluxController(
       mainRaf = requestAnimationFrame(frame)
     }
   }
+
+  const onContextLost = (e: Event) => {
+    e.preventDefault()
+    ctxLost = true
+  }
+  const onContextRestored = () => {
+    ctxLost = false
+    lastStageKey = ''
+    resizeAll(true)
+  }
+  stage.addEventListener('contextlost', onContextLost)
+  stage.addEventListener('contextrestored', onContextRestored)
 
   const onPointerMove = (e: PointerEvent) => {
     uiState.mouseX = e.clientX / Math.max(1, window.innerWidth) - 0.5
@@ -3562,7 +3885,7 @@ export function createHaloFluxController(
       calloutHeight = callout.height
       if (!entries.some(entry => entry.target === dom.stageWrap)) return
       if (rzTimer !== null) window.clearTimeout(rzTimer)
-      rzTimer = window.setTimeout(resizeAll, 100)
+      rzTimer = window.setTimeout(() => resizeAll(false), 100)
     })
     resizeObs.observe(dom.stageWrap)
     resizeObs.observe(dom.chkEl)
@@ -3571,7 +3894,7 @@ export function createHaloFluxController(
   // Initial state & boot
   dom.paneHome.classList.toggle('is-active', uiState.route === 'home')
   dom.paneLogin.classList.toggle('is-active', uiState.route === 'login')
-  resizeAll()
+  resizeAll(true)
   void pollLiveTelemetry()
   pollTimer = window.setInterval(() => {
     void pollLiveTelemetry()
@@ -3581,11 +3904,12 @@ export function createHaloFluxController(
     syncDesiredRgb()
     halo.curRgb = [...halo.tgtRgb]
     if (ready) {
+      resetGradCache()
       buildWeb()
       buildLanes()
       buildCards()
       buildOuterGradients()
-      trailC = mkd(2 * R + 4, 2 * R + 4, 1)
+      trailC = ensureCanvas(trailC, 2 * R + 4, 2 * R + 4, 1)
       halo.seededSlots = false
       advParticles = []
       updateDynamicFocus(true)
@@ -3666,6 +3990,16 @@ export function createHaloFluxController(
       pendingTimeouts.clear()
       if (resizeObs) resizeObs.disconnect()
       stage.removeEventListener('pointermove', onPointerMove)
+      stage.removeEventListener('contextlost', onContextLost)
+      stage.removeEventListener('contextrestored', onContextRestored)
+      releaseSlotAtlases()
+      releaseCanvas(webBase)
+      for (const wl of webLayers) releaseCanvas(wl)
+      webLayers = []
+      releaseCanvas(trailC)
+      releaseCanvas(glowC)
+      releaseCanvas(glowBlurC)
+      releaseCanvas(laneC)
     },
   }
 }
