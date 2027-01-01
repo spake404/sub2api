@@ -49,6 +49,14 @@ func TestAdminBalanceOutboxPostgres(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, repository.ApplyMigrations(ctx, db))
 	c := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Run("业务时序", func(t *testing.T) { testBalanceLotteryOrder(t, c, db) })
+	t.Run("父超时", func(t *testing.T) { testBalanceTimeout(t, c, db) })
+	t.Run("原子性与恢复", func(t *testing.T) { testBalanceRecovery(t, c, db) })
+}
+
+func testBalanceRecovery(t *testing.T, c *dbent.Client, db *sql.DB) {
+	ctx := context.Background()
+	var err error
 	f := newLotteryFixture(t, c, db)
 	old := f.pool(t, "cumulative", 10, "text", -1)
 	paid := f.pool(t, "cumulative", 10, "text", -1)

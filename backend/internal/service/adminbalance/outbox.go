@@ -64,8 +64,14 @@ func Requeue(ctx context.Context, c *dbent.Client, id int64) (bool, error) {
 	return n == 1, err
 }
 
+// 累计抽奖按业务时间串行，不允许跳过被锁、退避或失败的前序，否则跨门槛会多发。
 // 退款可乱序执行。跨充值和退款则必须等前序完成，否则会漏扣或误扣后来的充值。
-const eligible = ` WHERE status='pending' AND (op_type='lottery_recharge' OR NOT EXISTS (
+const eligible = ` WHERE status='pending'
+ AND (op_type<>'lottery_recharge' OR NOT EXISTS (
+ SELECT 1 FROM admin_balance_post_ops prior WHERE prior.user_id=admin_balance_post_ops.user_id
+ AND prior.op_type='lottery_recharge' AND prior.status IN ('pending','failed')
+ AND (prior.occurred_at,prior.id)<(admin_balance_post_ops.occurred_at,admin_balance_post_ops.id)))
+ AND (op_type='lottery_recharge' OR NOT EXISTS (
  SELECT 1 FROM admin_balance_post_ops prior WHERE prior.user_id=admin_balance_post_ops.user_id
  AND prior.id<admin_balance_post_ops.id AND prior.status<>'succeeded' AND prior.op_type<>'lottery_recharge'
  AND (prior.op_type='invite_rebate_accrue' OR admin_balance_post_ops.op_type='invite_rebate_accrue'))) `
@@ -91,10 +97,17 @@ func RunOne(ctx context.Context, c *dbent.Client, key string, after int64, apply
 		return 0, err
 	}
 	op := ops[0]
+	// 已选中行后，即使父请求超时也要保留真实 ID。条件写避免覆盖并发推进或人工重排。
+	recoverFailure := func(cause error) (int64, error) {
+		_ = tx.Rollback()
+		recovery, stop := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
+		defer stop()
+		return op.ID, errors.Join(cause, markFailure(recovery, c, op, cause))
+	}
 	// PostgreSQL 语句失败会中止事务。保留行锁，回滚副作用后再登记失败。
 	for _, stmt := range []string{"SET LOCAL lock_timeout='750ms'", "SET LOCAL statement_timeout='1500ms'", "SAVEPOINT effect"} {
 		if _, err = client.ExecContext(ctx, stmt); err != nil {
-			return 0, err
+			return recoverFailure(err)
 		}
 	}
 	effectErr := apply(dbent.NewTxContext(ctx, tx), op)
@@ -113,31 +126,45 @@ func RunOne(ctx context.Context, c *dbent.Client, key string, after int64, apply
 	}
 	if effectErr != nil {
 		if _, err = client.ExecContext(ctx, "ROLLBACK TO SAVEPOINT effect"); err != nil {
-			// 连接中断或整笔事务超时，原事务无法再写失败。只更新同一轮仍未完成的行。
-			_ = tx.Rollback()
-			recovery, stop := context.WithTimeout(parent, 500*time.Millisecond)
-			defer stop()
-			if err = markFailure(recovery, c, op, effectErr); err != nil {
-				return 0, err
-			}
-			return op.ID, effectErr
+			return recoverFailure(effectErr)
 		}
 		if err = markFailure(ctx, client, op, effectErr); err != nil {
-			return 0, err
+			return recoverFailure(errors.Join(effectErr, err))
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		return 0, err
+		return recoverFailure(errors.Join(effectErr, err))
 	}
 	return op.ID, effectErr
 }
 
 func markFailure(ctx context.Context, c *dbent.Client, op PostOp, cause error) error {
-	_, err := c.ExecContext(ctx, `UPDATE admin_balance_post_ops SET attempts=attempts+1,
+	result, err := c.ExecContext(ctx, `UPDATE admin_balance_post_ops SET attempts=attempts+1,
  status=CASE WHEN attempts+1>=max_attempts THEN 'failed' ELSE 'pending' END,
  next_retry_at=clock_timestamp()+interval '1 second' * power(2,least(attempts,10)),
  updated_at=NOW(),last_error=left($2,1024) WHERE id=$1 AND status='pending' AND attempts=$3 AND next_retry_at=$4`, op.ID, cause.Error(), op.Attempts, op.NextRetryAt)
-	return err
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	// 触发器跳过更新或待办丢失不能当作并发成功。
+	current, err := query(ctx, c, "WHERE id=$1", op.ID)
+	if err != nil {
+		return err
+	}
+	if len(current) == 1 {
+		row := current[0]
+		if row.Status != "pending" || row.Attempts != op.Attempts || !row.NextRetryAt.Equal(op.NextRetryAt) {
+			return errors.New("待办已由其他处理器推进或重排，跳过旧轮次失败记账")
+		}
+	}
+	return errors.New("待办失败记账未更新目标行")
 }
 
 type affiliateTime struct{}

@@ -25,6 +25,10 @@ CREATE INDEX IF NOT EXISTS admin_balance_post_ops_due
 CREATE INDEX IF NOT EXISTS admin_balance_post_ops_prior
     ON admin_balance_post_ops (user_id, id) WHERE status <> 'succeeded' AND op_type <> 'lottery_recharge';
 
+CREATE INDEX IF NOT EXISTS admin_balance_post_ops_lottery_prior
+    ON admin_balance_post_ops (user_id, occurred_at, id)
+    WHERE op_type = 'lottery_recharge' AND status IN ('pending', 'failed');
+
 -- 一笔退款可以分摊到多条返佣流水，按整个操作去重。
 CREATE TABLE IF NOT EXISTS admin_balance_affiliate_receipts (
     operation_key VARCHAR(128) PRIMARY KEY,
