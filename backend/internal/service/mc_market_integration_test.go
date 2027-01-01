@@ -111,6 +111,8 @@ func TestMCMarketPostgres(t *testing.T) {
 	exec(`INSERT INTO users(id,email,password_hash,role,balance,total_recharged)
  SELECT i,'mc'||i||'@test.invalid','-',CASE WHEN i=1 THEN 'admin' ELSE 'user' END,
  CASE WHEN i IN (3,4) THEN 0 ELSE 10 END,7 FROM generate_series(1,15) i`)
+	exec(`INSERT INTO payment_orders(user_id,amount,pay_amount,status,expires_at,out_trade_no,paid_at,completed_at)
+ SELECT id,balance,balance,'COMPLETED',now(),'paid-'||id,now(),now() FROM users WHERE id IN (2,5,7,12)`)
 	cache := &mcCacheSpy{ids: map[int64]int{}}
 	billing := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, &config.Config{}, nil)
 	defer billing.Stop()
@@ -370,12 +372,13 @@ func testMCGiftSources(t *testing.T, ctx context.Context, db *sql.DB, svc *servi
  ('QQ2','admin_balance',1,'used',9,now(),'QQ checkin reward #12'),
  ('mc-gift','balance',1,'used',9,now(),'活动赠金'),
  ('mc-type','gift',1,'used',9,now(),null),
- ('mc-paid','balance',100,'used',9,now(),'正常充值');
+ ('mc-paid','balance',9,'used',9,now(),'正常充值');
  INSERT INTO auto_credit_ledger(user_id,epoch,trigger_identity,amount,balance_before,balance_after) VALUES(9,1,'mc',1,0,1);
- INSERT INTO payment_orders(user_id,amount,pay_amount,bonus_amount,status,expires_at,out_trade_no) VALUES(9,10,9,1,'COMPLETED',now(),'mc-gift');
+ INSERT INTO payment_orders(user_id,amount,pay_amount,bonus_amount,status,expires_at,out_trade_no,paid_at,completed_at,recharge_code) VALUES(9,10,9,1,'COMPLETED',now(),'mc-gift',now(),now(),'mc-paid');
  INSERT INTO billing_balance_pending VALUES(9,0,0.4,1),(9,1,0.6,1);
  INSERT INTO accounts(id,name,platform,type) VALUES(11,'mc','openai','apikey');
  INSERT INTO api_keys(id,user_id,key,name) VALUES(11,9,'mc-test','mc');
+ INSERT INTO usage_billing_quotes(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,debited_user_id,wallet_debit) VALUES('mc',11,'a',2,2,9,2);
  INSERT INTO usage_logs(user_id,api_key_id,account_id,model,request_id,actual_cost) VALUES(9,11,11,'mc','mc',2);`)
 	require.NoError(t, err)
 	w, err := svc.WalletEligibility(ctx, 9)
@@ -405,9 +408,9 @@ func testMCGiftSources(t *testing.T, ctx context.Context, db *sql.DB, svc *servi
 	_, err = db.ExecContext(ctx, "ALTER TABLE lottery_draws RENAME TO mc_test_hidden_draws")
 	require.NoError(t, err)
 	w, err = svc.WalletEligibility(ctx, 9)
-	require.NoError(t, err)
-	require.EqualValues(t, 700000000, w.Gifts)
-	t.Log("八项赠金与授信各计一次，含待扣后可购 4 USD，超 1 单位拒绝，缺活动表可读")
+	require.Error(t, err)
+	require.Zero(t, w.Eligible)
+	t.Log("八项赠金与授信各计一次，含待扣后可购 4 USD，超 1 单位拒绝，缺账务表拒绝放行")
 }
 
 func TestMCMarketMultiRootPostgres(t *testing.T) {
@@ -430,6 +433,8 @@ func TestMCMarketMultiRootPostgres(t *testing.T) {
 	exec(`INSERT INTO users(id,email,password_hash,role,balance,total_recharged)
  SELECT i,'multi'||i||'@test.invalid','-',CASE WHEN i=100 THEN 'admin' ELSE 'user' END,
  CASE WHEN i>=110 THEN 30 ELSE 0 END,7 FROM generate_series(100,115) i`)
+	exec(`INSERT INTO payment_orders(user_id,amount,pay_amount,status,expires_at,out_trade_no,paid_at,completed_at)
+ SELECT id,balance,balance,'COMPLETED',now(),'paid-'||id,now(),now() FROM users WHERE id IN (110,111,112,113,114,115)`)
 	cache := &mcCacheSpy{ids: map[int64]int{}}
 	billing := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, &config.Config{}, nil)
 	defer billing.Stop()

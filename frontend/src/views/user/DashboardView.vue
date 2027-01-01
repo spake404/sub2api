@@ -11,12 +11,16 @@
       :loading="loading" :loading-charts="loadingCharts" :loading-usage="loadingUsage"
       @date-range-change="loadCharts" @granularity-change="loadCharts" @refresh="refreshAll"
     />
+    <MyGifts />
+    <MCMarketWallet :key="user.id" v-if="user" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'; import { useAuthStore } from '@/stores/auth'; import { usageAPI, type UserWorkbenchStats } from '@/api/usage'
 import WebChatEntry from '@/components/keys/WebChatEntry.vue'
+import MyGifts from '@/components/gifts/MyGifts.vue'
+import MCMarketWallet from '@/components/mc-market/MCMarketWallet.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EditorialWorkbench from '@/components/user/dashboard/EditorialWorkbench.vue'
 import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'

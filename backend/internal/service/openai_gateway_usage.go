@@ -446,9 +446,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	var discountOriginalRate *float64
-	// 自定义任务已冻结报价，不对该新增路径再应用实时折扣。
-	if !frozenTaskPrice && subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && !result.CustomMeter.countsUnits() && customerCostDetails == nil && s.resolver != nil {
+	if subscription == nil && result.ImageCount == 0 && result.VideoCount == 0 && result.WebSearchCalls == 0 && result.AudioUsage == nil && result.SearchCount == 0 && deepseekSettlementUsage(ctx) == nil && result.WanBaseCost == nil && result.MiniMaxH3BaseCost == nil && !result.CustomMeter.countsUnits() && customerCostDetails == nil && s.resolver != nil {
 		multiplier, discountOriginalRate = applyUsageDiscount(ctx, s.usageLogRepo, s.cfg, apiKey, user, account, pricingAt, cost, multiplier, func() bool {
+			if frozenTaskPrice {
+				return result.PricingTask.customAPIPrice.HasCustomRate
+			}
 			for _, model := range billingModels {
 				if s.resolveOpenAIChannelPricing(ctx, model, apiKey) != nil {
 					return true

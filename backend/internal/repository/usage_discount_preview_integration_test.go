@@ -250,6 +250,12 @@ func TestUsageDiscountPreviewUsageCostAndCurve(t *testing.T) {
 	updated.UsageDiscountPreviewInput = in
 	approved, err := repo.SaveDiscountDraft(ctx, updated)
 	require.NoError(t, err)
+	initial, err := repo.DiscountStatus(ctx)
+	require.NoError(t, err)
+	require.False(t, initial.Enabled)
+	before, err := repo.UsageDiscountRate(ctx, whale.ID, group2.ID, time.Now(), .17)
+	require.NoError(t, err)
+	require.Zero(t, before, "saving a draft must not change billing")
 	enabled := true
 	action := &service.DiscountAction{Enabled: &enabled, DraftRevision: approved.Revision}
 	live, err := repo.PublishDiscount(ctx, action)

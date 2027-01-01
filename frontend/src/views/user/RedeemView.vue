@@ -1,6 +1,7 @@
 <template>
   <component :is="embedded ? 'section' : AppLayout">
     <div class="mx-auto max-w-2xl space-y-6">
+      <MyGifts v-if="!embedded" />
       <!-- Current Balance Card -->
       <div v-if="!embedded" class="card overflow-hidden">
         <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
@@ -385,6 +386,7 @@ import { settlementSymbol, historicalAmountPrefix } from '@/utils/settlementCurr
 import { useLotteryStore } from '@/stores/lottery'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, authAPI, type RedeemHistoryItem } from '@/api'
+import MyGifts from '@/components/gifts/MyGifts.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LotteryRechargeNotice from '@/components/lottery/LotteryRechargeNotice.vue'
 import Icon from '@/components/icons/Icon.vue'

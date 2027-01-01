@@ -144,6 +144,7 @@
               >
                 #{{ item.auto_credit.ledger_id }} · {{ t(`autoCredit.${item.auto_credit.status}`) }}
               </p>
+              <p v-else-if="isGift(item.type)" class="text-xs text-gray-500">不计入充值</p>
               <p
                 v-else-if="isAdminType(item.type)"
                 class="text-xs text-gray-400 dark:text-dark-500"
@@ -213,12 +214,24 @@ onUnmounted(() => { requestVersion++ })
 const totalPages = computed(() => Math.ceil(total.value / pageSize) || 1)
 
 // Type filter options
+const giftLabels = { compensation: '运营补偿', gift: '赠送额度', gift_expiry: '到期回收' }
+const ledgerLabels = new Map(Object.entries({
+  ...giftLabels,
+  model_purchase_debit: '购模扣款',
+  model_purchase_refund: '购模退款',
+  model_sale_income: '售模收入',
+  model_sale_refund_reversal: '售模退款冲回',
+  model_royalty_income: '模型分润收入',
+  model_royalty_refund_reversal: '模型分润退款冲回'
+}))
+const isGift = (type: string) => Object.prototype.hasOwnProperty.call(giftLabels, type)
 const typeOptions = computed(() => [
   { value: '', label: t('admin.users.allTypes') },
   { value: 'balance', label: t('admin.users.typeBalance') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
   { value: 'auto_credit', label: t('autoCredit.title') },
+  ...Array.from(ledgerLabels, ([value, label]) => ({ value, label })),
   { value: 'concurrency', label: t('admin.users.typeConcurrency') },
   { value: 'admin_concurrency', label: t('admin.users.typeAdminConcurrency') },
   { value: 'subscription', label: t('admin.users.typeSubscription') }
@@ -261,7 +274,7 @@ const loadHistory = async (page: number) => {
 const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
 
 // Helper: check if balance type (includes admin_balance)
-const isBalanceType = (type: string) => type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || type === 'auto_credit'
+const isBalanceType = (type: string) => ledgerLabels.has(type) || type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || type === 'auto_credit'
 
 // Helper: check if subscription type
 const isSubscriptionType = (type: string) => type === 'subscription'
@@ -314,6 +327,8 @@ const getValueColor = (item: BalanceHistoryItem) => {
 
 // Item title
 const getItemTitle = (item: BalanceHistoryItem) => {
+  const label = ledgerLabels.get(item.type)
+  if (label) return label
   switch (item.type) {
     case 'auto_credit':
       return t('autoCredit.title')
@@ -336,6 +351,10 @@ const getItemTitle = (item: BalanceHistoryItem) => {
 
 // Format display value
 const formatValue = (item: BalanceHistoryItem) => {
+  if (ledgerLabels.has(item.type)) {
+    const amount = Math.abs(item.value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })
+    return (item.value < 0 ? '-$' : '+$') + amount
+  }
   if (item.auto_credit) return `+$${Number(item.auto_credit.amount).toFixed(2)}`
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''

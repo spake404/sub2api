@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -856,12 +857,18 @@ func (s *adminServiceImpl) GetUserUsageStats(ctx context.Context, userID int64, 
 // GetUserBalanceHistory returns paginated balance/concurrency change records for a user.
 func (s *adminServiceImpl) GetUserBalanceHistory(ctx context.Context, userID int64, page, pageSize int, codeType string) ([]RedeemCode, int64, float64, error) {
 	params := pagination.PaginationParams{Page: page, PageSize: pageSize}
+	gift := codeType == "gift" || codeType == "compensation" || codeType == "gift_expiry"
 	market := isMCBalanceHistory(codeType)
-	if market || codeType == RedeemTypeAffiliateBalance || codeType == BalanceHistoryTypeAutoCredit {
+	if market || gift || codeType == RedeemTypeAffiliateBalance || codeType == BalanceHistoryTypeAutoCredit {
 		var codes []RedeemCode
 		var total int64
 		var err error
-		if market {
+		if gift {
+			codes, err = s.giftHistory(ctx, userID)
+			codes = slices.DeleteFunc(codes, func(row RedeemCode) bool { return row.Type != codeType })
+			total = int64(len(codes))
+			codes = mergeBalanceHistoryCodes(codes, nil, params)
+		} else if market {
 			codes, total, err = s.listMCBalanceHistory(ctx, userID, codeType, params.Offset(), params.Limit())
 		} else if codeType == BalanceHistoryTypeAutoCredit {
 			codes, total, err = s.listAutoCreditBalanceHistory(ctx, userID, params.Offset(), params.Limit())
@@ -917,13 +924,17 @@ func (s *adminServiceImpl) getAllUserBalanceHistory(ctx context.Context, userID 
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	codes := mergeBalanceHistoryCodes(redeemCodes, affiliateCodes, params, autoCreditCodes, marketCodes)
+	gifts, err := s.giftHistory(ctx, userID)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	codes := mergeBalanceHistoryCodes(redeemCodes, affiliateCodes, params, autoCreditCodes, marketCodes, gifts)
 
 	totalRecharged, err := s.redeemCodeRepo.SumPositiveBalanceByUser(ctx, userID)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	return codes, redeemTotal + affiliateTotal + autoCreditTotal + marketTotal, totalRecharged, nil
+	return codes, redeemTotal + affiliateTotal + autoCreditTotal + marketTotal + int64(len(gifts)), totalRecharged, nil
 }
 
 func (s *adminServiceImpl) listRedeemBalanceHistoryForMerge(ctx context.Context, userID int64, needed int) ([]RedeemCode, int64, error) {

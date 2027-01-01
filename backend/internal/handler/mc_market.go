@@ -227,3 +227,14 @@ func (h *MCMarketHandler) Reconciliation(c *gin.Context) {
 	res, err := h.Service.GetUserReconciliation(c.Request.Context(), uid, mcFilter(c))
 	mcReply(c, res, err)
 }
+
+// MyWallet 只接受认证主体，不复用内部接口传入的用户编号。
+func (h *MCMarketHandler) MyWallet(c *gin.Context) {
+	uid := mcSubject(c)
+	if uid == 0 {
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	w, err := h.Service.WalletEligibility(c.Request.Context(), uid)
+	mcReply(c, w, err)
+}

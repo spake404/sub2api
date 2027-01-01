@@ -287,7 +287,7 @@ func (s *MCMarketService) report(ctx context.Context, uid int64, f MCOrderFilter
 	m.Reversals = m.SaleReversals + m.RoyaltyReversals
 	m.Net = m.Income - m.Reversals
 	m.CurrentUsable = mcPositive(m.Usable)
-	m.Remaining = min(m.Eligible, mcPositive(mcPositive(m.Net-m.Purchases)-mcPositive(m.API-m.Gifts)))
+	m.Remaining = min(mcPositive(m.CurrentUsable-m.RemainingGift), mcPositive(mcPositive(m.Net-m.Purchases)-mcPositive(m.API-m.Gifts)))
 	m.GrossUSD = mcUSD(m.Gross)
 	m.SalesUSD = mcUSD(m.Sales)
 	m.RoyaltiesUSD = mcUSD(m.Royalties)
@@ -300,7 +300,7 @@ func (s *MCMarketService) report(ctx context.Context, uid int64, f MCOrderFilter
 	m.PurchasesUSD = mcUSD(m.Purchases)
 	m.CurrentUsableUSD = mcUSD(m.CurrentUsable)
 	m.RemainingUSD = mcUSD(m.Remaining)
-	m.Basis = "全量历史，筛选只影响明细。售模和原作分成各减原流水冲正，按净收入优先承担未退款购模支出、赠金抵扣后 API 消费（含待结算），最低为零。再以当前余额扣待结算与剩余赠金为上限。未结清自动授信计入受限资金，充值仅供核对。本结果为保守核算依据，暂不支持提现。"
+	m.Basis = "全量历史，筛选只影响明细。售模和原作分成各减原流水冲正，按净收入优先承担未退款购模支出、赠金抵扣后 API 消费（含待结算），最低为零。再以当前可用余额扣除剩余赠金为上限。创作收入不可购模，商城可购本金单独核算。本结果为保守核算依据，暂不支持提现。"
 	if admin {
 		detail := f
 		detail.reconciliationUser = uid

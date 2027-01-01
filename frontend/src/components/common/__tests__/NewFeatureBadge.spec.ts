@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Balance gifts', NEW_FEATURE_NOTICES.giftCredits],
     ['Weekly priority', NEW_FEATURE_NOTICES.weeklyPriority],
     ['Web chat workspace', NEW_FEATURE_NOTICES.webChat],
     ['Settings field search', NEW_FEATURE_NOTICES.settingsFieldSearch],

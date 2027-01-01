@@ -24,6 +24,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGiftAPIContracts(t *testing.T) {
+	// The member projection never exposes the operator or recipient directory.
+	payload, err := json.Marshal(service.GiftPanel{Rows: []service.GiftRow{{ID: -2, UserID: 2, Kind: "compensation", Label: "migration", Amount: "100", Spent: "11", Left: "89", Reclaimed: "0"}}})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"now":"0001-01-01T00:00:00Z","rows":[{"id":-2,"user_id":2,"label":"migration","kind":"compensation","amount":"100","issued_at":"0001-01-01T00:00:00Z","expires_at":null,"closed_at":null,"used":"11","remaining":"89","reclaimed":"0"}]}`, string(payload))
+}
+
+func TestMyWalletAPIContract(t *testing.T) {
+	payload, err := json.Marshal(service.MCWallet{
+		TotalBalance: "120.00000000", PurchasableBalance: "100.00000000", RestrictedBalance: "20.00000000",
+		Currency: "USD", Principal: 10000000000, Balance: 12000000000, Recharge: 10000000000, Gifts: 2000000000,
+		Usable: 12000000000, RemainingGift: 2000000000, Eligible: 10000000000,
+		EligibleUSD: "100.00000000", UsableUSD: "120.00000000", BalanceUSD: "120.00000000", PendingUSD: "0.00000000",
+		RechargeUSD: "100.00000000", GiftsUSD: "20.00000000", APIUSD: "0.00000000", RemainingGiftUSD: "20.00000000",
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"total_balance":"120.00000000","purchasable_balance":"100.00000000","non_purchasable_balance":"20.00000000","verified_net_principal_units":10000000000,"principal_api_spend_units":0,"net_market_spend_units":0,"reserved_principal_units":0,"other_debit_units":0,"currency":"USD","balance_units":12000000000,"pending_spend_units":0,"total_recharged_units":10000000000,"gift_inflow_units":2000000000,"total_api_spend_units":0,"usable_balance_units":12000000000,"remaining_gift_units":2000000000,"eligible_balance_units":10000000000,"eligible_balance_usd":"100.00000000","usable_balance_usd":"120.00000000","balance_usd":"120.00000000","pending_spend_usd":"0.00000000","total_recharged_usd":"100.00000000","gift_inflow_usd":"20.00000000","total_api_spend_usd":"0.00000000","remaining_gift_usd":"20.00000000"}`, string(payload))
+}
+
 func TestUserDashboardStatsContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	deps := newContractDeps(t)

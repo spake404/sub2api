@@ -28,6 +28,7 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	if h.MCMarket != nil {
 		market := authenticated.Group("/mc-market")
+		market.GET("/wallet", h.MCMarket.MyWallet)
 		market.GET("/creator/summary", h.MCMarket.Summary)
 		market.GET("/creator/orders", h.MCMarket.UserOrders(true))
 		market.GET("/purchases", h.MCMarket.UserOrders(false))
@@ -57,6 +58,7 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			user.GET("/gift-credits", h.User.MyGifts)
 			user.GET("/auto-credit", h.User.GetMyAutoCredit)
 			if h.Admin != nil && h.Admin.Setting != nil {
 				user.GET("/key-risks", h.Admin.Setting.GetMyKeyRisks)
