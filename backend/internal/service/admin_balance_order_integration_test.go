@@ -167,22 +167,25 @@ func testBalanceTimeout(t *testing.T, c *dbent.Client, db *sql.DB) {
 }
 
 type crossSourceCase struct {
-	old, current int64
-	amounts      []int64
-	first, final int64
+	old, current  int64
+	amounts       []int64
+	first, final  int64
+	changeBetween bool
 }
 
 func testBalanceCrossSource(t *testing.T, c *dbent.Client, db *sql.DB) {
 	for _, tc := range []crossSourceCase{
-		{10, 20, []int64{9}, 0, 0},
-		{10, 20, []int64{19}, 2, 2},
-		{10, 15, []int64{14, 1}, 1, 1},
-		{20, 10, []int64{9, 1}, 0, 0},
-		{10, 20, []int64{14, 5}, 1, 2},
+		{10, 20, []int64{9}, 0, 0, false},
+		{10, 20, []int64{19}, 2, 2, false},
+		{10, 15, []int64{14, 1}, 1, 1, false},
+		{20, 10, []int64{9, 1}, 0, 0, false},
+		{10, 20, []int64{14, 5}, 1, 2, false},
+		{10, 20, []int64{19, 1}, 1, 2, true},
+		{20, 10, []int64{9, 1}, 0, 1, true},
 	} {
 		for _, source := range []string{"redeem", "payment"} {
 			for _, delayed := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%d到%d/%v/延迟%t", source, tc.old, tc.current, tc.amounts, delayed), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%d到%d/%v/笔间改门槛%t/延迟%t", source, tc.old, tc.current, tc.amounts, tc.changeBetween, delayed), func(t *testing.T) {
 					tc.check(t, newLotteryFixture(t, c, db), source, delayed)
 				})
 			}
@@ -204,13 +207,19 @@ func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, d
 	key := func(i int) context.Context {
 		return service.WithAdminBalanceOperation(ctx, "cross", fmt.Sprintf("%d-%d", f.uid, i))
 	}
+	changeAt := len(tc.amounts) - 1
+	if tc.changeBetween {
+		changeAt = 0
+	}
 	for i, amount := range tc.amounts {
 		require.PanicsWithValue(t, "after balance commit", func() {
 			_, _ = balanceTestAdmin(f, true).UpdateUserBalance(key(i), f.uid, float64(amount), "add", "cross")
 		})
+		if i == changeAt {
+			_, err = f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: float64(tc.current), GrantEnabled: true, DrawEnabled: true})
+			require.NoError(t, err)
+		}
 	}
-	_, err = f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: float64(tc.current), GrantEnabled: true, DrawEnabled: true})
-	require.NoError(t, err)
 	admin := balanceTestAdmin(f, false)
 	replay := func(i int) {
 		_, err := admin.UpdateUserBalance(key(i), f.uid, 999, "add", "retry")
@@ -227,12 +236,17 @@ func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, d
 		creditCrossSource(t, f, source)
 		account(1, 0)
 	}
-	var sum int64
+	var sum, earned int64
 	for i, amount := range tc.amounts {
 		replay(i)
 		sum += amount
 		if !delayed {
-			account(sum, sum/tc.old)
+			threshold := tc.old
+			if i > changeAt {
+				threshold = tc.current
+			}
+			earned += sum/threshold - (sum-amount)/threshold
+			account(sum, earned)
 		} else if i == 0 {
 			account(sum+1, tc.first)
 		} else {

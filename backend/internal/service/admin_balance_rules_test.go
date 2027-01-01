@@ -80,14 +80,16 @@ func TestAdminBalanceCrossSourceTicketDelta(t *testing.T) {
 
 func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
 	for _, tc := range []struct {
-		name                                             string
-		old, current, first, second, intermediate, final int64
+		name                                                              string
+		old, secondThreshold, current, first, second, intermediate, final int64
 	}{
-		{"九加一", 10, 20, 9, 0, 0, 0},
-		{"十九加一", 10, 20, 19, 0, 2, 2},
-		{"提高门槛", 10, 15, 14, 1, 1, 1},
-		{"降低门槛", 20, 10, 9, 1, 0, 0},
-		{"末笔补齐", 10, 20, 14, 5, 1, 2},
+		{"九加一", 10, 10, 20, 9, 0, 0, 0},
+		{"十九加一", 10, 10, 20, 19, 0, 2, 2},
+		{"提高门槛", 10, 10, 15, 14, 1, 1, 1},
+		{"降低门槛", 20, 20, 10, 9, 1, 0, 0},
+		{"末笔补齐", 10, 10, 20, 14, 5, 1, 2},
+		{"两笔之间提高门槛", 10, 20, 20, 19, 1, 1, 2},
+		{"两笔之间降低门槛", 20, 10, 10, 9, 1, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			later := laterContributions{units: 1, backlog: tc.second > 0}
@@ -96,7 +98,7 @@ func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
 			require.Equal(t, tc.intermediate, first)
 			if tc.second > 0 {
 				later.backlog = false
-				second, err := backfillTicketDelta(tc.old, tc.current, 1+tc.first, tc.second, later)
+				second, err := backfillTicketDelta(tc.secondThreshold, tc.current, 1+tc.first, tc.second, later)
 				require.NoError(t, err)
 				require.Equal(t, tc.final, first+second)
 			}

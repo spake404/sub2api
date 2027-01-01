@@ -168,10 +168,10 @@ func rechargePools(ctx context.Context, c *dbent.Client) ([]rechargePool, error)
 	return pools, nil
 }
 
-// 调用方已按用户、奖池、账户加锁。仅跨门槛的延迟累计需要拆出先落地的后续净贡献。
+// 调用方已按用户、奖池、账户加锁。末笔门槛即使与当前一致，也要结清前序积压留下的后续贡献差额。
 func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent.LotteryAccount, units int64, at time.Time) (int64, error) {
 	delta, err := lotteryTicketDelta(p.rule.Mode, p.rule.ThresholdUnits, a.TotalUnits, 0, units)
-	if err != nil || p.rule.Mode != "cumulative" || p.rule.ThresholdUnits == p.currentThreshold || a.TotalUnits == 0 {
+	if err != nil || p.rule.Mode != "cumulative" || a.TotalUnits == 0 {
 		return delta, err
 	}
 	opID, _ := ctx.Value(rechargeOpIDKey{}).(int64)
