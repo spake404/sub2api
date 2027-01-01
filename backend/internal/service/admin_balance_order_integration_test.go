@@ -29,6 +29,7 @@ func balanceTestAdmin(f lotteryFixture, interrupt bool) service.AdminService {
 func testBalanceLotteryOrder(t *testing.T, c *dbent.Client, db *sql.DB) {
 	t.Run("跨来源", func(t *testing.T) { testBalanceCrossSource(t, c, db) })
 	t.Run("交替入账", func(t *testing.T) { testAlternatingCredits(t, c, db) })
+	t.Run("双池", func(t *testing.T) { testBalancePoolBoundaries(t, c, db) })
 	ctx := context.Background()
 	for _, mode := range []string{"顺序", "倒序", "并发"} {
 		t.Run(mode, func(t *testing.T) {

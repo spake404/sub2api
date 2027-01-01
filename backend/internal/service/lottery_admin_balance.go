@@ -194,22 +194,31 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 // 用户锁串行化写入，账本 ID 反映实际落地次序。后发生的外部贡献先落账，
 // 说明该管理员操作必须重放。更早的历史沿用实发值，避免现行门槛改写历史。
 // 退款按独立负数事件回放，故充值取原始本金，不能再用已扣退款的净额。
-const rechargeReplaySQL = `WITH next_op AS (
- SELECT occurred_at, rule_snapshot FROM admin_balance_post_ops
- WHERE user_id=$2 AND op_type='lottery_recharge' AND status IN ('pending','failed')
+// 上界和历史锚点共用快照归属条件。其他池的待办不能截断本池的重放区间。
+// 不物化整份用户历史，使后续待办查询仍能使用按用户、时间和 ID 排序的部分索引。
+const rechargeReplaySQL = `WITH pool_ops AS NOT MATERIALIZED (
+ SELECT id,occurred_at,status,operation_key,adjustment_id,rule_snapshot
+ FROM admin_balance_post_ops
+ WHERE user_id=$2 AND op_type='lottery_recharge'
+ AND rule_snapshot->'pools' @> jsonb_build_array(jsonb_build_object('id',$1::bigint))
+), next_op AS (
+ SELECT occurred_at, rule_snapshot FROM pool_ops
+ WHERE status IN ('pending','failed')
  AND (occurred_at,id)>($3::timestamptz,$4::bigint)
  ORDER BY occurred_at,id LIMIT 1
 ), history AS (
  SELECT CASE WHEN l.action='refund' THEN l.created_at ELSE c.created_at END AS event_at,
         CASE WHEN l.action='refund' THEN l.id ELSE c.id END AS seq,
         l.amount_units AS units,l.ticket_delta AS tickets,c.source_type='admin' AS admin,
-        c.source_id,
+        o.rule_snapshot,
         MAX(c.created_at) FILTER (WHERE c.source_type<>'admin' AND l.action='recharge')
           OVER (ORDER BY l.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS overtaken_at
  FROM lottery_ledger l JOIN lottery_contributions c USING(pool_id,user_id,source_type,source_id)
+ LEFT JOIN redeem_codes r ON r.id=CASE WHEN c.source_type='admin' AND c.source_id ~ '^[0-9]{1,19}$' THEN c.source_id::bigint END
+ LEFT JOIN pool_ops o ON o.operation_key=r.code AND o.adjustment_id::text=c.source_id
  WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')
 ), bounds AS (
- SELECT LEAST($3,MIN(event_at) FILTER (WHERE admin AND overtaken_at>event_at)) AS start_at,
+ SELECT LEAST($3,MIN(event_at) FILTER (WHERE admin AND rule_snapshot IS NOT NULL AND overtaken_at>event_at)) AS start_at,
         COALESCE((SELECT occurred_at FROM next_op),'infinity'::timestamptz) AS end_at,
         COALESCE((SELECT (pool->>'threshold_units')::bigint FROM next_op
                   CROSS JOIN LATERAL jsonb_array_elements(rule_snapshot->'pools') pool
@@ -222,12 +231,9 @@ const rechargeReplaySQL = `WITH next_op AS (
 ), events AS (
  SELECT h.event_at,h.seq,h.units,h.tickets,h.admin,
         COALESCE((SELECT (pool->>'threshold_units')::bigint
-                  FROM jsonb_array_elements(o.rule_snapshot->'pools') pool
+                  FROM jsonb_array_elements(h.rule_snapshot->'pools') pool
                   WHERE (pool->>'id')::bigint=$1 LIMIT 1),0) AS threshold
  FROM history h CROSS JOIN bounds b
- LEFT JOIN redeem_codes r ON r.id=CASE WHEN h.admin AND h.source_id ~ '^[0-9]{1,19}$' THEN h.source_id::bigint END
- LEFT JOIN admin_balance_post_ops o ON o.operation_key=r.code AND o.op_type='lottery_recharge'
-       AND o.user_id=$2 AND o.adjustment_id::text=h.source_id
  WHERE h.event_at BETWEEN b.start_at AND b.end_at
  UNION ALL SELECT $3,9223372036854775807,$5::bigint,0,true,$6::bigint
 )
