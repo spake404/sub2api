@@ -20,6 +20,7 @@ type WebCheckinUnavailable struct{ Reason string }
 func (e *WebCheckinUnavailable) Error() string { return e.Reason }
 
 type checkinSettlement struct {
+	couponGranted bool
 	already       bool
 	amount        float64
 	streak        int
@@ -96,7 +97,7 @@ func settleDailyCheckin(ctx context.Context, tx *sql.Tx, c Config, cfg CheckinCo
 		return result, err
 	}
 	if cfg.CouponQuantity > 0 {
-		_, err = grantActivityReward(ctx, tx, c, job, uid, key+":coupon", "checkin", "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: cfg.CouponTemplateID, Quantity: cfg.CouponQuantity}, at)
+		result.couponGranted, err = grantActivityReward(ctx, tx, c, job, uid, key+":coupon", "checkin", "日常活动优惠券", GrowthReward{Type: "coupon", CouponTemplateID: cfg.CouponTemplateID, Quantity: cfg.CouponQuantity}, at)
 		if err != nil {
 			return result, err
 		}
@@ -149,7 +150,7 @@ func (s *Service) rewardQQCheckin(ctx context.Context, tx *sql.Tx, c Config, job
 	var uid int64
 	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL FOR SHARE OF b`, c.AppID, job.MemberID).Scan(&uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "请先发送“绑定 邮箱或绑定码”绑定网站账号。", nil
+		return bindFirst(c), nil
 	}
 	if err != nil {
 		return "", err
@@ -175,7 +176,7 @@ func (s *Service) rewardQQCheckin(ctx context.Context, tx *sql.Tx, c Config, job
 	}
 	s.invalidate(ctx, uid)
 	text := fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n累计签到 %d 天\n连签 %d 天", result.amount, total, result.streak)
-	if cfg.CouponQuantity > 0 {
+	if result.couponGranted {
 		text += fmt.Sprintf("\n充值优惠券 × %d，发送「我的优惠券」查看", cfg.CouponQuantity)
 	}
 	text += result.milestoneText

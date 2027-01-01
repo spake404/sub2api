@@ -30,6 +30,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      # Mode A 默认保留双桥，Mode B 由 compose.unified.yml 显式开启。
+      - WEB_CHAT_ENABLED=${WEB_CHAT_ENABLED:-false}
       # =======================================================================
       # Auto Setup
       # =======================================================================

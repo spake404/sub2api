@@ -1,3 +1,5 @@
+import offerLabels from './plazaOffers'
+
 export default {
   webChat: {
     cc: '导入到 CC Switch',
@@ -217,6 +219,7 @@ export default {
     today: '今日',
     total: '近30天',
     usageDateRange: '用量日期',
+    usageDiscountActive: '用量优惠 {rate}x，失效时间 {endsAt}',
     selectedPeriod: '所选时段',
     invalidUsageDateRange: '请选择有效的开始和结束日期',
     failedToLoadUsage: '用量加载失败，请点击刷新重试',
@@ -441,6 +444,7 @@ export default {
 
   // Usage
   usage: {
+    historyCurrencyUnknown: '站内额度：历史记录未保存币种信息，金额不显示货币符号。',
     troubleshooting: {
       retry: '重试',
       title: '用量与自助排障',
@@ -467,6 +471,9 @@ export default {
     title: '消费与用量',
     description: '查看和分析您的 API 使用历史',
     costDetails: '费用明细',
+    discountApplied: '倍率 {actual}x（用量优惠，原 {original}x）',
+    discountSavedCredits: '本次节省 {amount} 站内额度',
+    discountSaved: '本次节省 ${amount}',
     imageSafetyRejected: '生成失败 · 安全审核拒绝',
     imageGenerationFailed: '生成失败',
     tokenDetails: 'Token 明细',
@@ -606,6 +613,8 @@ export default {
     cacheRead: '读取',
     cacheWrite: '写入',
     serviceTier: '服务档位',
+    priceRules: '命中规则',
+    otherCost: '其他费用',
     serviceTierPriority: 'Fast',
     serviceTierUltrafast: 'Ultrafast',
     serviceTierFlex: 'Flex',
@@ -892,6 +901,60 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    expression: {
+      title: '条件价', original: '条件原价', fixed: '每次固定费用', peak: '峰时', off_peak: '谷时',
+      conditional: '条件档位', variable: '最终价格取决于实际请求和用量。',
+      notCondition: '不满足（{condition}）', outside: '{period} 以外',
+      clock: { hour: '小时', minute: '分钟', weekday: '星期', month: '月份', day: '日', minute_of_day: '时间', date: '日期' }
+    },
+    taskPricing: {
+      title: '自定义任务计费', estimate: '默认估算', usageBased: '按任务实际用量',
+      original: '任务原价 · {currency}', groupRate: '分组倍率 {rate}×', exchange: '1 {from} = {rate} {to}',
+      formula: '公式和计费字段', exampleFact: '估算取值 {value}', true: '是', false: '否',
+      more: '还有 {count} 个任务接口',
+      hint: '任务价格按 API Key 映射后的模型选择。最终按任务完成后的实际用量与适用优惠或峰谷倍率结算。',
+      units: { second: '秒', count: '数量', token: 'Token', credit: '额度', number: '数字', boolean: '是 / 否', enum: '选项' }
+    },
+    rules: {
+      title: '计费规则',
+      tiers: '分段价',
+      tiersHint: '用第一个符合条件的单价给整个请求计费。',
+      base: '其他请求',
+      adjustments: '折扣和附加费',
+      always: '所有请求',
+      and: '，并且',
+      or: ' 或 ',
+      perRequest: '每次 +{amount}',
+      active: '正在生效',
+      included: '已计入上面的单价',
+      firstOnly: '同时符合多条时，只用排在最前的一条。',
+      minCharge: '每次最低收费 {amount}',
+      minChargeLabel: '最低收费',
+      timezone: '时间按 {zone} 计算',
+      changes: '价格随条件变化',
+      context: '上下文',
+      output: '输出',
+      dateRange: '{from} 至 {to}',
+      dateFrom: '{from} 起',
+      dateTo: '{to} 止',
+      weekend: '周末',
+      workdays: '工作日',
+      everyDay: '每天',
+      daySeparator: '、',
+      days: { 0: '周日', 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六' },
+      tierIs: '服务档位为 {value}',
+      serviceTiers: { standard: '标准', priority: 'Fast', flex: 'Flex', ultrafast: 'Ultrafast' },
+      effortIs: '思考强度为 {value}',
+      headerNamed: '请求头 {key}',
+      privateHeader: '特定请求',
+      ops: { is: '{key} 为 {value}', is_not: '{key} 不为 {value}', contains: '{key} 包含 {value}', exists: '带有 {key}', missing: '不带 {key}' },
+      prices: {
+        input: '输入', output: '输出', read: '缓存读取', write: '缓存写入',
+        write_5m: '缓存写入 5 分钟', write_30m: '缓存写入 30 分钟', write_1h: '缓存写入 1 小时', write_12h: '缓存写入 12 小时',
+        image_input: '图片输入', image_cached: '图片缓存读取', image_output: '图片输出',
+        audio_input: '音频输入', audio_cached: '音频缓存读取', audio_output: '音频输出', storage_per_hour: '缓存存储/小时',
+      },
+    },
     performance: {
       title: '分组状态',
       collapse: '收起',
@@ -907,8 +970,9 @@ export default {
       retry: '重试',
       empty: '近 24 小时暂无监控样本',
       missing: '无样本',
-      success_rate: '成功率',
-      avg_ttft_ms: '平均首字延迟',
+      success_rate: '成功率', avg_ttft_ms: '平均首字延迟',
+      output_tokens_per_second: '输出吞吐', throughputHint: '成功请求的输出 Token 总数除以总耗时，含首字等待',
+      ttft: '首字', duration: '耗时', measured: '本站实测',
       avg_latency_ms: '平均响应耗时'
     },
     sort: {
@@ -931,8 +995,7 @@ export default {
     facts: {
       title: '模型资料',
       separator: '、',
-      modelId: '模型 ID',
-      vendor: '厂商',
+      modelId: '模型 ID', vendor: '厂商',
       context: '上下文长度',
       contextShort: '{count} 上下文',
       inputShort: '可输入{list}',
@@ -957,6 +1020,8 @@ export default {
       effort: '推理强度',
       defaultEffort: '默认',
       efforts: { 'non-reasoning': '不推理', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高' },
+      bestScores: '第三方评测 · 各项最高值', measuredShort: '近 24 小时',
+      shortScores: { intelligence: '智能', coding: '编程', agentic: '智能体', tokens_per_second: 'tok/s' },
       scoreColumns: { intelligence: '综合智能', coding: '编程', agentic: '智能体', tokens_per_second: '输出速度（Token/秒）' },
       sourceNote: '评测版本 {version}，数据更新于 {date}，不代表本站各分组的实际表现。模型数据参考',
       successRate: '成功率 {rate}%',
@@ -992,7 +1057,10 @@ export default {
       videoPrompt: '海浪轻轻拍打沙滩，镜头缓慢推进'
     },
     catalog: {
-      rulePricing: '按规则计费',
+      officialNative: '官方原价',
+      originalCatalog: '目录原价',
+      officialMoreTiers: '详情中可查看其余官方阶梯',
+      rulePricing: '按公式计费',
       modelDescription: '模型说明',
       supportedEndpoints: '支持的端点',
       previewStatus: '预览',
@@ -1021,20 +1089,15 @@ export default {
       grid: '卡片视图',
       table: '表格视图',
       empty: '暂无可展示的模型',
-      open: '查看 {model} 的分组价格',
+      open: '查看 {model} 的价格与资料',
       compare: '分组比价',
-      details: '价格详情',
-      modelPrices: '模型价格',
+      details: '模型详情',
+      pricingAndSpecs: '价格与资料',
+      groupPrices: '分组报价',
       defaultPrice: '默认价格',
       peakNote: '所列价格未含高峰倍率（{window}）',
-      imageTokenInput: '图片输入 Token',
-      imageTokenCached: '图片缓存读取',
-      audioTokenInput: '音频输入 Token',
-      audioTokenCached: '音频缓存读取',
-      audioTokenOutput: '音频输出 Token',
-      storageTokenHour: '缓存存储 / 小时',
-      ruleHint: '费用按实际用量和计费规则计算',
-      imageTokenOutput: '图片输出 Token',
+      ...offerLabels,
+      ruleHint: '费用按实际用量和计费公式计算',
       unscaled: '未乘倍率',
       defaultUnavailable: '暂无全局默认价',
       offers: '{count} 个分组'
@@ -1047,11 +1110,13 @@ export default {
     noSearchResult: '没有匹配的模型',
     anonymousHint: '登录后可查看你的专属分组与专属倍率',
     currency: {
+      settlementRate: '计费汇率 · 1 USD = {rate} CNY',
+      settlementExplanation: '分组实付以 {currency} 结算。美元目录价按计费汇率换算，官方原价保留原币种。',
       customerLabel: '客户参考价：{currency}（折后）', credits: '站内额度',
       reference: '展示参考汇率：1 USD = {rate} CNY',
       explanation: '站内额度参考价值：1 额度 = {value} {currency}。客户价与官方参考价的币种由站点设置，官方价可按平台／模型不同；以金额符号和列标题为准。参考换算不改变实际扣费，也不代表充值优惠后的成本。',
       unavailable: '暂未取得换算配置：客户价显示站内额度，官方参考价显示美元。',
-      minimumCharge: '单次最低 {amount}',
+      minimumCharge: '每张最低 {amount}',
     },
     filters: {
       platformLabel: '平台',
@@ -1114,6 +1179,8 @@ export default {
       perUnitImage: '/ 张',
       perUnitSecond: '/ 秒',
       perRequest: '按次计费',
+      perUnits: { second: '/ 秒', minute: '/ 分钟', image: '/ 张', video: '/ 个视频', character: '/ 字符', other: '/ 单位' },
+      billedPer: { second: '按秒计费', minute: '按分钟计费', image: '按图片计费', video: '按视频计费', character: '按字符计费', other: '按用量计费' },
       perSecond: '按秒计费',
       perImage: '按图片计费'
     },
@@ -1450,6 +1517,8 @@ export default {
     results: '条结果',
     page: '页',
     pageOf: '第 {page} / {total} 页',
+    pageOfAtLeast: '第 {page} 页，至少 {total} 页',
+    ofAtLeast: '至少',
     previous: '上一页',
     next: '下一页',
     perPage: '每页',

@@ -1,6 +1,6 @@
 <template>
   <div class="grid grid-cols-1 gap-5" :class="columns">
-    <section v-if="prefs.webChatCardEnabled" class="card flex min-h-[340px] min-w-0 flex-col gap-4 p-5 sm:p-6">
+    <section v-if="prefs.webChatCardEnabled && !props.builtinChat" class="card flex min-h-[340px] min-w-0 flex-col gap-4 p-5 sm:p-6">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-[15px] font-semibold tracking-tight">{{ t('editorial.promo.chat') }}</h2>
         <a v-if="clientDownloadUrl" class="promo-link" :href="clientDownloadUrl" target="_blank" rel="noopener noreferrer">{{ t('editorial.promo.download') }}</a>
@@ -98,7 +98,7 @@ import { useAppStore, useSubscriptionStore } from '@/stores'
 import type { PlatformQuotaItem } from '@/types'
 import { sanitizeUrl } from '@/utils/url'
 
-const props = defineProps<{ platformQuotas: PlatformQuotaItem[] | null; plansLink: string | null }>()
+const props = defineProps<{ builtinChat?: boolean; platformQuotas: PlatformQuotaItem[] | null; plansLink: string | null }>()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const subscriptionStore = useSubscriptionStore()
@@ -108,7 +108,7 @@ const modes = ['webChat', 'api'] as const
 const quotaMode = ref<(typeof modes)[number]>('api')
 const periods = ['daily', 'weekly', 'monthly'] as const
 const columns = computed(() => {
-  const enabled = Number(prefs.webChatCardEnabled) + Number(prefs.videoCardEnabled)
+  const enabled = Number(prefs.webChatCardEnabled && !props.builtinChat) + Number(prefs.videoCardEnabled)
   return enabled === 2 ? 'lg:grid-cols-3' : enabled === 1 ? 'lg:grid-cols-2' : ''
 })
 

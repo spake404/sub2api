@@ -44,6 +44,8 @@ services:
       # Copy config.example.yaml to config.yaml, modify it, then uncomment:
       # - ./config.yaml:/app/data/config.yaml
     environment:
+      # Mode A 默认保留双桥，Mode B 由 compose.unified.yml 显式开启。
+      - WEB_CHAT_ENABLED=${WEB_CHAT_ENABLED:-false}
       # =======================================================================
       # Auto Setup (REQUIRED for Docker deployment)
       # =======================================================================

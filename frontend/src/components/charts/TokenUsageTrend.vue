@@ -60,6 +60,7 @@ const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   trendData: TrendDataPoint[]
+  costPrefix?: string
   loading?: boolean
   animationDuration?: number
   /** Add each bucket's average RPM/TPM to the tooltip, using rateContext. */
@@ -71,6 +72,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   loading: false,
   animationDuration: 1000,
+  costPrefix: '$',
   showRate: false,
   rateContext: null,
   noticeUserId: null,
@@ -194,7 +196,7 @@ const lineOptions = computed(() => ({
           const dataIndex = tooltipItems[0]?.dataIndex
           if (dataIndex !== undefined && props.trendData[dataIndex]) {
             const data = props.trendData[dataIndex]
-            const cost = `${t('editorial.analytics.actual')}: $${formatCost(data.actual_cost)} | ${t('editorial.analytics.standard')}: $${formatCost(data.cost)}`
+            const cost = `${t('editorial.analytics.actual')}: ${props.costPrefix}${formatCost(data.actual_cost)} | ${t('editorial.analytics.standard')}: ${props.costPrefix}${formatCost(data.cost)}`
             if (!props.showRate) return cost
             const { rpm, tpm } = usageTrendRates(data, props.rateContext)
             return [cost, `RPM: ${formatUsageRate(rpm)} | TPM: ${formatUsageRate(tpm)}`]

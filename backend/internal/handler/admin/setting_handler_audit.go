@@ -91,6 +91,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.RegistrationIPLimitEnabled != after.RegistrationIPLimitEnabled {
 		changed = append(changed, "registration_ip_limit_enabled")
 	}
+	if !equalStringSlice(before.FrontendURLAllowlist, after.FrontendURLAllowlist) {
+		changed = append(changed, "frontend_url_allowlist")
+	}
 	if before.TotpEnabled != after.TotpEnabled {
 		changed = append(changed, "totp_enabled")
 	}
@@ -472,6 +475,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.MaxClaudeCodeVersion != after.MaxClaudeCodeVersion {
 		changed = append(changed, "max_claude_code_version")
 	}
+	if before.RetryMode != after.RetryMode {
+		changed = append(changed, "retry_mode")
+	}
 	if before.MinCodexVersion != after.MinCodexVersion {
 		changed = append(changed, "min_codex_version")
 	}
@@ -528,6 +534,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	}
 	if before.OpenAITTFTMode != after.OpenAITTFTMode {
 		changed = append(changed, "openai_ttft_mode")
+	}
+	if before.OpenAIPreserveReasoningID != after.OpenAIPreserveReasoningID {
+		changed = append(changed, service.SettingKeyOpenAIPreserveReasoningID)
 	}
 	if before.EnableMetadataPassthrough != after.EnableMetadataPassthrough {
 		changed = append(changed, "enable_metadata_passthrough")

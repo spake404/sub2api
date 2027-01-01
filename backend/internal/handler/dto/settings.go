@@ -51,6 +51,7 @@ type SystemSettings struct {
 	PromoCodeEnabled                    bool                            `json:"promo_code_enabled"`
 	PasswordResetEnabled                bool                            `json:"password_reset_enabled"`
 	FrontendURL                         string                          `json:"frontend_url"`
+	FrontendURLAllowlist                []string                        `json:"frontend_url_allowlist"`
 	InvitationCodeEnabled               bool                            `json:"invitation_code_enabled"`
 	TotpEnabled                         bool                            `json:"totp_enabled"`                   // TOTP 双因素认证
 	TotpEncryptionKeyConfigured         bool                            `json:"totp_encryption_key_configured"` // TOTP 加密密钥是否已配置
@@ -232,6 +233,7 @@ type SystemSettings struct {
 
 	// Gateway forwarding behavior
 	OpenAITTFTMode                          string   `json:"openai_ttft_mode"`
+	OpenAIPreserveReasoningID               bool     `json:"openai_preserve_reasoning_id"`
 	EnableFingerprintUnification            bool     `json:"enable_fingerprint_unification"`
 	EnableMetadataPassthrough               bool     `json:"enable_metadata_passthrough"`
 	EnableCCHSigning                        bool     `json:"enable_cch_signing"`
@@ -260,6 +262,7 @@ type SystemSettings struct {
 	ClaudeCodeVersionAutoSyncEnabled        bool     `json:"claude_code_version_auto_sync_enabled"`
 
 	// codex_cli_only 加固
+	RetryMode                            string `json:"retry_mode"`
 	MinCodexVersion                      string `json:"min_codex_version"`
 	MaxCodexVersion                      string `json:"max_codex_version"`
 	CodexCLIOnlyBlacklist                string `json:"codex_cli_only_blacklist"`
@@ -554,6 +557,7 @@ type PublicSettings struct {
 	PublicTransitEnabled     bool `json:"public_transit_enabled"`
 	PublicTransitPageEnabled bool `json:"public_transit_page_enabled"`
 
+	BillingSettlementCurrency   string `json:"billing_settlement_currency"`
 	ModelPlazaEnabled           bool   `json:"model_plaza_enabled"`
 	ModelPlazaMode              string `json:"model_plaza_mode"`
 	ModelPlazaRequireAuth       bool   `json:"model_plaza_require_auth"`

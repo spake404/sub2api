@@ -13,7 +13,32 @@ import QQActivityPreview from '@/components/admin/qqbot/QQActivityPreview.vue'
 import QQBotActivitiesView from '../QQBotActivitiesView.vue'
 
 const api = vi.hoisted(() => ({ activityPreview: vi.fn(), rankingConfig: vi.fn(), saveRankings: vi.fn(), rewardCodes: vi.fn(), checkinConfig: vi.fn(), saveCheckin: vi.fn(), inviteConfig: vi.fn(), saveInvite: vi.fn(), transferConfig: vi.fn(), saveTransfer: vi.fn(), lotteryConfig: vi.fn(), saveLottery: vi.fn(), lotteryDraws: vi.fn(), lotteryState: vi.fn() }))
-vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
+vi.mock('@/components/admin/qqbot/QQBotWorkspaceLayout.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  const { useRoute, useRouter } = await import('vue-router')
+  const { useI18n } = await import('vue-i18n')
+  const keys = ['checkin', 'growth', 'rankings', 'lottery', 'invite', 'preview', 'templates', 'rewards']
+  const labels = ['qqbot.checkinTitle', 'qqbot.growth.tab', 'qqbot.rankings.tab', 'qqbot.lotteryTitle', 'qqbot.inviteTitle', 'qqbot.workspace.preview', 'qqbot.simple.templates', 'qqbot.redemption.title']
+  return { default: defineComponent({
+    props: ['selectedChild'],
+    setup(props, { slots }) {
+      const route = useRoute(), router = useRouter(), { t } = useI18n()
+      return () => {
+        const buttons = keys.map((key, index) => h('button', {
+          id: `qqbot-tab-${key}`, role: 'tab',
+          'aria-selected': (route.query.tab && route.query.tab !== 'unknown' ? route.query.tab : props.selectedChild) === key,
+          onClick: () => router.push({ query: { ...route.query, tab: key } }),
+          onKeydown: (event: KeyboardEvent) => {
+            const i = keys.indexOf(key)
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 : event.key === 'ArrowRight' ? (i + 1) % keys.length : event.key === 'ArrowLeft' ? (i + keys.length - 1) % keys.length : -1
+            if (next >= 0) void router.push({ query: { ...route.query, tab: keys[next] } })
+          }
+        }, t(labels[index]!)))
+        return h('div', [h('nav', buttons), slots.default?.()])
+      }
+    }
+  }) }
+})
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 const couponApi = vi.hoisted(() => ({ templates: vi.fn() }))
 vi.mock('@/api/coupons', () => ({ adminCouponAPI: couponApi }))
@@ -25,7 +50,7 @@ function growthConfig(chances = [0, 0, 0]) {
     { id: 'binding', name: '完成账号绑定', kind: 'binding', target: 1, chances: chances[0], enabled: chances[0]! > 0 },
     { id: 'first_usage', name: '首次成功 API 调用', kind: 'usage_count', target: 1, chances: chances[1], enabled: chances[1]! > 0 },
     { id: 'explorer', name: '模型探险家', kind: 'model_count', target: 3, chances: chances[2], enabled: chances[2]! > 0 }
-  ].map(task => ({ ...task, period: 'once', reward: rewardConfig(task.chances), workbench_visible: false, workbench_order: 0 })) }
+  ].map(task => ({ ...task, period: 'once', reward: rewardConfig(task.chances), workbench_completed_behavior: 'keep', workbench_visible: false, workbench_order: 0 })) }
 }
 
 describe('QQ activity pages with real translations', () => {
@@ -624,7 +649,7 @@ describe('QQ activity pages with real translations', () => {
     expect(w.find('#qqbot-tab-rankings').exists()).toBe(true)
     expect(w.find('[data-testid="periodic-growth-tasks"]').exists()).toBe(false)
     expect(w.find('form form').exists()).toBe(false)
-    expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('qqbot-tab-rankings')
+    expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('qqbot-subtab-rankings')
     expect(w.find('router-link-stub').exists()).toBe(false)
     await w.get('[data-testid="token_rewards-chances-0"]').setValue('6')
     await w.get('#qqbot-tab-checkin').trigger('click'); await flushPromises()
@@ -642,7 +667,7 @@ describe('QQ activity pages with real translations', () => {
     await flushPromises()
     expect(w.get('#qqbot-tab-growth').text()).toBe('成长任务')
     expect(w.get('#qqbot-tab-growth').attributes('aria-selected')).toBe('true')
-    expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('qqbot-tab-growth')
+    expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('qqbot-subtab-growth')
     expect(w.find('router-link-stub').exists()).toBe(false)
     expect(w.find('[data-testid="task-chances-0"]').exists()).toBe(true)
     await w.get('#qqbot-tab-growth').trigger('keydown', { key: 'Home' }); await flushPromises()

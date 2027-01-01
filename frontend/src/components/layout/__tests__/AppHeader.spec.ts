@@ -23,9 +23,11 @@ const authStore = reactive({
   isSimpleMode: false,
 })
 
+const appStoreState = reactive({ contactInfo: '', docUrl: '', cachedPublicSettings: {} })
+
 vi.mock('@/stores', () => ({
   useAuthStore: () => authStore,
-  useAppStore: () => ({ contactInfo: '', docUrl: '', cachedPublicSettings: {} }),
+  useAppStore: () => appStoreState,
   useOnboardingStore: () => ({ replay: vi.fn() }),
 }))
 
@@ -192,6 +194,7 @@ describe('AppHeader adaptive overflow menu', () => {
     vi.clearAllMocks()
     summary.value = null
     authStore.isSimpleMode = false
+    appStoreState.docUrl = ''
     authStore.user = {
       id: 42,
       username: 'Example',
@@ -202,20 +205,33 @@ describe('AppHeader adaptive overflow menu', () => {
   })
 
   afterEach(() => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: originalInnerWidth })
+    appStoreState.docUrl = ''
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    })
   })
 
-  async function setHeaderWidth(wrapper: ReturnType<typeof mountHeader>, containerW: number, viewportW = containerW) {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: viewportW })
+  async function setHeaderWidth(
+    wrapper: ReturnType<typeof mountHeader>,
+    containerW: number,
+    viewportW = containerW,
+  ) {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: viewportW,
+    })
     const inner = wrapper.get('header > div').element as HTMLElement
     Object.defineProperty(inner, 'clientWidth', { configurable: true, value: containerW })
     window.dispatchEvent(new Event('resize'))
     await flushPromises()
   }
 
-  it('keeps hamburger button shrink-0 and folds overflow secondary tools into More at 980px for admin', async () => {
+  it('keeps mobile menu button shrink-0 and folds overflowing admin tools into More on narrow widths', async () => {
     const wrapper = mountHeader()
-    await setHeaderWidth(wrapper, 980, 980)
+    await setHeaderWidth(wrapper, 390, 390)
 
     const toggleBtn = wrapper.get('button[aria-label="切换菜单"]')
     expect(toggleBtn.classes()).toContain('shrink-0')
@@ -225,21 +241,23 @@ describe('AppHeader adaptive overflow menu', () => {
     expect(wrapper.get('[data-testid="header-balance"]').text()).toContain('$128.50')
     expect(wrapper.find('button[aria-label="用户菜单"]').exists()).toBe(true)
 
-    // Overflow tools folded into More menu
-    const moreBtn = wrapper.get('[data-testid="header-more-button"]')
-    await moreBtn.trigger('click')
+    // Overflow admin shortcut moves into More menu with its badge preserved
+    await wrapper.get('[data-testid="header-more-button"]').trigger('click')
     expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="more-item-qq-trial"]').exists()).toBe(true)
   })
 
   it('enforces admin-only permission inside More menu so regular users never see public-transit', async () => {
     authStore.user!.role = 'user'
+    appStoreState.docUrl = 'https://docs.example.com'
     const wrapper = mountHeader()
     await setHeaderWidth(wrapper, 390, 390)
 
     await wrapper.get('[data-testid="header-more-button"]').trigger('click')
     expect(wrapper.find('[data-testid="header-more-menu"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="more-item-public-transit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="more-item-docs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="more-item-winter"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="more-item-locale"]').exists()).toBe(true)
   })

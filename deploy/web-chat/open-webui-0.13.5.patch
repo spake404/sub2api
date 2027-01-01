@@ -2684,7 +2684,7 @@ index 019deee..34e1d9b 100644
 -		else await goto(`/notes/${note.id}`);
 +		else await goto(`/chat/notes/${note.id}`);
 diff --git a/src/lib/components/layout/Sidebar/UserMenu.svelte b/src/lib/components/layout/Sidebar/UserMenu.svelte
-index 41344ba..dc93090 100644
+index 41344ba..3073ab7 100644
 --- a/src/lib/components/layout/Sidebar/UserMenu.svelte
 +++ b/src/lib/components/layout/Sidebar/UserMenu.svelte
 @@ -1,0 +2 @@
@@ -2778,19 +2778,22 @@ index 41344ba..dc93090 100644
 +		if (await getWorkspace().logout()) {
 +			location.replace('/login');
 +			return;
-@@ -95,0 +45,9 @@
+@@ -95,0 +45,12 @@
 +		const token = localStorage.getItem('token');
++		const grant = localStorage.getItem('chat.workspace');
 +		await fetch('/api/v1/web-chat/logout', {
 +			method: 'POST',
 +			headers: { Authorization: 'Bearer ' + token },
 +			credentials: 'same-origin'
 +		}).catch(() => {});
++		if (token !== localStorage.getItem('token') || grant !== localStorage.getItem('chat.workspace')) return;
++		localStorage.removeItem('chat.workspace');
 +		localStorage.removeItem('token');
 +		show = false;
 +		location.href = '/keys';
-@@ -99,0 +58 @@
+@@ -99,0 +61 @@
 +	};
-@@ -101,3 +60,12 @@
+@@ -101,3 +63,12 @@
 -		// Fetch usage info when dropdown opens, if user has permission
 -		if (state && ($config?.features?.enable_public_active_users_count || role === 'admin')) {
 -			getUsageInfo();
@@ -2806,7 +2809,7 @@ index 41344ba..dc93090 100644
 +		if ($mobile) {
 +			await tick();
 +			showSidebar.set(false);
-@@ -108,12 +75,0 @@
+@@ -108,12 +78,0 @@
 -<svelte:window
 -	on:keydown={(e) => {
 -		if (e.key === 'Shift') shiftKey = true;
@@ -2819,20 +2822,20 @@ index 41344ba..dc93090 100644
 -	}}
 -/>
 -
-@@ -131 +87 @@
+@@ -131 +90 @@
 -		<DropdownMenu className="{className} font-sans text-xs">
 +		<DropdownMenu className="{className} font-sans rounded-2xl p-2 shadow-lg">
-@@ -133 +89 @@
+@@ -133 +92 @@
 -				<div>
 +				<div class="px-1.5 pt-1 pb-2">
-@@ -135,2 +90,0 @@
+@@ -135,2 +93,0 @@
 -						role="menuitem"
 -						class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-xs w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none text-left"
-@@ -137,0 +92 @@
+@@ -137,0 +95 @@
 +						class="flex w-full items-center gap-3 rounded-xl px-1 py-1 text-left hover:bg-base-50/70 dark:hover:bg-base-800/60 transition"
-@@ -141 +95,0 @@
+@@ -141 +98,0 @@
 -
-@@ -148,89 +102,8 @@
+@@ -148,89 +105,8 @@
 -						<div class="self-center shrink-0 size-4.5 flex items-center justify-center">
 -							<img
 -								src={`${WEBUI_API_BASE_URL}/users/${$user.id}/profile/image`}
@@ -2930,7 +2933,7 @@ index 41344ba..dc93090 100644
 +						<div class="min-w-0 flex-1">
 +							<div class="truncate text-[1rem] font-medium leading-snug text-base-900 dark:text-base-100">
 +								{$user.name}
-@@ -238,15 +111,3 @@
+@@ -238,15 +114,3 @@
 -						</div>
 -					</div>
 -				{:else}
@@ -2949,7 +2952,7 @@ index 41344ba..dc93090 100644
 +							<div class="mt-0.5 flex items-center gap-1.5 text-[0.8125rem] text-base-500 dark:text-base-400">
 +								<span class="inline-block size-2 rounded-full bg-green-500"></span>
 +								<span>在线</span>
-@@ -254,294 +114,0 @@
+@@ -254,294 +117,0 @@
 -							<div class="self-center truncate">{$i18n.t('Update your status')}</div>
 -						</button>
 -					</div>
@@ -3244,15 +3247,15 @@ index 41344ba..dc93090 100644
 -					>
 -						<div class="self-center">
 -							<HelpCircleIcon className="size-3.5" />
-@@ -549,2 +116 @@
+@@ -549,2 +119 @@
 -						<div class=" self-center truncate">{$i18n.t('Documentation')}</div>
 -					</a>
 +					</button>
-@@ -552,2 +118 @@
+@@ -552,2 +121 @@
 -					<!-- Releases -->
 -					<a
 +					<button
-@@ -555,5 +120,2 @@
+@@ -555,5 +123,2 @@
 -						href="https://github.com/open-webui/open-webui/releases"
 -						target="_blank"
 -						draggable="false"
@@ -3260,9 +3263,9 @@ index 41344ba..dc93090 100644
 -						id="chat-share-button"
 +						type="button"
 +						class="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-base-100/80 dark:bg-base-800/80 px-3 py-2 text-[0.875rem] text-base-700 dark:text-base-200 hover:bg-base-200/70 dark:hover:bg-base-700/80 transition cursor-pointer select-none"
-@@ -561,0 +124 @@
+@@ -561,0 +127 @@
 +							showUserStatusModal = true;
-@@ -564,28 +127,8 @@
+@@ -564,28 +130,8 @@
 -						<div class="self-center">
 -							<MapIcon className="size-3.5" />
 -						</div>
@@ -3299,7 +3302,7 @@ index 41344ba..dc93090 100644
 +						<span class="truncate">{$user?.status_message || '更新您的状态'}</span>
 +					</button>
 +				</div>
-@@ -594,27 +137 @@
+@@ -594,27 +140 @@
 -			<hr class="border-base-50/30 dark:border-base-800/30 my-0.5 mx-1 p-0" />
 -
 -			{#if role === 'admin'}
@@ -3328,13 +3331,13 @@ index 41344ba..dc93090 100644
 -				</a>
 -			{/if}
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
-@@ -624 +140,0 @@
+@@ -624 +143,0 @@
 -				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
-@@ -625,0 +142 @@
+@@ -625,0 +145 @@
 +				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
-@@ -628 +144,0 @@
+@@ -628 +147,0 @@
 -
-@@ -629,0 +146,9 @@
+@@ -629,0 +149,9 @@
 +					if ($mobile) {
 +						await tick();
 +						showSidebar.set(false);
@@ -3344,7 +3347,7 @@ index 41344ba..dc93090 100644
 +				<Settings className="size-4.5 shrink-0" strokeWidth="1.6" />
 +				<span class="truncate">{$i18n.t('Settings')}</span>
 +			</button>
-@@ -630,0 +156,7 @@
+@@ -630,0 +159,7 @@
 +			<button
 +				role="menuitem"
 +				type="button"
@@ -3352,7 +3355,7 @@ index 41344ba..dc93090 100644
 +				on:click={async () => {
 +					show = false;
 +					await showSettings.set('archived_chats');
-@@ -637,5 +169,2 @@
+@@ -637,5 +172,2 @@
 -				<div class="self-center">
 -					<Settings className="size-3.5" strokeWidth="1.5" />
 -				</div>
@@ -3360,7 +3363,7 @@ index 41344ba..dc93090 100644
 -				<HotkeyHint name="openSettings" className="ms-auto" />
 +				<ArchiveBox className="size-4.5 shrink-0" strokeWidth="1.6" />
 +				<span class="truncate">已归档对话</span>
-@@ -643,0 +173,26 @@
+@@ -643,0 +176,26 @@
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
 +
 +			<a
@@ -3387,11 +3390,11 @@ index 41344ba..dc93090 100644
 +
 +			<hr class="border-base-100 dark:border-base-800 my-1 mx-1" />
 +
-@@ -646 +200,0 @@
+@@ -646 +203,0 @@
 -				class="flex h-[1.6875rem] items-center gap-2 rounded-xl px-2 text-[0.8125rem] w-full hover:bg-base-50/60 dark:hover:bg-base-800/60 transition cursor-pointer select-none"
-@@ -647,0 +202 @@
+@@ -647,0 +205 @@
 +				class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[0.9375rem] text-base-800 dark:text-base-100 hover:bg-base-100/80 dark:hover:bg-base-800/70 transition cursor-pointer select-none"
-@@ -654,4 +209,2 @@
+@@ -654,4 +212,2 @@
 -				<div class="self-center">
 -					<LogOutIcon className="size-3.5" strokeWidth="1.5" />
 -				</div>

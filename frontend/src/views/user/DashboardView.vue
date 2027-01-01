@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
-    <WebChatEntry dashboard />
+    <WebChatEntry ref="chatEntry" dashboard />
     <EditorialWorkbench
+      :builtin-chat="chatEntry?.enabled" :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
       v-model:start-date="startDate" v-model:end-date="endDate" v-model:granularity="granularity"
       :stats="stats" :user="user" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode"
       :platform-quotas="platformQuotas" :trend-data="trendData" :model-stats="modelStats" :recent-usage="recentUsage"
@@ -20,6 +21,11 @@ import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/t
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
 
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
+import { useAppStore } from '@/stores/app'
+
+const appStore = useAppStore()
+const chatEntry = ref<InstanceType<typeof WebChatEntry>>()
 const authStore = useAuthStore(); const user = computed(() => authStore.user)
 const stats = ref<UserWorkbenchStats | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])

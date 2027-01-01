@@ -23,14 +23,14 @@
         </div>
         <div class="keys-kpi-card keys-kpi-today rounded-2xl border p-5">
           <p class="text-xs font-medium text-[var(--ed-text-secondary)]">{{ t('editorial.keys.todayCost') }}</p>
-          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">${{ pageTodayCost.toFixed(4) }}</p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">{{ walletSymbol }}{{ pageTodayCost.toFixed(4) }}</p>
           <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.pageScope') }}</p>
         </div>
         <div class="keys-kpi-card keys-kpi-period rounded-2xl border p-5">
           <p class="text-xs font-medium text-[var(--ed-text-secondary)]">
             {{ usagePreset === '30days' ? t('editorial.keys.periodCost') : t('keys.selectedPeriod') }}
           </p>
-          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">${{ pagePeriodCost.toFixed(4) }}</p>
+          <p class="editorial-tabular mt-2.5 text-2xl font-bold tracking-tight text-[var(--ed-text)]">{{ walletSymbol }}{{ pagePeriodCost.toFixed(4) }}</p>
           <p class="mt-2 text-xs text-[var(--ed-text-muted)]">{{ t('editorial.keys.pageScope') }}</p>
         </div>
       </section>
@@ -219,12 +219,12 @@
         </div>
 
         <div
-          v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0 || selectedIds.length"
+          v-if="apiBaseUrl || (publicSettings?.custom_endpoints?.length ?? 0) > 0 || selectedIds.length"
           class="flex flex-wrap items-center justify-between gap-3"
         >
           <EndpointPopover
-            v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
-            :api-base-url="publicSettings?.api_base_url || ''"
+            v-if="apiBaseUrl || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
+            :api-base-url="apiBaseUrl"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
           <div v-if="selectedIds.length" class="ml-auto flex flex-wrap items-center gap-2.5 text-xs">
@@ -414,6 +414,7 @@
 
           <template #cell-usage="{ row }">
             <div class="key-usage-cell text-sm">
+              <span v-if="row.usage_discount" data-testid="api-key-usage-discount" class="text-xs text-emerald-600">{{ t('keys.usageDiscountActive', { rate: row.usage_discount.rate.toFixed(4), endsAt: formatDateTime(row.usage_discount.ends_at) }) }}</span>
               <div class="flex items-center gap-1.5">
                 <span class="key-usage-label text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span v-if="usageLoading" data-test="usage-pending"
@@ -441,9 +442,9 @@
                     item.used >= item.limit * 0.8 ? 'text-yellow-500' :
                     'text-gray-900 dark:text-white'
                   ]">
-                    <span class="key-usage-amount">${{ item.used?.toFixed(2) || '0.00' }}</span>
+                    <span class="key-usage-amount">{{ walletSymbol }}{{ item.used?.toFixed(2) || '0.00' }}</span>
                     <span>/</span>
-                    <span class="key-usage-amount">${{ item.limit?.toFixed(2) }}</span>
+                    <span class="key-usage-amount">{{ walletSymbol }}{{ item.limit?.toFixed(2) }}</span>
                   </div>
                 </div>
                 <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -476,7 +477,7 @@
                     row.usage_5h >= row.rate_limit_5h * 0.8 ? 'text-yellow-500' :
                     'text-gray-700 dark:text-gray-300'
                   ]">
-                    ${{ row.usage_5h?.toFixed(2) || '0.00' }}/${{ row.rate_limit_5h?.toFixed(2) }}
+                    {{ walletSymbol }}{{ row.usage_5h?.toFixed(2) || '0.00' }}/{{ walletSymbol }}{{ row.rate_limit_5h?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -504,7 +505,7 @@
                     row.usage_7d >= row.rate_limit_7d * 0.8 ? 'text-yellow-500' :
                     'text-gray-700 dark:text-gray-300'
                   ]">
-                    ${{ row.usage_7d?.toFixed(2) || '0.00' }}/${{ row.rate_limit_7d?.toFixed(2) }}
+                    {{ walletSymbol }}{{ row.usage_7d?.toFixed(2) || '0.00' }}/{{ walletSymbol }}{{ row.rate_limit_7d?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -993,11 +994,11 @@
               <div class="flex items-center gap-2">
                 <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700">
                   <span class="font-medium text-gray-900 dark:text-white">
-                    ${{ selectedKey.quota_used?.toFixed(4) || '0.0000' }}
+                    {{ walletSymbol }}{{ selectedKey.quota_used?.toFixed(4) || '0.0000' }}
                   </span>
                   <span class="mx-2 text-gray-400">/</span>
                   <span class="text-gray-500 dark:text-gray-400">
-                    ${{ selectedKey.quota?.toFixed(2) || '0.00' }}
+                    {{ walletSymbol }}{{ selectedKey.quota?.toFixed(2) || '0.00' }}
                   </span>
                 </div>
                 <button
@@ -1042,11 +1043,11 @@
                   selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
                   'text-gray-900 dark:text-white'
                 ]">
-                  ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
+                  {{ walletSymbol }}{{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
                 </span>
                 <span class="mx-2 text-gray-400">/</span>
                 <span class="text-gray-500 dark:text-gray-400">
-                  ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
+                  {{ walletSymbol }}{{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
                 </span>
               </div>
               <button type="button" class="btn btn-secondary text-sm" data-test="reset-daily"
@@ -1114,11 +1115,11 @@
                       selectedKey.usage_5h >= selectedKey.rate_limit_5h * 0.8 ? 'text-yellow-500' :
                       'text-gray-900 dark:text-white'
                     ]">
-                      ${{ selectedKey.usage_5h?.toFixed(4) || '0.0000' }}
+                      {{ walletSymbol }}{{ selectedKey.usage_5h?.toFixed(4) || '0.0000' }}
                     </span>
                     <span class="mx-2 text-gray-400">/</span>
                     <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_5h?.toFixed(2) || '0.00' }}
+                      {{ walletSymbol }}{{ selectedKey.rate_limit_5h?.toFixed(2) || '0.00' }}
                     </span>
                   </div>
                 </div>
@@ -1160,11 +1161,11 @@
                       selectedKey.usage_7d >= selectedKey.rate_limit_7d * 0.8 ? 'text-yellow-500' :
                       'text-gray-900 dark:text-white'
                     ]">
-                      ${{ selectedKey.usage_7d?.toFixed(4) || '0.0000' }}
+                      {{ walletSymbol }}{{ selectedKey.usage_7d?.toFixed(4) || '0.0000' }}
                     </span>
                     <span class="mx-2 text-gray-400">/</span>
                     <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_7d?.toFixed(2) || '0.00' }}
+                      {{ walletSymbol }}{{ selectedKey.rate_limit_7d?.toFixed(2) || '0.00' }}
                     </span>
                   </div>
                 </div>
@@ -1384,7 +1385,7 @@
     <UseKeyModal
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
-      :base-url="publicSettings?.api_base_url || ''"
+      :base-url="apiBaseUrl"
       :site-name="publicSettings?.site_name"
       :platform="selectedKey?.group?.platform || null"
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
@@ -1394,7 +1395,7 @@
     <CodexQuickConfigModal
       :show="showCodexQuickConfigModal"
       :api-key="selectedKey?.key || ''"
-      :base-url="publicSettings?.api_base_url || ''"
+      :base-url="apiBaseUrl"
       :site-name="publicSettings?.site_name"
       :platform="selectedCodexQuickConfigPlatform"
       @close="closeCodexQuickConfigModal"
@@ -1510,6 +1511,7 @@
 </template>
 
 <script setup lang="ts">
+import { settlementSymbol } from '@/utils/settlementCurrency'
 import WebChatEntry from '@/components/keys/WebChatEntry.vue'
 import { canChat } from '@/api/webChat'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -1763,7 +1765,7 @@ const usageLoading = ref(false)
 const usageFailed = ref(false)
 const formatUsageCost = (keyID: number, field: 'today_actual_cost' | 'total_actual_cost') => {
   if (usageLoading.value || usageFailed.value) return '—'
-  return `$${(usageStats.value[keyID]?.[field] ?? 0).toFixed(4)}`
+  return `${walletSymbol.value}${(usageStats.value[keyID]?.[field] ?? 0).toFixed(4)}`
 }
 const onUsageDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
   if (!range.startDate || !range.endDate || range.startDate > range.endDate) {
@@ -1939,6 +1941,10 @@ const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(appStore.cachedPublicSettings ?? null)
 const multiGroupEnabled = computed(() => publicSettings.value?.api_key_multi_group_enabled !== false)
+const walletSymbol = computed(() => settlementSymbol(publicSettings.value?.billing_settlement_currency))
+const apiBaseUrl = computed(() =>
+  publicSettings.value?.api_base_url || (publicSettings.value?.subsite_id ? window.location.origin : '')
+)
 const publicSettingsLoading = ref(!appStore.cachedPublicSettings)
 const dropdownRef = ref<HTMLElement | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
@@ -2695,7 +2701,7 @@ const importToMagpie = (row: ApiKey) => {
   }
   const result = buildMagpieImportLink({
     dashboardOrigin: window.location.origin,
-    baseUrl: settings.api_base_url,
+    baseUrl: apiBaseUrl.value,
     siteName: settings.site_name,
     groups: groups.value,
     row
@@ -2727,7 +2733,7 @@ const importToCcswitch = (row: ApiKey) => {
 }
 
 const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
-  const baseUrl = publicSettings.value?.api_base_url || window.location.origin
+  const baseUrl = apiBaseUrl.value || window.location.origin
   const platform = row.group?.platform || 'anthropic'
 
   const usageScript = CC_SWITCH_USAGE_SCRIPT

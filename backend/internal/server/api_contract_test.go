@@ -3,13 +3,11 @@
 package server_test
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/http"
-	"net/http/httptest"
 	"sort"
 	"testing"
 	"time"
@@ -49,6 +47,13 @@ func TestUserDashboardStatsContract(t *testing.T) {
 	require.JSONEq(t, body, unknownBody)
 }
 
+func TestPlazaPerformanceMetricsContract(t *testing.T) {
+	window := service.PlazaPerformanceHour{Success: 10, DurationCount: 10, DurationSum: 20000, OutputTokens: 850}
+	body, err := json.Marshal(window.Summary())
+	require.NoError(t, err)
+	require.JSONEq(t, `{"success_rate":100,"avg_ttft_ms":null,"avg_latency_ms":2000,"output_tokens_per_second":42.5}`, string(body))
+}
+
 func TestAPIContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -62,6 +67,68 @@ func TestAPIContracts(t *testing.T) {
 		wantStatus int
 		wantJSON   string
 	}{
+		{
+			name:       "GET /api/v1/admin/settings/billing-settlement defaults to legacy USD",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement rejects CNY even with a fixed rate",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":7.24}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusBadRequest,
+			wantJSON:   `{"code":400,"message":"当前仅支持 USD 结算，暂不允许切换至 CNY","reason":"BILLING_SETTLEMENT_USD_ONLY"}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement accepts zero rate in USD mode",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"billing_settlement_currency":"USD","billing_usd_to_cny_rate":0}}`,
+		},
+		{
+			name:       "PUT /api/v1/admin/settings/billing-settlement rejects zero rate in CNY mode",
+			method:     http.MethodPut,
+			path:       "/api/v1/admin/settings/billing-settlement",
+			body:       `{"billing_settlement_currency":"CNY","billing_usd_to_cny_rate":0}`,
+			headers:    map[string]string{"Content-Type": "application/json"},
+			wantStatus: http.StatusBadRequest,
+			wantJSON:   `{"code":400,"message":"当前仅支持 USD 结算，暂不允许切换至 CNY","reason":"BILLING_SETTLEMENT_USD_ONLY"}`,
+		},
+		{
+			name:       "GET /api/v1/admin/profit-operations/reconciliation",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/profit-operations/reconciliation?day=2024-02-01",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"day":"2024-02-01","enabled":false,"computed_at":null,"rows":[]}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/collaboration/overview",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/overview",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"total_sites":3,"active_sites":1,"pending_sites":2,"today":{"requests":1,"amount":0.25},"last_7_days":{"requests":1,"amount":0.25}}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/collaboration/pending-count",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/pending-count",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"count":2}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/subsites/7/ops-groups",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/subsites/7/ops-groups",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":[{"group_id":8,"group_name":"Main","enabled":true,"display_name":"Local","purchase_multiplier":null,"sell_multiplier":1.5,"today":{"requests":0,"amount":0},"last_7_days":{"requests":0,"amount":0}}]}`,
+		},
 		{
 			name:       "GET /api/v1/auth/me",
 			method:     http.MethodGet,
@@ -768,6 +835,7 @@ func TestAPIContracts(t *testing.T) {
 					service.SettingKeyEmailVerifyEnabled:               "false",
 					service.SettingKeyRegistrationEmailSuffixWhitelist: "[]",
 					service.SettingKeyPromoCodeEnabled:                 "true",
+					service.SettingKeyOpenAIPreserveReasoningID:        "true",
 
 					service.SettingKeySMTPHost:     "smtp.example.com",
 					service.SettingKeySMTPPort:     "587",
@@ -863,6 +931,7 @@ func TestAPIContracts(t *testing.T) {
 					"promo_code_enabled": true,
 					"password_reset_enabled": false,
 						"frontend_url": "",
+						"frontend_url_allowlist": [],
 						"totp_enabled": false,
 						"totp_encryption_key_configured": false,
 						"passkey_enabled": false,
@@ -1088,6 +1157,7 @@ func TestAPIContracts(t *testing.T) {
 					"openai_codex_ticket_harvest_proxy_url": "",
 					"openai_codex_ticket_harvest_proxy_configured": false,
 					"openai_codex_ticket_models": ["gpt-6-astra", "gpt-5.6-sol"],
+					"retry_mode": "safe",
 					"min_codex_version": "",
 					"max_codex_version": "",
 					"codex_cli_only_blacklist": "",
@@ -1115,6 +1185,7 @@ func TestAPIContracts(t *testing.T) {
 					"openai_low_upstream_rate_priority_enabled": true,
 					"openai_oauth_scheduling_rate_multiplier": 0.05,
 					"openai_ttft_mode": "semantic",
+					"openai_preserve_reasoning_id": true,
 					"openai_advanced_scheduler_enabled": true,
 					"openai_advanced_scheduler_sticky_weighted_enabled": false,
 					"openai_advanced_scheduler_subscription_priority_enabled": false,
@@ -1166,6 +1237,8 @@ func TestAPIContracts(t *testing.T) {
 					"payment_usdt_recharge_fee_waiver_min": 0,
 					"payment_recharge_bonus_tiers": [],
 					"payment_recharge_bonus_mode": "bonus",
+					"payment_recharge_bonus_starts_at": "",
+					"payment_recharge_bonus_ends_at": "",
 					"payment_recharge_bonus_notice": "",
 					"payment_load_balance_strategy": "",
 					"payment_product_name_prefix": "",
@@ -1334,6 +1407,7 @@ func TestAPIContracts(t *testing.T) {
 					"promo_code_enabled": true,
 					"password_reset_enabled": false,
 					"frontend_url": "",
+					"frontend_url_allowlist": [],
 						"invitation_code_enabled": false,
 						"totp_enabled": false,
 						"totp_encryption_key_configured": false,
@@ -1537,6 +1611,7 @@ func TestAPIContracts(t *testing.T) {
 					"openai_codex_ticket_harvest_proxy_url": "",
 					"openai_codex_ticket_harvest_proxy_configured": false,
 					"openai_codex_ticket_models": ["gpt-6-astra", "gpt-5.6-sol"],
+					"retry_mode": "safe",
 					"min_codex_version": "",
 					"max_codex_version": "",
 					"codex_cli_only_blacklist": "",
@@ -1552,6 +1627,7 @@ func TestAPIContracts(t *testing.T) {
 					"openai_low_upstream_rate_priority_enabled": false,
 					"openai_oauth_scheduling_rate_multiplier": 1,
 					"openai_ttft_mode": "semantic",
+					"openai_preserve_reasoning_id": false,
 					"openai_advanced_scheduler_enabled": false,
 					"openai_advanced_scheduler_sticky_weighted_enabled": false,
 					"openai_advanced_scheduler_subscription_priority_enabled": false,
@@ -1602,6 +1678,8 @@ func TestAPIContracts(t *testing.T) {
 					"payment_usdt_recharge_fee_waiver_min": 0,
 					"payment_recharge_bonus_tiers": [],
 					"payment_recharge_bonus_mode": "bonus",
+					"payment_recharge_bonus_starts_at": "",
+					"payment_recharge_bonus_ends_at": "",
 					"payment_recharge_bonus_notice": "",
 					"payment_load_balance_strategy": "",
 					"payment_product_name_prefix": "",
@@ -1902,7 +1980,14 @@ func newContractDeps(t *testing.T) *contractDeps {
 
 	v1Admin := v1.Group("/admin")
 	v1Admin.Use(adminAuth)
+	v1Admin.GET("/profit-operations/reconciliation", reconciliationHandler())
+	ops := handler.NewAdminSubsiteHandler(service.NewSubsiteService(contractSubsites{}, nil))
+	v1Admin.GET("/collaboration/overview", ops.OpsOverview)
+	v1Admin.GET("/collaboration/pending-count", ops.PendingCount)
+	v1Admin.GET("/subsites/:id/ops-groups", ops.OpsGroups)
 	v1Admin.GET("/settings", adminSettingHandler.GetSettings)
+	v1Admin.GET("/settings/billing-settlement", adminSettingHandler.GetBillingSettlement)
+	v1Admin.PUT("/settings/billing-settlement", adminSettingHandler.UpdateBillingSettlement)
 	v1Admin.POST("/accounts/bulk-update", adminAccountHandler.BulkUpdate)
 
 	return &contractDeps{
@@ -1916,23 +2001,6 @@ func newContractDeps(t *testing.T) *contractDeps {
 		settingRepo: settingRepo,
 		redeemRepo:  redeemRepo,
 	}
-}
-
-func doRequest(t *testing.T, router http.Handler, method, path, body string, headers map[string]string) (int, string) {
-	t.Helper()
-
-	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	respBody, err := io.ReadAll(w.Result().Body)
-	require.NoError(t, err)
-
-	return w.Result().StatusCode, string(respBody)
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -3287,7 +3355,9 @@ func (r *stubSettingRepo) Set(ctx context.Context, key, value string) error {
 func (r *stubSettingRepo) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {
 	out := make(map[string]string, len(keys))
 	for _, key := range keys {
-		out[key] = r.all[key]
+		if value, exists := r.all[key]; exists {
+			out[key] = value
+		}
 	}
 	return out, nil
 }
@@ -3350,3 +3420,17 @@ var (
 	_ service.UsageLogRepository         = (*stubUsageLogRepo)(nil)
 	_ service.SettingRepository          = (*stubSettingRepo)(nil)
 )
+
+type contractSubsites struct{ service.SubsiteRepository }
+
+func (contractSubsites) PendingCount(context.Context) (int64, error) { return 2, nil }
+func (contractSubsites) AdminOpsOverview(context.Context) (*service.AdminSubsiteOpsOverview, error) {
+	usage := service.SubsiteUsageWindow{Requests: 1, Amount: 0.25}
+	return &service.AdminSubsiteOpsOverview{TotalSites: 3, ActiveSites: 1, PendingSites: 2, Today: usage, Last7Days: usage}, nil
+}
+func (contractSubsites) AdminOpsGroups(_ context.Context, id int64) ([]service.AdminSubsiteGroupOps, error) {
+	if id != 7 {
+		return nil, service.ErrSubsiteForbidden
+	}
+	return []service.AdminSubsiteGroupOps{{AdminSubsiteGroup: service.AdminSubsiteGroup{GroupID: 8, GroupName: "Main", Enabled: true, DisplayName: "Local", SellMultiplier: new(1.5)}}}, nil
+}

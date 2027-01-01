@@ -95,6 +95,11 @@ func liandongTestService(t *testing.T) (*CatfkService, int64) {
 	require.NoError(t, err)
 	_, err = client.ExecContext(ctx, string(m))
 	require.NoError(t, err)
+	// SQLite 夹具补齐 437 的收据列，数组沿用 Catfk 测试的文本表示。
+	_, err = client.ExecContext(ctx, "ALTER TABLE catfk_orders ADD COLUMN receipt_redeem_ids TEXT NOT NULL DEFAULT '{}'")
+	require.NoError(t, err)
+	_, err = client.ExecContext(ctx, "ALTER TABLE catfk_orders ADD COLUMN receipt_paid_amount NUMERIC")
+	require.NoError(t, err)
 	u, err := client.User.Create().SetEmail("fixture@example.org").SetPasswordHash("fixture").SetBalance(0).Save(ctx)
 	require.NoError(t, err)
 	users := &mockUserRepo{getByIDUser: &User{ID: u.ID, Email: u.Email}}

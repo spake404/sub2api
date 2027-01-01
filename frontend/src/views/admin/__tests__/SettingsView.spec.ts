@@ -478,6 +478,7 @@ const baseSettingsResponse = {
   custom_menu_items: [],
   custom_endpoints: [],
   frontend_url: "",
+  frontend_url_allowlist: [],
   smtp_host: "",
   email_provider: "smtp",
   resend_api_key_configured: false,
@@ -553,6 +554,7 @@ const baseSettingsResponse = {
   min_claude_code_version: "",
   max_claude_code_version: "",
   allow_ungrouped_key_scheduling: false,
+  retry_mode: "safe",
   openai_ttft_mode: "semantic",
   enable_fingerprint_unification: true,
   enable_metadata_passthrough: false,
@@ -1275,8 +1277,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await tabBadge("gateway").trigger("click");
     await flushPromises();
 
-    // Each of the eight gateway notices occupies its own place in tab flow.
-    for (let remaining = 7; remaining > 0; remaining--) {
+    // Each of the ten gateway notices occupies its own place in tab flow.
+    for (let remaining = 9; remaining > 0; remaining--) {
       expect(tabBadge("gateway").exists()).toBe(true);
       await tabBadge("gateway").trigger("click");
       await flushPromises();
@@ -2905,6 +2907,56 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
+  it("loads, validates, and saves frontend_url_allowlist under password reset settings", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      email_verify_enabled: true,
+      password_reset_enabled: true,
+      frontend_url: "https://main.example.com",
+      frontend_url_allowlist: [
+        "https://mirror.example.com",
+        "https://alt.example.com/portal",
+      ],
+    });
+    const wrapper = mountView();
+
+    await flushPromises();
+    await openSecurityTab(wrapper);
+
+    const textarea = wrapper.get('[data-testid="frontend-url-allowlist-input"]');
+    expect((textarea.element as HTMLTextAreaElement).value).toBe(
+      "https://mirror.example.com\nhttps://alt.example.com/portal",
+    );
+
+    // Invalid entry blocks submit and surfaces an error
+    showError.mockClear();
+    updateSettings.mockClear();
+    await textarea.setValue("https://mirror.example.com\nhttps://user:pass@evil.example.com");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(showError).toHaveBeenCalledTimes(1);
+    expect(updateSettings).not.toHaveBeenCalled();
+
+    // Valid entries trim trailing slashes, skip blank lines, and deduplicate
+    showError.mockClear();
+    await textarea.setValue(
+      "  https://mirror.example.com/ \n\nhttps://mirror.example.com\nhttps://new.example.com:8443/sub/\n",
+    );
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(showError).not.toHaveBeenCalled();
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        frontend_url: "https://main.example.com",
+        frontend_url_allowlist: [
+          "https://mirror.example.com",
+          "https://new.example.com:8443/sub",
+        ],
+      }),
+    );
+  });
+
   it("loads, edits, and saves recharge bonus tiers and the notice", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
@@ -3434,6 +3486,8 @@ describe("admin SettingsView payment visible method controls", () => {
     [NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory, 1],
     [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 0],
     [NEW_FEATURE_NOTICES.openaiSameUserContinuation, 1],
+    [NEW_FEATURE_NOTICES.openaiPreserveReasoningID, 0],
+    [NEW_FEATURE_NOTICES.openaiPreserveReasoningID, 1],
   ] as const)("persists %s dismissal from entry %s without dismissing other features", async (notice, index) => {
     const old = notice === NEW_FEATURE_NOTICES.openaiSameUserContinuation
       ? NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory
@@ -3449,10 +3503,12 @@ describe("admin SettingsView payment visible method controls", () => {
     expect((wrapper.get('[data-testid="openai-409-omit-encrypted-history-toggle"]').element as HTMLInputElement).checked).toBe(false);
     await badges()[index]!.trigger('click');
     expect(badges()).toHaveLength(0);
+    expect(wrapper.get<HTMLInputElement>('[data-testid="openai-preserve-reasoning-id-toggle"]').element.checked).toBe(false);
     expect(updateSettings).not.toHaveBeenCalled();
     wrapper.unmount();
     const refreshed = mountView();
     await flushPromises();
+    await openGatewayTab(refreshed);
     expect(refreshed.findAllComponents(NewFeatureBadge)
       .filter(b => b.props('noticeId') === old || b.props('noticeId') === notice)
       .flatMap(b => b.findAll('[data-testid="new-feature-badge"]'))).toHaveLength(0);
@@ -3545,6 +3601,41 @@ describe("admin SettingsView payment visible method controls", () => {
     const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(payload.openai_400_omit_encrypted_history_enabled).toBe(false);
     expect(payload.openai_409_omit_encrypted_history_enabled).toBe(false);
+  });
+
+  it.each([false, true])("loads and toggles OpenAI reasoning.id preservation (initial=%s)", async (enabled) => {
+    if (enabled) {
+      getSettings.mockResolvedValueOnce({
+        ...baseSettingsResponse,
+        openai_preserve_reasoning_id: true,
+      });
+    }
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="openai-preserve-reasoning-id-toggle"]');
+    expect(toggle.element.checked).toBe(enabled);
+    await toggle.setValue(!enabled);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+      openai_preserve_reasoning_id: !enabled,
+    });
+  });
+
+  it("loads and saves global gateway retries", async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, retry_mode: "full" });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const select = wrapper.get("#gateway-retry-mode");
+    expect((select.element as HTMLSelectElement).value).toBe("full");
+    await select.setValue("off");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls.at(-1)?.[0]).toMatchObject({ retry_mode: "off" });
   });
 
   it("loads and saves the OpenAI Responses first-token metric mode", async () => {

@@ -1,6 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../client'
+import { openChat } from '../webChat'
 import { clearAuthToken, logout } from '../auth'
 
 describe('主站与工作台的本地会话', () => {
@@ -39,8 +40,34 @@ describe('主站与工作台的本地会话', () => {
   })
 
   it('直接清除认证时移除工作台本地状态', () => {
+    localStorage.setItem('chat.workspace', 'old')
     clearAuthToken()
+    expect(localStorage.getItem('chat.workspace')).toBeNull()
     expect(localStorage.getItem('token')).toBeNull()
+  })
+
+  it('等待设备登出期间主站令牌已清除时不再请求授权', async () => {
+    localStorage.setItem('chat.pendingLogout', 'builtin:old')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 204 }))
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({})
+    const pending = openChat()
+    localStorage.removeItem('auth_token')
+    await expect(pending).rejects.toThrow()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('授权请求已发出后换号，迟到的令牌和版本均不落盘', async () => {
+    const post = vi.spyOn(apiClient, 'post').mockImplementation(async () => {
+      localStorage.setItem('auth_user', '{"id":8}')
+      localStorage.setItem('auth_token', 'new')
+      localStorage.setItem('token', 'new-chat')
+      localStorage.setItem('chat.workspace', 'new-workspace')
+      return { data: { owner: 7, token: 'late', revision: 'old' } }
+    })
+    await expect(openChat()).rejects.toThrow()
+    expect(post).toHaveBeenCalledOnce()
+    expect(localStorage.getItem('token')).toBe('new-chat')
+    expect(localStorage.getItem('chat.workspace')).toBe('new-workspace')
   })
 
   it('退出请求返回前其他标签页已换号时保留新身份', async () => {

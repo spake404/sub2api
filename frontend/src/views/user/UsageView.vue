@@ -37,7 +37,7 @@
       </header>
 
       <div v-if="showUsageControls && usageStats" class="editorial-usage-stats">
-        <UsageStatsCards :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+        <UsageStatsCards :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
       </div>
       <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
@@ -53,6 +53,7 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :start-date="startDate"
             :end-date="endDate"
           />
@@ -63,6 +64,7 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :start-date="startDate"
             :end-date="endDate"
           />
@@ -80,11 +82,12 @@
             :show-metric-toggle="true"
             :enable-breakdown="false"
             :show-account-cost="false"
+            :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)"
             :title="t('usage.endpointDistribution')"
             :start-date="startDate"
             :end-date="endDate"
           />
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+          <TokenUsageTrend :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
 
@@ -266,6 +269,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import { historicalAmountPrefix } from '@/utils/settlementCurrency'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -739,7 +743,6 @@ const exportToCSV = async () => {
       ...(includeUpstreamResponseModel.value ? ['Upstream Response Model'] : []),
       'Reasoning Effort',
       'Inbound Endpoint',
-      'IP Address',
       'Type',
       'Billing Mode',
       'Input Tokens',
@@ -760,7 +763,6 @@ const exportToCSV = async () => {
       ...(includeUpstreamResponseModel.value ? [log.upstream_response_model?.trim() || ''] : []),
       formatReasoningEffort(log.reasoning_effort),
       log.inbound_endpoint || '',
-      log.ip_address || '',
       getRequestTypeExportText(log),
       getBillingModeLabel(getDisplayBillingMode(log), t),
       log.input_tokens,
@@ -802,7 +804,7 @@ const exportToCSV = async () => {
 }
 
 const ALWAYS_VISIBLE = ['created_at']
-const DEFAULT_HIDDEN_COLUMNS = ['user_agent']
+const DEFAULT_HIDDEN_COLUMNS: string[] = []
 const HIDDEN_COLUMNS_KEY = 'user-usage-hidden-columns'
 
 const allColumns = computed<Column[]>(() => [
@@ -810,7 +812,6 @@ const allColumns = computed<Column[]>(() => [
   { key: 'model', label: t('usage.model'), sortable: true },
   { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
   { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
-  { key: 'ip_address', label: 'IP', sortable: false },
   { key: 'group', label: t('admin.usage.group'), sortable: false },
   { key: 'stream', label: t('usage.type'), sortable: false },
   { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
@@ -818,7 +819,6 @@ const allColumns = computed<Column[]>(() => [
   { key: 'cost', label: t('usage.cost'), sortable: false },
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },
-  { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
   { key: 'request_id', label: t('usage.troubleshooting.requestId'), sortable: false },
 ])
 
@@ -845,7 +845,7 @@ const loadSavedColumns = () => {
 
 // 错误请求 tab 独立列设置(机制同用量列设置,存储互不影响)
 const ERR_ALWAYS_VISIBLE = ['status', 'created_at']
-const ERR_DEFAULT_HIDDEN_COLUMNS = ['user_agent']
+const ERR_DEFAULT_HIDDEN_COLUMNS: string[] = []
 const ERR_HIDDEN_COLUMNS_KEY = 'user-usage-error-hidden-columns'
 
 // key 须与 UserErrorRequestsTable 的 allColumns 一致
@@ -853,7 +853,6 @@ const errAllColumns = computed<Column[]>(() => [
   { key: 'key_name', label: t('usage.errors.keyName') },
   { key: 'model', label: t('usage.errors.model') },
   { key: 'endpoint', label: t('usage.errors.endpoint') },
-  { key: 'client_ip', label: 'IP' },
   { key: 'group', label: t('admin.usage.group') },
   { key: 'type', label: t('usage.type') },
   { key: 'platform', label: t('usage.errors.platform') },
@@ -861,7 +860,6 @@ const errAllColumns = computed<Column[]>(() => [
   { key: 'status', label: t('usage.errors.status') },
   { key: 'message', label: t('usage.errors.message') },
   { key: 'created_at', label: t('usage.errors.time') },
-  { key: 'user_agent', label: t('usage.userAgent') },
 ])
 
 const errHiddenColumns = reactive<Set<string>>(new Set())

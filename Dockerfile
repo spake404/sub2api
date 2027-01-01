@@ -16,6 +16,13 @@ ARG GOSUMDB=sum.golang.google.cn
 ARG NPM_CONFIG_REGISTRY=
 
 # -----------------------------------------------------------------------------
+# 工作台与管理面分别构建，运行时无需 Node 或 Git
+FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS chat-builder
+RUN apk add --no-cache git bash python3 make g++
+COPY deploy/web-chat/ /build/web-chat/
+COPY frontend/src/api/ /frontend/src/api/
+RUN --mount=type=cache,id=sub2api-chat-npm,target=/root/.npm bash /build/web-chat/build.sh /output/chat
+
 # Stage 1: Frontend Builder
 # -----------------------------------------------------------------------------
 # --platform=$BUILDPLATFORM: the frontend output is JS (arch-neutral), so build
@@ -83,6 +90,7 @@ COPY backend/ ./
 
 # Copy frontend dist from previous stage (must be after backend copy to avoid being overwritten)
 COPY --from=frontend-builder /app/backend/internal/web/dist ./internal/web/dist
+COPY --from=chat-builder /output/chat ./internal/web/dist/chat
 
 # Build the binary (BuildType=release for CI builds, embed frontend)
 # Version precedence: build arg VERSION > exact git tag > cmd/server/VERSION
@@ -156,8 +164,7 @@ COPY LICENSES/BEpusdt-GPL-3.0.txt /app/LICENSES/BEpusdt-GPL-3.0.txt
 RUN mkdir -p /app/data && chown sub2api:sub2api /app/data
 
 # Copy entrypoint script (fixes volume permissions then drops to sub2api)
-COPY deploy/docker-entrypoint.sh /app/docker-entrypoint.sh
-RUN chmod +x /app/docker-entrypoint.sh
+COPY --chmod=0755 deploy/docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # Expose port (can be overridden by SERVER_PORT env var)
 EXPOSE 8080

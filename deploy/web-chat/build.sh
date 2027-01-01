@@ -4,6 +4,13 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="${1:?需要指定全新的工作台静态文件目录}"
 if [[ -e "$dest" ]]; then echo "工作台输出目录已存在，停止构建" >&2; exit 1; fi
+# bundle.mjs 从部署脚本的相对路径读取主站同步模块，容器构建也须复制源码。
+for module in webChatSync tokenRefresh sessionLifecycle url; do
+  if [[ ! -f "$here/../../frontend/src/api/$module.ts" ]]; then
+    echo "缺少主站同步源码 frontend/src/api/$module.ts，请检查构建上下文" >&2
+    exit 1
+  fi
+done
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 git -c core.autocrlf=false clone --depth 1 --branch v0.13.5 --single-branch https://github.com/open-webui/open-webui.git "$work/source"

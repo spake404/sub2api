@@ -235,6 +235,7 @@ export interface LoginAgreementDocument {
 export type ModelPlazaMode = 'v1' | 'v2'
 
 export interface PublicSettings {
+  billing_settlement_currency?: 'USD' | 'CNY'
  teams_enabled?:boolean
  subsites_enabled?:boolean
  subsite_id?:number|null
@@ -556,6 +557,7 @@ export interface ApiError {
 export interface PaginatedResponse<T> {
   items: T[]
   total: number
+  total_is_lower_bound?: boolean
   page: number
   page_size: number
   pages: number
@@ -845,6 +847,7 @@ export interface ApiKey {
   current_concurrency: number
   concurrency_limit: number // 0 = no additional key limit
   group?: Group
+  usage_discount?: { rate: number; ends_at: string } | null
   rate_limit_5h: number
   rate_limit_1d: number
   rate_limit_7d: number
@@ -1568,6 +1571,7 @@ export interface Account {
     upstream_billing_group_sync_enabled?: boolean
     upstream_billing_rate_sync_enabled?: boolean
     upstream_billing_probe?: UpstreamBillingProbeSnapshot
+    provider_hold?: { provider_id: number; reason: string; held_at: string }
     codex_reset_credit_snapshot?: {
       available_count?: number
       credits?: { expires_at?: string }[]
@@ -1882,7 +1886,7 @@ export interface CodexUsageSnapshot {
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
 export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions' | 'follow_inbound'
-export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos'
+export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos' | `custom:${string}`
 
 export interface OpenAICompactState {
   openai_compact_mode?: OpenAICompactMode
@@ -2188,6 +2192,8 @@ export interface UsageLog {
   /** Final response model; only present for user rows when the channel enables expose_response_model. */
   response_model?: string | null
   service_tier?: string | null
+  /** Names of the price rules that set this charge. */
+  price_rules?: string
   reasoning_effort?: string | null
   inbound_endpoint?: string | null
   upstream_endpoint?: string | null
@@ -2211,6 +2217,7 @@ export interface UsageLog {
   total_cost: number
   actual_cost: number
   rate_multiplier: number
+  discount_original_rate?: number | null
   long_context_billing_applied: boolean
   billing_type: number
 

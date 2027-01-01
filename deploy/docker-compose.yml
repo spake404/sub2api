@@ -40,6 +40,8 @@ services:
       # in config.yaml.
       # - ./codex-instructions.md.tmpl:/app/data/codex-instructions.md.tmpl:ro
     environment:
+      # Mode A 默认保留双桥，Mode B 由 compose.unified.yml 显式开启。
+      - WEB_CHAT_ENABLED=${WEB_CHAT_ENABLED:-false}
       # =======================================================================
       # Auto Setup (REQUIRED for Docker deployment)
       # =======================================================================

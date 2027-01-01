@@ -24,14 +24,14 @@
         </div>
         <div>
           <dt class="text-xs text-[var(--ed-text-secondary)]">{{ t('editorial.todayCost') }}</dt>
-          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">{{ stats ? `$${formatBalance(stats.today_actual_cost ?? stats.today_cost ?? 0)}` : '—' }}</dd>
+          <dd class="mt-1 text-2xl font-bold tracking-tight sm:text-[28px] sm:leading-none">{{ stats ? `${costPrefix ?? '$'}${formatBalance(stats.today_actual_cost ?? stats.today_cost ?? 0)}` : '—' }}</dd>
         </div>
       </dl>
     </header>
 
     <div class="mx-auto w-full max-w-[1260px] space-y-6 min-[2200px]:-mt-24">
       <CheckinJournalCard v-if="prefs.checkinEnabled" />
-      <EditorialPromoRow :platform-quotas="platformQuotas" :plans-link="plansLink" />
+      <EditorialPromoRow :builtin-chat="builtinChat" :platform-quotas="platformQuotas" :plans-link="plansLink" />
 
       <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <section class="card flex min-h-[330px] min-w-0 flex-col p-5 sm:p-6 lg:col-span-4">
@@ -136,6 +136,8 @@ import type { ModelStat, PlatformQuotaItem, TrendDataPoint, UsageLog, User } fro
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Tooltip)
 
 const props = defineProps<{
+  builtinChat?: boolean
+  costPrefix?: string
   stats: UserWorkbenchStats | null
   user: User | null
   balance: number

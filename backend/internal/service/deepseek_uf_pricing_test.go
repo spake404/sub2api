@@ -4,6 +4,7 @@ package service
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -20,18 +21,21 @@ func TestDeepSeekUFPriceOnly(t *testing.T) {
 	}
 	svc := newPlazaServiceWithBilling(nil, []Group{{ID: 64, Platform: PlatformDeepseek, RateMultiplier: 1}}, map[int64]string{64: PlatformDeepseek}, catalog)
 	svc.gatewayService = &GatewayService{accountRepo: &modelsListAccountRepoStub{byGroup: map[int64][]Account{64: {plazaMappedAccount(569, PlatformDeepseek, a, b)}}}}
-	for _, mode := range []string{ModelPlazaModeV1, ModelPlazaModeV2} {
-		groups, err := svc.ListGroupsForMode(t.Context(), mode)
-		require.NoError(t, err)
-		require.Len(t, groups, 1)
-		require.Equal(t, int64(64), groups[0].ID)
-		models := plazaModelsByName(groups[0].Models)
-		require.Len(t, models, 2)
-		for _, id := range []string{a, b} {
-			require.Contains(t, models, id)
-			require.InDelta(t, 1e-6, *models[id].Pricing.InputPrice, 1e-15)
+	// 广场探针使用当前时间，固定在低谷，避免工作日高峰影响基础价断言。
+	synctest.Test(t, func(t *testing.T) {
+		for _, mode := range []string{ModelPlazaModeV1, ModelPlazaModeV2} {
+			groups, err := svc.ListGroupsForMode(t.Context(), mode)
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
+			require.Equal(t, int64(64), groups[0].ID)
+			models := plazaModelsByName(groups[0].Models)
+			require.Len(t, models, 2)
+			for _, id := range []string{a, b} {
+				require.Contains(t, models, id)
+				require.InDelta(t, 1e-6, *models[id].Pricing.InputPrice, 1e-15)
+			}
 		}
-	}
+	})
 	for _, prices := range []*PricingService{catalog, nil} {
 		bill := NewBillingService(&config.Config{}, prices)
 		for _, model := range []string{a, b} {

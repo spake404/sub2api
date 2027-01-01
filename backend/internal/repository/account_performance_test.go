@@ -18,10 +18,11 @@ import (
 )
 
 var performanceColumns = []string{"id", "tps", "tps_n", "ttft", "ttft_n", "degraded", "quality_n", "config", "revision", "paused", "pause_generation", "paused_at", "reason", "cache_percent", "cache_n", "resume_at", "statistics_since"}
+var performanceDisplayColumns = []string{"id", "tps", "tps_n", "ttft", "ttft_n", "degraded", "quality_n", "config", "revision", "paused", "pause_generation", "paused_at", "reason", "cache_percent", "cache_n", "resume_at", "statistics_since", "cache_p95_percent", "p25_ttft_ms", "degradation_percent_30m", "quality_samples_30m", "degradation_percent_60m", "quality_samples_60m", "degradation_percent_180m", "quality_samples_180m"}
 
 func performanceRow(config service.PerformanceConfig) *sqlmock.Rows {
 	raw, _ := json.Marshal(config)
-	return sqlmock.NewRows(performanceColumns).AddRow(7, nil, 0, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil)
+	return sqlmock.NewRows(performanceDisplayColumns).AddRow(7, nil, 0, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil, nil, nil, nil, 0, nil, 0, nil, 0)
 }
 func TestAccountPerformanceQueryBoundsAndMissingSamples(t *testing.T) {
 	db, mock, err := sqlmock.New()
@@ -35,6 +36,8 @@ func TestAccountPerformanceQueryBoundsAndMissingSamples(t *testing.T) {
 	mock.ExpectQuery("WITH usage").WithArgs("{7}", now.Add(-60*time.Minute), now).WillReturnRows(performanceRow(service.PerformanceConfig{}))
 	got, err := readAccountPerformance(context.Background(), db, []int64{7}, now)
 	require.NoError(t, err)
+	require.Nil(t, got[7].CacheP95Percent)
+	require.Nil(t, got[7].P25TTFTMs)
 	require.Nil(t, got[7].AvgCachePercent)
 	require.Zero(t, got[7].CacheSamples)
 	require.Nil(t, got[7].AvgTPS)
@@ -43,11 +46,18 @@ func TestAccountPerformanceQueryBoundsAndMissingSamples(t *testing.T) {
 	require.Equal(t, now.Add(-60*time.Minute), got[7].WindowStart)
 	require.NoError(t, mock.ExpectationsWereMet())
 	// SQL contract only; these assertions do not claim PostgreSQL execution.
-	require.Contains(t, performanceMetricsSQL, "FROM usage_logs")
+	for _, query := range []string{performanceMetricsSQL, modelPerformanceMetricsSQL} {
+		require.Equal(t, 1, strings.Count(query, "FROM usage_logs"))
+		require.Equal(t, 1, strings.Count(query, "JOIN scheduled_test_results"))
+	}
+	for _, query := range []string{accountDecisionSQL, modelDecisionSQL} {
+		require.NotContains(t, query, "percentile_cont")
+		require.NotContains(t, query, "180 minutes")
+	}
 	require.Contains(t, performanceMetricsSQL, "created_at >= $2 AND created_at <= $3")
 	require.Contains(t, performanceMetricsSQL, "first_token_ms BETWEEN 0 AND duration_ms")
-	require.Contains(t, performanceMetricsSQL, "MIN(r.started_at)>=GREATEST($2,MAX(reset.statistics_since))")
-	require.Contains(t, performanceMetricsSQL, "NULLIF(COUNT(*) FILTER(WHERE passed OR failed),0)")
+	require.Contains(t, performanceMetricsSQL, "MIN(r.started_at)>=LEAST")
+	require.Contains(t, performanceMetricsSQL, "NULLIF(COUNT(*) FILTER(WHERE started >= $2),0)")
 }
 func TestAccountPerformanceEvaluateNoSamplesAndHeldLock(t *testing.T) {
 	for _, locked := range []bool{false, true} {
@@ -70,7 +80,7 @@ func TestAccountPerformanceEvaluateNoSamplesAndHeldLock(t *testing.T) {
 			} else {
 				lock.WillReturnRows(sqlmock.NewRows([]string{"config", "revision", "paused", "pause_generation", "resume_at"}).AddRow(string(raw), 1, false, 0, nil))
 				mock.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}))
-				mock.ExpectQuery("WITH usage").WillReturnRows(performanceRow(cfg))
+				mock.ExpectQuery("WITH usage").WillReturnRows(sqlmock.NewRows(performanceColumns).AddRow(7, nil, 0, nil, 0, nil, 0, string(raw), 1, false, 0, nil, "", nil, 0, nil, nil))
 			}
 			mock.ExpectRollback()
 			require.NoError(t, repo.Evaluate(context.Background(), 7, time.Now()))
@@ -158,4 +168,43 @@ func TestAccountPerformanceMigrationSequenceAndSchema(t *testing.T) {
 			require.Contains(t, string(source), field)
 		}
 	}
+}
+
+func TestPerformanceCycleSQL(t *testing.T) {
+	for _, tc := range []struct {
+		query   string
+		display bool
+	}{
+		{performanceMetricsSQL, true}, {modelPerformanceMetricsSQL, true}, {accountDecisionSQL, false}, {modelDecisionSQL, false},
+	} {
+		q, err := performanceCycleSQL(tc.query, tc.display)
+		require.NoError(t, err)
+		require.Contains(t, q, "INTERVAL '1 millisecond' >= reset.statistics_since")
+		require.Contains(t, q, "MIN(r.started_at)>=MAX(reset.statistics_since)")
+		require.Contains(t, q, "COALESCE(u.cache_n,0),m.resume_at,m.statistics_since")
+		require.Equal(t, tc.display, strings.Contains(q, "m.statistics_since,u.cache_p95_percent"))
+		require.Equal(t, tc.display, strings.Contains(q, "180 minutes"))
+	}
+	_, err := performanceCycleSQL("SELECT 1", false)
+	require.Error(t, err)
+}
+
+func TestAccountPerformanceDisplayColumnOrder(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	now := time.Now().UTC()
+	resume, since := now.Add(time.Minute), now.Add(-time.Minute)
+	rows := sqlmock.NewRows(performanceDisplayColumns).AddRow(7, 1, 2, 3, 4, 5, 6, "{}", 7, false, 8, nil, "", 9, 10, resume, since, 91, 222, 11, 12, 13, 14, 15, 16)
+	mock.ExpectQuery("WITH usage").WillReturnRows(rows)
+	out, err := readAccountPerformanceWindow(t.Context(), db, []int64{7}, 60, now, performanceMetricsSQL)
+	require.NoError(t, err)
+	m := out[7]
+	require.Equal(t, resume, *m.ResumeAt)
+	require.Equal(t, since, *m.StatisticsSince)
+	require.Equal(t, 91., *m.CacheP95Percent)
+	require.Equal(t, 222., *m.P25TTFTMs)
+	require.Equal(t, []float64{11, 13, 15}, []float64{*m.DegradationPercent30m, *m.DegradationPercent60m, *m.DegradationPercent180m})
+	require.Equal(t, []int{12, 14, 16}, []int{m.QualitySamples30m, m.QualitySamples60m, m.QualitySamples180m})
+	require.NoError(t, mock.ExpectationsWereMet())
 }

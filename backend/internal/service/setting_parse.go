@@ -273,6 +273,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyMaxClaudeCodeVersion: "",
 
 		// codex_cli_only 加固（默认：版本不检查、名单空、默认种子指纹信号）
+		SettingKeyRetryMode:                            RetryModeSafe,
 		SettingKeyMinCodexVersion:                      "",
 		SettingKeyMaxCodexVersion:                      "",
 		SettingKeyCodexCLIOnlyBlacklist:                "",
@@ -284,6 +285,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAllowUngroupedKeyScheduling:                        "false",
 		SettingKeyOpenAILowUpstreamRatePriorityEnabled:               "false",
 		SettingKeyOpenAIOAuthSchedulingRateMultiplier:                "1",
+		SettingKeyOpenAIPreserveReasoningID:                          "false",
 		SettingKeyEnableAnthropicCacheTTL1hInjection:                 "false",
 		SettingKeyRewriteMessageCacheControl:                         strconv.FormatBool(s.defaultRewriteMessageCacheControl()),
 		SettingKeyEnableClientDatelineNormalization:                  "true",
@@ -361,6 +363,21 @@ func parseForwardedClientIPHeadersSetting(value string) ([]string, error) {
 	return normalized, nil
 }
 
+func parseFrontendURLAllowlistSetting(value string) ([]string, error) {
+	var urls []string
+	if err := json.Unmarshal([]byte(value), &urls); err != nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: %w", err)
+	}
+	if urls == nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: value must be a JSON array")
+	}
+	normalized, err := config.NormalizeFrontendURLAllowlist(urls)
+	if err != nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: %w", err)
+	}
+	return normalized, nil
+}
+
 // parseSettings 解析设置到结构体
 func (s *SettingService) parseSettings(settings map[string]string) *SystemSettings {
 	emailVerifyEnabled := settings[SettingKeyEmailVerifyEnabled] == "true"
@@ -389,6 +406,19 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 			forwardedClientIPHeaders = parsed
 		}
 	}
+	frontendURLAllowlist := []string{}
+	if value, ok := settings[SettingKeyFrontendURLAllowlist]; ok && strings.TrimSpace(value) != "" {
+		parsed, err := parseFrontendURLAllowlistSetting(value)
+		if err != nil {
+			slog.Warn("invalid persisted frontend_url_allowlist; ignoring persisted value", "error", err)
+		} else {
+			frontendURLAllowlist = parsed
+		}
+	} else if s != nil && s.cfg != nil && len(s.cfg.Server.FrontendURLAllowlist) > 0 {
+		if parsed, err := config.NormalizeFrontendURLAllowlist(s.cfg.Server.FrontendURLAllowlist); err == nil {
+			frontendURLAllowlist = parsed
+		}
+	}
 	result := &SystemSettings{
 		RegistrationEnabled:                    settings[SettingKeyRegistrationEnabled] == "true",
 		emailCodeProtectionRaw:                 settings[SettingKeyEmailCodeProtection],
@@ -402,6 +432,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		PromoCodeEnabled:                       settings[SettingKeyPromoCodeEnabled] != "false", // 默认启用
 		PasswordResetEnabled:                   emailVerifyEnabled && settings[SettingKeyPasswordResetEnabled] == "true",
 		FrontendURL:                            settings[SettingKeyFrontendURL],
+		FrontendURLAllowlist:                   frontendURLAllowlist,
 		InvitationCodeEnabled:                  settings[SettingKeyInvitationCodeEnabled] == "true",
 		TotpEnabled:                            settings[SettingKeyTotpEnabled] == "true",
 		PasskeyEnabled:                         s.passkeySettingEnabled(settings),
@@ -998,6 +1029,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	// Gateway forwarding behavior (defaults: fingerprint=true, metadata_passthrough=false,
 	// cch_signing=false, claude_oauth_system_prompt_injection=true)
 	result.OpenAITTFTMode = normalizeOpenAITTFTMode(settings[SettingKeyOpenAITTFTMode])
+	result.OpenAIPreserveReasoningID = settings[SettingKeyOpenAIPreserveReasoningID] == "true"
 	if v, ok := settings[SettingKeyEnableFingerprintUnification]; ok && v != "" {
 		result.EnableFingerprintUnification = v == "true"
 	} else {
@@ -1079,6 +1111,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		result.ClaudeCodeVersionAutoSyncEnabled = true
 	}
 	// codex_cli_only 加固
+	result.RetryMode = normalizedRetryMode(settings[SettingKeyRetryMode])
 	result.MinCodexVersion = settings[SettingKeyMinCodexVersion]
 	result.MaxCodexVersion = settings[SettingKeyMaxCodexVersion]
 	result.CodexCLIOnlyBlacklist = settings[SettingKeyCodexCLIOnlyBlacklist]

@@ -14,12 +14,12 @@
           <thead><tr><th></th><th>{{ t('accountPerformance.min') }}</th><th>{{ t('accountPerformance.max') }}</th></tr></thead>
           <tbody><tr v-for="metric in metricKeys" :key="metric" :data-threshold="metric">
             <th class="py-2 pr-2"><span class="inline-flex items-center gap-1">
-              {{ t('accountPerformance.' + metric, { minutes: windowMinutes }) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
+              {{ thresholdLabel(metric) }} {{ metric==='ttft' ? '(' + t('accountPerformance.ms') + ')' : isPercentageMetric(metric)?'(%)':'' }}
               <NewFeatureBadge v-if="metric==='upstream_error' && noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamHTTPErrorThreshold" :user-id="noticeUserId" compact />
             </span>
               <span v-if="metric !== 'degradation'" :data-testid="metric+'-samples'" class="block text-xs font-normal text-gray-500">{{ sampleStatus(metric) }}</span>
             </th>
-            <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="t('accountPerformance.'+metric, { minutes: windowMinutes })+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
+            <td v-for="bound in bounds" :key="bound" class="p-1"><input v-model="fields[metric][bound]" type="number" min="0" :max="isPercentageMetric(metric)?100:1000000000" step="any" :aria-label="thresholdLabel(metric)+' '+t('accountPerformance.'+bound)" :placeholder="t('accountPerformance.noBound')" class="input w-full min-w-0" :data-testid="metric+'-'+bound"></td>
           </tr></tbody>
         </table>
         <fieldset class="space-y-3 rounded-xl border border-gray-200 p-3 text-sm dark:border-dark-600">
@@ -50,7 +50,7 @@
           <span>{{ t('accountPerformance.minutesUnit') }}</span>
         </label>
         <p v-if="!manual" class="text-xs text-gray-500">{{ t('accountPerformance.timedResumeNote') }}</p>
-        <p v-if="metrics.paused && metrics.resume_at" class="text-sm text-amber-600" data-testid="resume-at">{{ t('accountPerformance.resumeAt', { time: new Date(metrics.resume_at).toLocaleString() }) }}</p>
+        <p v-if="metrics.paused && metrics.resume_at" class="text-sm text-amber-600" data-testid="resume-at">{{ t('accountPerformance.resumeAt', { time: new Date(metrics.resume_at).toLocaleString() }) }} <span v-if="remaining" role="timer" class="tabular-nums" data-testid="resume-countdown">{{ remaining }}</span></p>
         <p v-if="metrics.statistics_since" class="text-xs text-gray-500" data-testid="statistics-since">{{ t('accountPerformance.statisticsSince', { time: new Date(metrics.statistics_since).toLocaleString() }) }}</p>
         <p class="text-xs text-gray-500">{{ t('accountPerformance.semantics', { minutes: windowMinutes }) }}</p>
         <p class="text-xs text-gray-500">{{ t('accountPerformance.qualityNote') }}</p>
@@ -71,7 +71,7 @@
   </BaseDialog>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref, reactive } from 'vue'
+import { computed, onMounted, ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import { emptyPerformanceConfig, performanceMinimumSamples, performanceWindowMinutes, type AccountPerformance, type PerformanceConfig, type PerformanceEvent } from '@/types/accountPerformance'
@@ -83,6 +83,24 @@ const props=defineProps<{accountId:number;accountName:string;noticeUserId?:numbe
 const emit=defineEmits<{close:[];updated:[]}>()
 const {t}=useI18n()
 const metrics=ref<AccountPerformance|null>(null),events=ref<PerformanceEvent[]>([])
+const clock = ref(Date.now())
+watch(() => metrics.value?.paused && metrics.value.resume_at, (at, _, onCleanup) => {
+ if (!at) return
+ const deadline = Date.parse(at)
+ clock.value = Date.now()
+ if (!(deadline > clock.value)) return
+ const timer = window.setInterval(() => {
+  clock.value = Date.now()
+  if (clock.value >= deadline) window.clearInterval(timer)
+ }, 1000)
+ onCleanup(() => window.clearInterval(timer))
+})
+const remaining = computed(() => {
+ const seconds = Math.ceil((Date.parse(metrics.value?.resume_at ?? '') - clock.value) / 1000)
+ if (!(seconds > 0)) return ''
+ return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  .map(n => String(n).padStart(2, '0')).join(':')
+})
 const windowMinutes = computed(() => performanceWindowMinutes(metrics.value ?? undefined))
 const config=ref<PerformanceConfig>(emptyPerformanceConfig())
 const pauseMinutes=ref<string|number>(5)
@@ -91,6 +109,10 @@ const guardWindow=ref(5),guardSamples=ref(20),streams=ref(true),excludeRejected=
 const loading=ref(false),busy=ref(false),error=ref(''),auditError=ref(false)
 const metricKeys=['tps','degradation','ttft','upstream_error'] as const,bounds=['min','max'] as const
 const fields=reactive<Record<typeof metricKeys[number],Record<typeof bounds[number],string|number>>>({tps:{min:'',max:''},degradation:{min:'',max:''},ttft:{min:'',max:''},upstream_error:{min:'',max:''}})
+const thresholdLabel = (metric: typeof metricKeys[number]) => {
+ const key = metric === 'degradation' || metric === 'ttft' ? `${metric}Threshold` : metric
+ return t(`accountPerformance.${key}`, {minutes: windowMinutes.value})
+}
 const isPercentageMetric=(metric:typeof metricKeys[number])=>metric==='degradation'||metric==='upstream_error'
 function sampleStatus(metric: 'ttft' | 'tps' | 'upstream_error') {
  const m = metrics.value

@@ -23,7 +23,10 @@ export async function openChat(id?: number) {
       throw new Error('Web chat unavailable')
     }
   }
-  if (!(await flushWorkspaceLogout()) || getStoredUserID() !== owner) throw new Error('Pending logout')
+  if (!(await flushWorkspaceLogout())) throw new Error('Pending logout')
+  if (getStoredUserID() !== owner || !localStorage.getItem('auth_token')) {
+    throw new Error('Web chat unavailable')
+  }
   const { data } = await apiClient.post('/web-chat/session', id === undefined ? {} : { key_id: id })
   // A different tab may have logged out or switched accounts during sign-in.
   // Compare owners, not raw tokens: the API client can refresh the same session.

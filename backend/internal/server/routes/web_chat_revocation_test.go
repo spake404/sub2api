@@ -118,3 +118,20 @@ func (f *socketFamilyFixture) RevokeSessionFamily(_ context.Context, s string) e
 	f.revoked = s
 	return nil
 }
+
+func TestWebChatRevocationAcrossPendingFamilies(t *testing.T) {
+	b := &chatBridge{}
+	first := b.beginHandoff(7, "first")
+	second := b.beginHandoff(7, "second")
+	other := b.beginHandoff(8, "other")
+	b.revokeAccount(7)
+	require.True(t, first.revoked)
+	require.True(t, second.revoked)
+	require.False(t, other.revoked)
+	fresh := b.beginHandoff(7, "fresh")
+	require.False(t, fresh.revoked)
+	for _, h := range []*chatHandoff{first, second, other, fresh} {
+		b.finishHandoff(h)
+	}
+	require.Empty(t, b.pending)
+}

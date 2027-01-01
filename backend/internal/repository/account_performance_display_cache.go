@@ -24,6 +24,9 @@ const (
 // Only expensive numerical evidence is cached. Monitor permissions/configuration,
 // account deletion and process-local HTTP counters never cross this boundary.
 type performanceDisplaySnapshot struct {
+	// 判停快照不计算分位值，读到后触发一次完整展示刷新。
+	DecisionOnly bool `json:"decision_only,omitempty"`
+	service.PerformanceDisplayMetrics
 	AccountID       int64      `json:"account_id"`
 	Minutes         int        `json:"minutes"`
 	At              time.Time  `json:"at"`
@@ -60,7 +63,7 @@ type accountPerformanceDisplayCache struct {
 
 func newAccountPerformanceDisplayCache(rdb *redis.Client, database string, load performanceDisplayLoad) *accountPerformanceDisplayCache {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &accountPerformanceDisplayCache{redis: rdb, prefix: "account-performance:v1:" + database + ":", load: load, ctx: ctx, cancel: cancel, pending: make(map[performanceDisplayJob]bool), jobs: make(chan performanceDisplayJob, performanceDisplayQueueSize)}
+	return &accountPerformanceDisplayCache{redis: rdb, prefix: "account-performance:v2:" + database + ":", load: load, ctx: ctx, cancel: cancel, pending: make(map[performanceDisplayJob]bool), jobs: make(chan performanceDisplayJob, performanceDisplayQueueSize)}
 }
 func (c *accountPerformanceDisplayCache) key(j performanceDisplayJob) string {
 	return fmt.Sprintf("%s%d:%d", c.prefix, j.minutes, j.id)
@@ -127,7 +130,7 @@ func (c *accountPerformanceDisplayCache) lookup(ctx context.Context, jobs []perf
 			continue
 		}
 		var v performanceDisplaySnapshot
-		if json.Unmarshal([]byte(str), &v) != nil || v.AccountID != j.id || v.Minutes != j.minutes {
+		if json.Unmarshal([]byte(str), &v) != nil || v.AccountID != j.id || v.Minutes != j.minutes || v.AtUnixMillis != v.At.UnixMilli() {
 			continue
 		}
 		age := now.Sub(v.At)
@@ -157,19 +160,21 @@ func (c *accountPerformanceDisplayCache) publishSnapshot(ctx context.Context, j 
 		return
 	}
 	snapshot := performanceDisplaySnapshot{
-		AccountID:       j.id,
-		Minutes:         j.minutes,
-		At:              at,
-		AtUnixMillis:    at.UnixMilli(),
-		StatisticsSince: m.StatisticsSince,
-		TPS:             m.AvgTPS,
-		TTFT:            m.AvgTTFTMs,
-		Cache:           m.AvgCachePercent,
-		Degradation:     m.DegradationPercent,
-		TPSSamples:      m.TPSSamples,
-		TTFTSamples:     m.TTFTSamples,
-		CacheSamples:    m.CacheSamples,
-		QualitySamples:  m.QualitySamples,
+		PerformanceDisplayMetrics: m.PerformanceDisplayMetrics,
+		DecisionOnly:              token == "",
+		AccountID:                 j.id,
+		Minutes:                   j.minutes,
+		At:                        at,
+		AtUnixMillis:              at.UnixMilli(),
+		StatisticsSince:           m.StatisticsSince,
+		TPS:                       m.AvgTPS,
+		TTFT:                      m.AvgTTFTMs,
+		Cache:                     m.AvgCachePercent,
+		Degradation:               m.DegradationPercent,
+		TPSSamples:                m.TPSSamples,
+		TTFTSamples:               m.TTFTSamples,
+		CacheSamples:              m.CacheSamples,
+		QualitySamples:            m.QualitySamples,
 	}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
@@ -295,6 +300,7 @@ func (r *accountPerformanceRepository) readDisplay(ctx context.Context, ids []in
 			ok = false
 		}
 		if ok {
+			m.PerformanceDisplayMetrics = v.PerformanceDisplayMetrics
 			m.AvgTPS, m.AvgTTFTMs, m.AvgCachePercent, m.DegradationPercent = v.TPS, v.TTFT, v.Cache, v.Degradation
 			m.TPSSamples, m.TTFTSamples, m.CacheSamples, m.QualitySamples = v.TPSSamples, v.TTFTSamples, v.CacheSamples, v.QualitySamples
 			m.WindowStart, m.WindowEnd = v.At.Add(-time.Duration(minutes)*time.Minute), v.At
@@ -304,7 +310,7 @@ func (r *accountPerformanceRepository) readDisplay(ctx context.Context, ids []in
 				m.StatisticsStatus = "stale"
 			}
 		}
-		if cacheErr == nil && !backoff[j.id] && (!ok || now.Sub(v.At) >= performanceDisplayFresh) {
+		if cacheErr == nil && !backoff[j.id] && (!ok || v.DecisionOnly || now.Sub(v.At) >= performanceDisplayFresh) && r.display.load != nil {
 			r.display.enqueue(j)
 		}
 		out[j.id] = m

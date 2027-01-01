@@ -64,3 +64,25 @@ func TestWebChatPinsOnlyInternalTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestWebChatRejectsOtherMediaTargets(t *testing.T) {
+	r := gin.New()
+	handler := func(c *gin.Context) {
+		key := &service.APIKey{UserID: 7, ID: 22, GroupIDs: []int64{8}}
+		_, err := pinWebChatGroup(c, fixtureChatPin{}, key, webChatGroup{uid: 7, key: 22, group: 8})
+		require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+	}
+	r.POST("/v1beta/models/*modelAction", handler)
+	r.POST("/v1/videos", handler)
+	r.GET("/v1/images/edits", handler)
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/v1beta/models/other:generateContent"},
+		{"POST", "/v1beta/models/nano-banana-pro:streamGenerateContent"},
+		{"POST", "/v1/videos"},
+		{"GET", "/v1/images/edits"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		require.Equal(t, 403, w.Code, tc.path)
+	}
+}

@@ -27,7 +27,7 @@ func displayRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
 func seedDisplay(t *testing.T, c *accountPerformanceDisplayCache, j performanceDisplayJob, at time.Time) {
 	t.Helper()
 	n := 42.0
-	raw, err := json.Marshal(performanceDisplaySnapshot{AccountID: j.id, Minutes: j.minutes, At: at, TPS: &n, TPSSamples: 9})
+	raw, err := json.Marshal(performanceDisplaySnapshot{AccountID: j.id, Minutes: j.minutes, At: at, AtUnixMillis: at.UnixMilli(), TPS: &n, TPSSamples: 9})
 	require.NoError(t, err)
 	require.NoError(t, c.redis.Set(context.Background(), c.key(j), raw, performanceDisplayMaxAge).Err())
 }
@@ -53,7 +53,7 @@ func TestAccountPerformanceDisplayColdReadNeverWaitsForHistory(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		n := 42.0
-		return map[int64]service.AccountPerformance{7: {AccountID: 7, AvgTPS: &n, TPSSamples: 9, Paused: false}}, nil
+		return map[int64]service.AccountPerformance{7: {AccountID: 7, AvgTPS: &n, PerformanceDisplayMetrics: service.PerformanceDisplayMetrics{CacheP95Percent: &n, P25TTFTMs: &n, DegradationPercent30m: &n, QualitySamples30m: 2}, TPSSamples: 9, Paused: false}}, nil
 	})
 	defer c.stop()
 	repo := &accountPerformanceRepository{db: db, display: c}
@@ -83,6 +83,10 @@ func TestAccountPerformanceDisplayColdReadNeverWaitsForHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ready", got[7].StatisticsStatus)
 	require.Equal(t, 42.0, *got[7].AvgTPS)
+	require.Equal(t, 42.0, *got[7].CacheP95Percent)
+	require.Equal(t, 42.0, *got[7].P25TTFTMs)
+	require.Equal(t, 42.0, *got[7].DegradationPercent30m)
+	require.Equal(t, 2, got[7].QualitySamples30m)
 	require.True(t, got[7].Paused)
 	require.Equal(t, int64(12), got[7].Revision)
 	require.Equal(t, 60*time.Minute, got[7].WindowEnd.Sub(got[7].WindowStart))
@@ -318,4 +322,25 @@ func TestAccountPerformanceEvaluationSnapshotWinsOverOlderRefresh(t *testing.T) 
 	require.Equal(t, 42.0, *snapshots[7].TPS)
 	require.Equal(t, 9, snapshots[7].TPSSamples)
 	require.False(t, backoff[7])
+}
+
+func TestAccountPerformanceDisplayNamespaceV2(t *testing.T) {
+	_, client := displayRedis(t)
+	c := newAccountPerformanceDisplayCache(client, "fixture", nil)
+	defer c.stop()
+	job := performanceDisplayJob{7, 60}
+	require.Equal(t, "account-performance:v2:fixture:60:7", c.key(job))
+	require.Equal(t, "account-performance:v2:fixture:refresh", c.prefix+"refresh")
+	ctx := t.Context()
+	now := time.Now()
+	old := newAccountPerformanceDisplayCache(client, "fixture", nil)
+	defer old.stop()
+	old.prefix = "account-performance:v1:fixture:"
+	seedDisplay(t, old, job, now)
+	require.NoError(t, client.Set(ctx, old.key(job)+":retry", "1", time.Minute).Err())
+	require.NoError(t, client.Set(ctx, old.prefix+"refresh", "busy", time.Minute).Err())
+	values, backoff, err := c.lookup(ctx, []performanceDisplayJob{job}, now)
+	require.NoError(t, err)
+	require.Empty(t, values)
+	require.False(t, backoff[job.id])
 }

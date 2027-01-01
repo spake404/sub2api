@@ -69,7 +69,7 @@
                 <p class="editorial-tabular mt-1.5 text-xl font-bold tracking-tight text-[var(--ed-text)]">
                   {{ formatCurrency(user?.balance || 0) }}
                 </p>
-                <UserAutoCredit v-if="user" :key="user.id" />
+                <UserAutoCredit v-if="user" :key="user.id" :cost-prefix="historicalAmountPrefix(appStore.cachedPublicSettings?.billing_settlement_currency)" />
               </div>
               <div
                 data-testid="profile-overview-metric-concurrency"
@@ -182,6 +182,8 @@
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+import { settlementSymbol, historicalAmountPrefix } from '@/utils/settlementCurrency'
 import { computed } from 'vue'
 import UserAutoCredit from '@/components/user/UserAutoCredit.vue'
 import { useI18n } from 'vue-i18n'
@@ -213,6 +215,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
+const appStore = useAppStore()
 
 function normalizeBindingStatus(binding: boolean | UserAuthBindingStatus | undefined): boolean | null {
   if (typeof binding === 'boolean') {
@@ -279,7 +282,7 @@ const providerLabels = computed<Record<UserAuthProvider, string>>(() => ({
 }))
 
 function formatCurrency(value: number): string {
-  return `$${value.toFixed(2)}`
+  return `${settlementSymbol(appStore.cachedPublicSettings?.billing_settlement_currency)}${value.toFixed(2)}`
 }
 
 function normalizeProvider(value: string): UserAuthProvider | null {

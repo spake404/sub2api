@@ -482,6 +482,7 @@ export interface SystemSettings {
   promo_code_enabled: boolean;
   password_reset_enabled: boolean;
   frontend_url: string;
+  frontend_url_allowlist: string[];
   invitation_code_enabled: boolean;
   totp_enabled: boolean; // TOTP 双因素认证
   totp_encryption_key_configured: boolean; // TOTP 加密密钥是否已配置
@@ -715,6 +716,7 @@ export interface SystemSettings {
   allow_ungrouped_key_scheduling: boolean;
 
   // Gateway forwarding behavior
+  openai_preserve_reasoning_id: boolean;
   openai_ttft_mode: string;
   enable_fingerprint_unification: boolean;
   enable_metadata_passthrough: boolean;
@@ -746,6 +748,7 @@ export interface SystemSettings {
   claude_code_client_version_synced: string;
   claude_code_version_auto_sync_enabled: boolean;
   // codex_cli_only 加固
+  retry_mode: "off" | "safe" | "full";
   min_codex_version: string;
   max_codex_version: string;
   codex_cli_only_blacklist: string;
@@ -931,6 +934,7 @@ export interface UpdateSettingsRequest {
   promo_code_enabled?: boolean;
   password_reset_enabled?: boolean;
   frontend_url?: string;
+  frontend_url_allowlist?: string[];
   invitation_code_enabled?: boolean;
   totp_enabled?: boolean; // TOTP 双因素认证
   passkey_enabled?: boolean;
@@ -1132,6 +1136,7 @@ export interface UpdateSettingsRequest {
   min_claude_code_version?: string;
   max_claude_code_version?: string;
   allow_ungrouped_key_scheduling?: boolean;
+  openai_preserve_reasoning_id?: boolean;
   openai_ttft_mode?: string;
   enable_fingerprint_unification?: boolean;
   enable_metadata_passthrough?: boolean;
@@ -1160,6 +1165,7 @@ export interface UpdateSettingsRequest {
   claude_code_client_version?: string;
   claude_code_version_auto_sync_enabled?: boolean;
   // codex_cli_only 加固
+  retry_mode?: "off" | "safe" | "full";
   min_codex_version?: string;
   max_codex_version?: string;
   codex_cli_only_blacklist?: string;
