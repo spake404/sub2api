@@ -16,7 +16,7 @@ func (r *apiKeyRepository) resetQuota(ctx context.Context, key *service.APIKey, 
 	if dbent.TxFromContext(ctx) == nil {
 		tx, err := client.Tx(ctx)
 		if err == nil {
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			if err = r.update(dbent.NewTxContext(ctx, tx), key, fields); err != nil {
 				return err
 			}
@@ -147,7 +147,7 @@ func (r *usageBillingRepository) ReconcileVerifiableQuotaBackfill(ctx context.Co
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var epoch int64
 	if err = tx.QueryRowContext(ctx, "SELECT quota_reset_epoch FROM api_keys WHERE id=$1 FOR NO KEY UPDATE", key).Scan(&epoch); err != nil {
 		return false, err

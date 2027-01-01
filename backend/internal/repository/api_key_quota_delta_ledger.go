@@ -109,7 +109,7 @@ func consumeQuotaReceipts(ctx context.Context, tx *sql.Tx, flips map[int64]strin
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	type cursor struct {
 		epoch    int64
 		round    int
@@ -182,7 +182,7 @@ func applyQuotaRound(ctx context.Context, tx *sql.Tx, ids []int64, flips map[int
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id int64
 		var key string
