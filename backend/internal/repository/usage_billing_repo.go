@@ -383,12 +383,10 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 
 	// Key 已不存在时跳过其自身的额度/限速计数，其余结算项不受影响。
 	if cmd.APIKeyQuotaCost > 0 {
-		err := enqueueAPIKeyQuotaDeltaForCommand(ctx, tx, cmd)
-		exhausted := false
+		err := settleCommandQuota(ctx, tx, cmd, result)
 		if err != nil && !errors.Is(err, service.ErrAPIKeyNotFound) {
 			return err
 		}
-		result.APIKeyQuotaExhausted = exhausted
 	}
 
 	if cmd.APIKeyRateLimitCost > 0 {

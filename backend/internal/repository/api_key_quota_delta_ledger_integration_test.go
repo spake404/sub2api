@@ -67,7 +67,7 @@ func TestQuotaDeltaTransitionsAndRetention(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 	}
-	require.Equal(t, []string{service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyActive}, statuses)
+	require.Equal(t, []string{service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyQuotaExhausted, service.StatusAPIKeyActive}, statuses)
 	require.NoError(t, insertTestDelta(r, c.APIKeyID, 1, "pending"))
 	_, err := r.db.Exec(`UPDATE api_key_quota_delta_ledger SET applied_at=now()-interval '91 days' WHERE idempotency_key IN ('0','pending')`)
 	require.NoError(t, err)
@@ -134,7 +134,9 @@ func TestQuotaDeltaProviderInvalidatesAuth(t *testing.T) {
 	require.NoError(t, insertTestDelta(r, c.APIKeyID, 1, "provider"))
 	calls := make(chan string, 1)
 	spy := quotaAuthSpy{invalidate: func(got string) { calls <- got }}
-	pool := service.ProvideUsageRecordWorkerPool(&config.Config{}, r, nil, spy, nil)
+	lanes := service.NewUsageBillingLaneCombiner(r)
+	defer lanes.Stop()
+	pool := service.ProvideUsageRecordWorkerPool(&config.Config{}, service.ProvideUsageBillingRepository(lanes), nil, spy, nil)
 	defer pool.Stop()
 	select {
 	case got := <-calls:

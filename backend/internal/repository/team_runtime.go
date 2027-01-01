@@ -303,6 +303,9 @@ func (r *teamRepository) ReserveRequest(ctx context.Context, lease string, amoun
 	if err = subsiteAffected(result, err); err != nil {
 		return err
 	}
+	if err = checkLeaseQuota(ctx, tx, lease, true); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

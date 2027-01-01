@@ -446,7 +446,7 @@ func applyUsageBillingBatchAPIKeys(ctx context.Context, tx *sql.Tx, cmds []*serv
 func applyUsageBillingBatchAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID int64, group *usageBillingAmountGroup, cmds []*service.UsageBillingCommand, outcomes []service.UsageBillingBatchOutcome) error {
 	for _, i := range group.indexes {
 		cmd := cmds[i]
-		if err := enqueueAPIKeyQuotaDeltaForCommand(ctx, tx, cmd); err != nil {
+		if err := settleCommandQuota(ctx, tx, cmd, outcomes[i].Result); err != nil {
 			return err
 		}
 	}

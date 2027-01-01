@@ -74,6 +74,9 @@ func (r *teamRepository) recordPersonalTransferAmount(ctx context.Context, userI
 	} else if n != 1 {
 		return service.ErrBillingServiceUnavailable
 	}
+	if err = checkLeaseQuota(ctx, tx, id, false); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

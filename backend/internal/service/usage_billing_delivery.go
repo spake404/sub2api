@@ -211,7 +211,8 @@ func ProvideUsageRecordWorkerPool(cfg *config.Config, billing UsageBillingReposi
 	if ledger, ok := billing.(interface {
 		StartQuotaDeltaWorker(context.Context, APIKeyAuthCacheInvalidator)
 	}); ok {
-		ledger.StartQuotaDeltaWorker(ctx, auth)
+		ledger.StartQuotaDeltaWorker(context.WithValue(ctx, quotaWorkerGroupKey{}, &p.lifecycleWg), auth)
+		p.drainQuota = func() { drainQuotaLedger(billing, auth) }
 	}
 	p.lifecycleWg.Add(1)
 	go func() {
