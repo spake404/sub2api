@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"math"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -118,10 +119,6 @@ func StartAdminBalancePostOpsWorker(parent context.Context, admin AdminService) 
 type rechargeSnapshotKey struct{}
 type rechargeOpIDKey struct{}
 
-type rechargeInterval struct {
-	before, units, earned, threshold int64
-}
-
 type rechargePool struct {
 	rule             *dbent.LotteryPool
 	currentThreshold int64
@@ -167,69 +164,123 @@ func rechargePools(ctx context.Context, c *dbent.Client) ([]rechargePool, error)
 	return pools, nil
 }
 
-// 已锁定用户、奖池和账户。管理员待办依业务时间结算，各自只负责本笔到下一笔之间的外部贡献。
+// 全局已发包含重放上界之后的流水，否则跨段累计已发的次数会在前段重复补发。
 func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent.LotteryAccount, units int64, at time.Time) (int64, error) {
 	delta, err := lotteryTicketDelta(p.rule.Mode, p.rule.ThresholdUnits, a.TotalUnits, 0, units)
 	opID, _ := ctx.Value(rechargeOpIDKey{}).(int64)
-	if err != nil || p.rule.Mode != "cumulative" || a.TotalUnits == 0 || opID == 0 {
+	if err != nil || p.rule.Mode != "cumulative" || opID == 0 {
 		return delta, err
 	}
-
-	// 右端点包含同一时刻已落地的外部贡献。下一笔即使不含当前池也划定边界，此时沿用实时门槛。
-	// 净额和流水分开聚合，避免多次退款导致本金重复累加。
-	rows, err := c.QueryContext(ctx, `WITH next_op AS (
- SELECT occurred_at,rule_snapshot FROM admin_balance_post_ops
- WHERE user_id=$2 AND op_type='lottery_recharge' AND status IN ('pending','failed')
- AND (occurred_at,id)>($3::timestamptz,$4::bigint)
- ORDER BY occurred_at,id LIMIT 1
- ), segment AS (
- SELECT source_type,source_id,net_units FROM lottery_contributions
- WHERE pool_id=$1 AND user_id=$2 AND source_type<>'admin'
- AND created_at>$3 AND created_at<=COALESCE((SELECT occurred_at FROM next_op),'infinity'::timestamptz)
- )
- SELECT (SELECT GREATEST(0,COALESCE(SUM(net_units),0))::bigint FROM lottery_contributions
-         WHERE pool_id=$1 AND user_id=$2 AND created_at<=$3),
-        (SELECT COALESCE(SUM(net_units),0)::bigint FROM segment),
-        (SELECT COALESCE(SUM(l.ticket_delta),0)::bigint FROM lottery_ledger l
-         JOIN segment USING(source_type,source_id)
-         WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')),
-        COALESCE((SELECT (pool->>'threshold_units')::bigint FROM next_op
-                  CROSS JOIN LATERAL jsonb_array_elements(rule_snapshot->'pools') pool
-                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),$5::bigint)`,
-		p.rule.ID, a.UserID, at, opID, p.currentThreshold)
+	rows, err := c.QueryContext(ctx, rechargeReplaySQL, p.rule.ID, a.UserID, at, opID, units, p.rule.ThresholdUnits, p.currentThreshold)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
+	var replay rechargeReplay
+	for rows.Next() {
+		var event rechargeEvent
+		if err := rows.Scan(&replay.acc, &replay.target, &replay.earned, &replay.endThreshold,
+			&event.units, &event.tickets, &event.admin, &event.threshold); err != nil {
 			return 0, err
 		}
-		return 0, errors.New("missing lottery contribution interval")
+		replay.events = append(replay.events, event)
 	}
-	var interval rechargeInterval
-	if err := rows.Scan(&interval.before, &interval.units, &interval.earned, &interval.threshold); err != nil {
+	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
-	return interval.ticketDelta(p.rule.ThresholdUnits, units)
+	return replay.delta()
 }
 
-// 区间之外的贡献不能改变本笔的累计起点。区间内只补与账本已发净次数的差额。
-func (r rechargeInterval) ticketDelta(snapshot, units int64) (int64, error) {
-	atOccurred, err := lotteryTicketDelta("cumulative", snapshot, r.before, 0, units)
-	if err != nil {
-		return 0, err
+// 用户锁串行化写入，账本 ID 反映实际落地次序。后发生的外部贡献先落账，
+// 说明该管理员操作必须重放。更早的历史沿用实发值，避免现行门槛改写历史。
+// 退款按独立负数事件回放，故充值取原始本金，不能再用已扣退款的净额。
+const rechargeReplaySQL = `WITH next_op AS (
+ SELECT occurred_at, rule_snapshot FROM admin_balance_post_ops
+ WHERE user_id=$2 AND op_type='lottery_recharge' AND status IN ('pending','failed')
+ AND (occurred_at,id)>($3::timestamptz,$4::bigint)
+ ORDER BY occurred_at,id LIMIT 1
+), history AS (
+ SELECT CASE WHEN l.action='refund' THEN l.created_at ELSE c.created_at END AS event_at,
+        CASE WHEN l.action='refund' THEN l.id ELSE c.id END AS seq,
+        l.amount_units AS units,l.ticket_delta AS tickets,c.source_type='admin' AS admin,
+        c.source_id,
+        MAX(c.created_at) FILTER (WHERE c.source_type<>'admin' AND l.action='recharge')
+          OVER (ORDER BY l.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS overtaken_at
+ FROM lottery_ledger l JOIN lottery_contributions c USING(pool_id,user_id,source_type,source_id)
+ WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')
+), bounds AS (
+ SELECT LEAST($3,MIN(event_at) FILTER (WHERE admin AND overtaken_at>event_at)) AS start_at,
+        COALESCE((SELECT occurred_at FROM next_op),'infinity'::timestamptz) AS end_at,
+        COALESCE((SELECT (pool->>'threshold_units')::bigint FROM next_op
+                  CROSS JOIN LATERAL jsonb_array_elements(rule_snapshot->'pools') pool
+                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),$7::bigint) AS end_threshold,
+        COALESCE(SUM(tickets),0)::bigint AS earned
+ FROM history
+), baseline AS (
+ SELECT COALESCE(SUM(units),0)::bigint AS acc,COALESCE(SUM(tickets),0)::bigint AS target
+ FROM history,bounds WHERE event_at<start_at
+), events AS (
+ SELECT h.event_at,h.seq,h.units,h.tickets,h.admin,
+        COALESCE((SELECT (pool->>'threshold_units')::bigint
+                  FROM jsonb_array_elements(o.rule_snapshot->'pools') pool
+                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),0) AS threshold
+ FROM history h CROSS JOIN bounds b
+ LEFT JOIN redeem_codes r ON r.id=CASE WHEN h.admin AND h.source_id ~ '^[0-9]{1,19}$' THEN h.source_id::bigint END
+ LEFT JOIN admin_balance_post_ops o ON o.operation_key=r.code AND o.op_type='lottery_recharge'
+       AND o.user_id=$2 AND o.adjustment_id::text=h.source_id
+ WHERE h.event_at BETWEEN b.start_at AND b.end_at
+ UNION ALL SELECT $3,9223372036854775807,$5::bigint,0,true,$6::bigint
+)
+SELECT acc,target,earned,end_threshold,units,tickets,admin,threshold
+FROM events,bounds,baseline ORDER BY event_at,seq`
+
+type rechargeEvent struct {
+	units, tickets int64
+	admin          bool
+	threshold      int64
+}
+type rechargeReplay struct {
+	acc, target, earned, endThreshold int64
+	events                            []rechargeEvent
+}
+
+func (r rechargeReplay) delta() (int64, error) {
+	if len(r.events) == 0 {
+		return 0, errors.New("missing lottery replay events")
 	}
-	with, err := lotteryTicketDelta("cumulative", r.threshold, r.before+units, 0, r.units)
-	if err != nil {
-		return 0, err
+	// 反向传递下一条管理员快照的门槛，最后一段使用上界快照或当前门槛。
+	threshold := r.endThreshold
+	for i := len(r.events) - 1; i >= 0; i-- {
+		event := &r.events[i]
+		if event.admin {
+			threshold = event.threshold
+		} else {
+			event.threshold = threshold
+		}
 	}
-	delta := atOccurred + (with - r.earned)
-	if delta < 0 {
+	for _, event := range r.events {
+		tickets := event.tickets
+		if event.units > 0 {
+			delta, err := lotteryTicketDelta("cumulative", event.threshold, r.acc, 0, event.units)
+			if err != nil {
+				return 0, err
+			}
+			tickets = delta
+		}
+		r.acc += event.units
+		if r.acc < 0 {
+			r.acc = 0
+		}
+		if tickets > 0 && r.target > math.MaxInt64-tickets {
+			return 0, errors.New("lottery ticket overflow")
+		}
+		r.target += tickets
+	}
+	if r.target <= r.earned {
 		return 0, nil
 	}
-	return delta, nil
+	if r.earned < 0 && r.target > math.MaxInt64+r.earned {
+		return 0, errors.New("lottery ticket delta overflow")
+	}
+	return r.target - r.earned, nil
 }

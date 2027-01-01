@@ -71,8 +71,9 @@ func TestAdminBalanceCrossSourceTicketDelta(t *testing.T) {
 		{"差额不倒扣", 20, 10, 10, 1, 1, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			interval := rechargeInterval{before: tc.total - tc.later, units: tc.later, earned: tc.earned, threshold: tc.current}
-			delta, err := interval.ticketDelta(tc.snapshot, tc.units)
+			replay := rechargeReplay{acc: tc.total - tc.later, earned: tc.earned, endThreshold: tc.current,
+				events: []rechargeEvent{{units: tc.units, admin: true, threshold: tc.snapshot}, {units: tc.later}}}
+			delta, err := replay.delta()
 			require.NoError(t, err)
 			require.Equal(t, tc.want, delta)
 		})
@@ -93,16 +94,20 @@ func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
 		{"两笔之间降低门槛", 20, 10, 10, 9, 1, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			firstInterval := rechargeInterval{units: 1, threshold: tc.current}
-			if tc.second > 0 {
-				firstInterval = rechargeInterval{threshold: tc.secondThreshold}
+			replay := rechargeReplay{endThreshold: tc.current, events: []rechargeEvent{{units: tc.first, admin: true, threshold: tc.old}}}
+			if tc.second == 0 {
+				replay.events = append(replay.events, rechargeEvent{units: 1})
+			} else {
+				replay.endThreshold = tc.secondThreshold
 			}
-			first, err := firstInterval.ticketDelta(tc.old, tc.first)
+			first, err := replay.delta()
 			require.NoError(t, err)
 			require.Equal(t, tc.intermediate, first)
 			if tc.second > 0 {
-				secondInterval := rechargeInterval{before: tc.first, units: 1, threshold: tc.current}
-				second, err := secondInterval.ticketDelta(tc.secondThreshold, tc.second)
+				replay.earned = first
+				replay.endThreshold = tc.current
+				replay.events = append(replay.events, rechargeEvent{units: tc.second, admin: true, threshold: tc.secondThreshold}, rechargeEvent{units: 1})
+				second, err := replay.delta()
 				require.NoError(t, err)
 				require.Equal(t, tc.final, first+second)
 			}
@@ -111,12 +116,63 @@ func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
 }
 
 func TestAdminBalanceAlternatingTicketDelta(t *testing.T) {
-	for _, threshold := range []int64{10, 20} {
-		first, err := (rechargeInterval{units: 1, threshold: threshold}).ticketDelta(10, 9)
-		require.NoError(t, err)
-		require.Equal(t, int64(10)/threshold, first)
-		second, err := (rechargeInterval{before: 10, units: 1, threshold: threshold}).ticketDelta(threshold, 1)
-		require.NoError(t, err)
-		require.Zero(t, second)
+	for _, tc := range []struct {
+		name                                                                        string
+		first, external, last, threshold, base, prior, issued, wantFirst, wantFinal int64
+	}{
+		{"固定门槛", 9, 1, 1, 10, 0, 0, 0, 1, 1},
+		{"变门槛", 9, 1, 1, 20, 0, 0, 0, 0, 0},
+		{"后段已跨档", 6, 4, 6, 10, 0, 0, 1, 1, 1},
+		{"后段还需补一次", 6, 4, 10, 10, 0, 0, 1, 1, 2},
+		{"历史锚点", 6, 4, 6, 10, 5, 1, 2, 2, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replay := rechargeReplay{acc: tc.base, target: tc.prior, earned: tc.issued, endThreshold: tc.threshold,
+				events: []rechargeEvent{{units: tc.first, admin: true, threshold: 10}, {units: tc.external}}}
+			first, err := replay.delta()
+			require.NoError(t, err)
+			replay.earned += first
+			require.Equal(t, tc.wantFirst, replay.earned)
+			replay.events = append(replay.events, rechargeEvent{units: 1, admin: true, threshold: tc.threshold}, rechargeEvent{units: tc.last})
+			second, err := replay.delta()
+			require.NoError(t, err)
+			require.Equal(t, tc.wantFinal, replay.earned+second)
+		})
+	}
+}
+
+func TestAdminBalanceReplayRefundAndThreshold(t *testing.T) {
+	replay := rechargeReplay{earned: 0, endThreshold: 20, events: []rechargeEvent{
+		{units: 9}, {units: 1, admin: true, threshold: 10}, {units: 10}, {units: -10, tickets: -1},
+	}}
+	delta, err := replay.delta()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, delta)
+	replay.events[1].threshold = 0
+	_, err = replay.delta()
+	require.Error(t, err)
+}
+
+// 穷举两个管理员待办和两笔先落地的外部充值在门槛 10 下的所有余数。
+// 历史已发与当前门槛可不同，不能把先发的外部次数当作独立于历史累计。
+func TestAdminBalanceReplayAllRemainders(t *testing.T) {
+	for base := int64(0); base < 10; base++ {
+		for code := 0; code < 10000; code++ {
+			a, b, c, d := int64(code/1000+1), int64(code/100%10+1), int64(code/10%10+1), int64(code%10+1)
+			const historical int64 = 3
+			replay := rechargeReplay{acc: base, target: historical, earned: historical + (base+b+d)/10, endThreshold: 10,
+				events: []rechargeEvent{{units: a, admin: true, threshold: 10}, {units: b}}}
+			first, err := replay.delta()
+			want := historical + (base+a+b+c+d)/10
+			if err != nil || first < 0 || replay.earned+first > want {
+				t.Fatalf("历史余数 %d，金额 %v，首次补发 %d，最终应得 %d，错误 %v", base, []int64{a, b, c, d}, first, want, err)
+			}
+			replay.earned += first
+			replay.events = append(replay.events, rechargeEvent{units: c, admin: true, threshold: 10}, rechargeEvent{units: d})
+			second, err := replay.delta()
+			if err != nil || second < 0 || replay.earned+second != want {
+				t.Fatalf("历史余数 %d，金额 %v，实际 %d，最终应得 %d，错误 %v", base, []int64{a, b, c, d}, replay.earned+second, want, err)
+			}
+		}
 	}
 }

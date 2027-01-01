@@ -234,7 +234,7 @@ func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, d
 		require.Equal(t, available, gotAvailable)
 	}
 	if delayed {
-		creditCrossSource(t, f, source, 0)
+		creditCrossSource(t, f, source, 0, 1)
 		account(1, 0)
 	}
 	var sum, earned int64
@@ -255,7 +255,7 @@ func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, d
 		}
 	}
 	if !delayed {
-		creditCrossSource(t, f, source, 0)
+		creditCrossSource(t, f, source, 0, 1)
 	}
 	replay(0)
 	account(sum+1, tc.final)
@@ -272,14 +272,15 @@ func (tc crossSourceCase) check(t *testing.T, f lotteryFixture, source string, d
 	require.Equal(t, map[string]int{"redeem": 0, "payment": 1}[source], paidRows)
 }
 
-func creditCrossSource(t *testing.T, f lotteryFixture, source string, sequence int) {
+func creditCrossSource(t *testing.T, f lotteryFixture, source string, sequence int, units int64) {
 	t.Helper()
 	ctx := context.Background()
 	codes := repository.NewRedeemCodeRepository(f.c)
 	redeem := service.ProvideRedeemService(codes, f.users, f.subs, nil, nil, f.c, nil, nil, f.s)
 	ref := fmt.Sprintf("cross-%d-%d", f.uid, sequence)
+	amount := float64(units)
 	if source == "redeem" {
-		code := &service.RedeemCode{Code: ref, Type: service.RedeemTypeBalance, Value: 1, Status: service.StatusUnused}
+		code := &service.RedeemCode{Code: ref, Type: service.RedeemTypeBalance, Value: amount, Status: service.StatusUnused}
 		require.NoError(t, codes.Create(ctx, code))
 		_, err := redeem.Redeem(ctx, f.uid, code.Code)
 		require.NoError(t, err)
@@ -287,7 +288,7 @@ func creditCrossSource(t *testing.T, f lotteryFixture, source string, sequence i
 	}
 	payments := service.ProvidePaymentService(f.c, payment.NewRegistry(), nil, redeem, f.subs, nil, f.users, nil, nil, nil, f.s)
 	order, err := f.c.PaymentOrder.Create().SetUserID(f.uid).SetUserEmail("cross@test.invalid").SetUserName("Test").
-		SetAmount(1).SetPayAmount(1).SetProviderSnapshot(map[string]any{"paid_principal_cny": "1"}).
+		SetAmount(amount).SetPayAmount(amount).SetProviderSnapshot(map[string]any{"paid_principal_cny": fmt.Sprint(units)}).
 		SetRechargeCode(ref).SetOutTradeNo(ref).SetPaymentType("alipay").SetPaymentTradeNo("").
 		SetStatus(service.OrderStatusPaid).SetOrderType(payment.OrderTypeBalance).
 		SetClientIP("127.0.0.1").SetSrcHost("localhost").SetExpiresAt(time.Now().Add(time.Hour)).Save(ctx)
@@ -296,21 +297,38 @@ func creditCrossSource(t *testing.T, f lotteryFixture, source string, sequence i
 	require.NoError(t, payments.ExecuteBalanceFulfillment(ctx, order.ID))
 }
 
+type alternatingCase struct {
+	name                                      string
+	threshold, history, first, external, last int64
+	// 每项均为该步结束时的可用次数。
+	ordered, delayed [4]int64
+}
+
 func testAlternatingCredits(t *testing.T, c *dbent.Client, db *sql.DB) {
 	for _, source := range []string{"redeem", "payment"} {
-		for _, threshold := range []int64{10, 20} {
+		for _, tc := range []alternatingCase{
+			{"门槛10", 10, 0, 9, 1, 1, [4]int64{0, 1, 1, 1}, [4]int64{0, 0, 1, 1}},
+			{"门槛20", 20, 0, 9, 1, 1, [4]int64{}, [4]int64{}},
+			{"累计17", 10, 0, 6, 4, 6, [4]int64{0, 1, 1, 1}, [4]int64{0, 1, 1, 1}},
+			{"累计21", 10, 0, 6, 4, 10, [4]int64{0, 1, 1, 2}, [4]int64{0, 1, 1, 2}},
+			{"旧门槛锚点", 10, 5, 6, 4, 6, [4]int64{2, 2, 2, 3}, [4]int64{1, 2, 2, 3}},
+		} {
 			for _, delayed := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/门槛%d/延迟%t", source, threshold, delayed), func(t *testing.T) {
-					checkAlternatingCredits(t, newLotteryFixture(t, c, db), source, threshold, delayed)
+				t.Run(fmt.Sprintf("%s/%s/延迟%t", source, tc.name, delayed), func(t *testing.T) {
+					tc.check(t, newLotteryFixture(t, c, db), source, delayed)
 				})
 			}
 		}
 	}
 }
 
-func checkAlternatingCredits(t *testing.T, f lotteryFixture, source string, threshold int64, delayed bool) {
+func (tc alternatingCase) check(t *testing.T, f lotteryFixture, source string, delayed bool) {
 	ctx := context.Background()
-	p := f.pool(t, "cumulative", 10, "text", -1)
+	initial := int64(10)
+	if tc.history > 0 {
+		initial = 5
+	}
+	p := f.pool(t, "cumulative", float64(initial), "text", -1)
 	defer func() {
 		_, err := f.db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id=$1", p.ID)
 		require.NoError(t, err)
@@ -337,38 +355,51 @@ func checkAlternatingCredits(t *testing.T, f lotteryFixture, source string, thre
 		require.Equal(t, total*100_000_000, gotTotal)
 		require.Equal(t, available, gotAvailable)
 	}
-	want := int64(10) / threshold
-	crash(1, 9)
-	if threshold != 10 {
-		_, err := f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: float64(threshold), GrantEnabled: true, DrawEnabled: true})
+	count := int64(4)
+	if tc.history > 0 {
+		creditCrossSource(t, f, source, 0, tc.history)
+		check(5, 1)
+		count++
+		// 已参与的池禁止通过 SavePool 改门槛，此处仅构造历史切换后的隔离库状态。
+		_, err := f.db.Exec("UPDATE lottery_pools SET threshold_units=$2 WHERE id=$1", p.ID, tc.threshold*100_000_000)
 		require.NoError(t, err)
 	}
+	crash(1, float64(tc.first))
+	if tc.threshold != 10 {
+		_, err := f.s.SavePool(ctx, p.ID, service.LotteryPoolInput{Name: p.Name, Mode: p.Mode, Threshold: float64(tc.threshold), GrantEnabled: true, DrawEnabled: true})
+		require.NoError(t, err)
+	}
+	total := tc.history
+	step := func(amount, want int64) { t.Helper(); total += amount; check(total, want) }
 	if !delayed {
 		replay(1)
-		check(9, 0)
+		step(tc.first, tc.ordered[0])
 	}
-	creditCrossSource(t, f, source, 1)
+	creditCrossSource(t, f, source, 1, tc.external)
 	if delayed {
-		check(1, 0)
+		step(tc.external, tc.delayed[0])
 	} else {
-		check(10, want)
+		step(tc.external, tc.ordered[1])
 	}
 	crash(2, 1)
 	if !delayed {
 		replay(2)
-		check(11, want)
+		step(1, tc.ordered[2])
 	}
-	creditCrossSource(t, f, source, 2)
+	creditCrossSource(t, f, source, 2, tc.last)
 	if delayed {
-		check(2, 0)
+		step(tc.last, tc.delayed[1])
 		replay(1)
-		check(11, want)
+		step(tc.first, tc.delayed[2])
 		replay(2)
+		step(1, tc.delayed[3])
+	} else {
+		step(tc.last, tc.ordered[3])
 	}
-	check(12, want)
 	replay(1)
 	replay(2)
-	check(12, want)
+	want := tc.ordered[3]
+	check(total, want)
 	var done, contributions, tickets int64
 	var balance float64
 	require.NoError(t, f.db.QueryRow(`SELECT balance,
@@ -376,8 +407,8 @@ func checkAlternatingCredits(t *testing.T, f lotteryFixture, source string, thre
  (SELECT count(*) FROM lottery_contributions WHERE user_id=$1 AND pool_id=$2),
  (SELECT sum(ticket_delta) FROM lottery_ledger WHERE user_id=$1 AND pool_id=$2)
  FROM users WHERE id=$1`, f.uid, p.ID).Scan(&balance, &done, &contributions, &tickets))
-	require.EqualValues(t, 12, balance)
+	require.EqualValues(t, total, balance)
 	require.EqualValues(t, 2, done)
-	require.EqualValues(t, 4, contributions)
+	require.EqualValues(t, count, contributions)
 	require.Equal(t, want, tickets)
 }
