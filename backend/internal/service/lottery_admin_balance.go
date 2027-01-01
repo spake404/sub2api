@@ -118,9 +118,8 @@ func StartAdminBalancePostOpsWorker(parent context.Context, admin AdminService) 
 type rechargeSnapshotKey struct{}
 type rechargeOpIDKey struct{}
 
-type laterContributions struct {
-	units, earned int64
-	backlog       bool
+type rechargeInterval struct {
+	before, units, earned, threshold int64
 }
 
 type rechargePool struct {
@@ -168,27 +167,36 @@ func rechargePools(ctx context.Context, c *dbent.Client) ([]rechargePool, error)
 	return pools, nil
 }
 
-// 调用方已按用户、奖池、账户加锁。末笔门槛即使与当前一致，也要结清前序积压留下的后续贡献差额。
+// 已锁定用户、奖池和账户。管理员待办依业务时间结算，各自只负责本笔到下一笔之间的外部贡献。
 func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent.LotteryAccount, units int64, at time.Time) (int64, error) {
 	delta, err := lotteryTicketDelta(p.rule.Mode, p.rule.ThresholdUnits, a.TotalUnits, 0, units)
-	if err != nil || p.rule.Mode != "cumulative" || a.TotalUnits == 0 {
+	opID, _ := ctx.Value(rechargeOpIDKey{}).(int64)
+	if err != nil || p.rule.Mode != "cumulative" || a.TotalUnits == 0 || opID == 0 {
 		return delta, err
 	}
-	opID, _ := ctx.Value(rechargeOpIDKey{}).(int64)
-	// 先独立汇总净额，避免一次充值对应多次退款时重复累计。只等待同池且发生在后续贡献之前的待办。
-	rows, err := c.QueryContext(ctx, `WITH later AS (
- SELECT source_type,source_id,net_units,created_at FROM lottery_contributions
- WHERE pool_id=$1 AND user_id=$2 AND created_at>$3 AND net_units>0
+
+	// 右端点包含同一时刻已落地的外部贡献。下一笔即使不含当前池也划定边界，此时沿用实时门槛。
+	// 净额和流水分开聚合，避免多次退款导致本金重复累加。
+	rows, err := c.QueryContext(ctx, `WITH next_op AS (
+ SELECT occurred_at,rule_snapshot FROM admin_balance_post_ops
+ WHERE user_id=$2 AND op_type='lottery_recharge' AND status IN ('pending','failed')
+ AND (occurred_at,id)>($3::timestamptz,$4::bigint)
+ ORDER BY occurred_at,id LIMIT 1
+ ), segment AS (
+ SELECT source_type,source_id,net_units FROM lottery_contributions
+ WHERE pool_id=$1 AND user_id=$2 AND source_type<>'admin'
+ AND created_at>$3 AND created_at<=COALESCE((SELECT occurred_at FROM next_op),'infinity'::timestamptz)
  )
- SELECT LEAST($4::numeric,COALESCE(SUM(net_units),0))::bigint,
- (SELECT COALESCE(SUM(l.ticket_delta),0)::bigint FROM lottery_ledger l
- JOIN later USING(source_type,source_id)
- WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')),
- EXISTS (SELECT 1 FROM admin_balance_post_ops o
- WHERE o.user_id=$2 AND o.op_type='lottery_recharge' AND o.status IN ('pending','failed')
- AND (o.occurred_at,o.id)>($3,$5::bigint) AND o.occurred_at<(SELECT MAX(created_at) FROM later)
- AND o.rule_snapshot->'pools' @> jsonb_build_array(jsonb_build_object('id',$1::bigint)))
- FROM later`, p.rule.ID, a.UserID, at, a.TotalUnits, opID)
+ SELECT (SELECT GREATEST(0,COALESCE(SUM(net_units),0))::bigint FROM lottery_contributions
+         WHERE pool_id=$1 AND user_id=$2 AND created_at<=$3),
+        (SELECT COALESCE(SUM(net_units),0)::bigint FROM segment),
+        (SELECT COALESCE(SUM(l.ticket_delta),0)::bigint FROM lottery_ledger l
+         JOIN segment USING(source_type,source_id)
+         WHERE l.pool_id=$1 AND l.user_id=$2 AND l.action IN ('recharge','refund')),
+        COALESCE((SELECT (pool->>'threshold_units')::bigint FROM next_op
+                  CROSS JOIN LATERAL jsonb_array_elements(rule_snapshot->'pools') pool
+                  WHERE (pool->>'id')::bigint=$1 LIMIT 1),$5::bigint)`,
+		p.rule.ID, a.UserID, at, opID, p.currentThreshold)
 	if err != nil {
 		return 0, err
 	}
@@ -197,34 +205,29 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 		if err := rows.Err(); err != nil {
 			return 0, err
 		}
-		return 0, errors.New("missing lottery contribution total")
+		return 0, errors.New("missing lottery contribution interval")
 	}
-	var later laterContributions
-	if err := rows.Scan(&later.units, &later.earned, &later.backlog); err != nil {
+	var interval rechargeInterval
+	if err := rows.Scan(&interval.before, &interval.units, &interval.earned, &interval.threshold); err != nil {
 		return 0, err
 	}
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
-	if later.units == 0 {
-		return delta, nil
-	}
-	return backfillTicketDelta(p.rule.ThresholdUnits, p.currentThreshold, a.TotalUnits, units, later)
+	return interval.ticketDelta(p.rule.ThresholdUnits, units)
 }
 
-// 先计算原时点应得次数，再补后续贡献因累计起点变化而产生的差额。累计本金只加本笔一次。
-func backfillTicketDelta(snapshot, current, total, units int64, later laterContributions) (int64, error) {
-	before := total - later.units
-	atOccurred, err := lotteryTicketDelta("cumulative", snapshot, before, 0, units)
-	// 中间步骤只发本笔，避免暂时多发的次数在下笔到达前已被消费。
-	if err != nil || later.backlog {
-		return atOccurred, err
-	}
-	with, err := lotteryTicketDelta("cumulative", current, before+units, 0, later.units)
+// 区间之外的贡献不能改变本笔的累计起点。区间内只补与账本已发净次数的差额。
+func (r rechargeInterval) ticketDelta(snapshot, units int64) (int64, error) {
+	atOccurred, err := lotteryTicketDelta("cumulative", snapshot, r.before, 0, units)
 	if err != nil {
 		return 0, err
 	}
-	delta := atOccurred + (with - later.earned)
+	with, err := lotteryTicketDelta("cumulative", r.threshold, r.before+units, 0, r.units)
+	if err != nil {
+		return 0, err
+	}
+	delta := atOccurred + (with - r.earned)
 	if delta < 0 {
 		return 0, nil
 	}

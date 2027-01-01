@@ -71,7 +71,8 @@ func TestAdminBalanceCrossSourceTicketDelta(t *testing.T) {
 		{"差额不倒扣", 20, 10, 10, 1, 1, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			delta, err := backfillTicketDelta(tc.snapshot, tc.current, tc.total, tc.units, laterContributions{units: tc.later, earned: tc.earned})
+			interval := rechargeInterval{before: tc.total - tc.later, units: tc.later, earned: tc.earned, threshold: tc.current}
+			delta, err := interval.ticketDelta(tc.snapshot, tc.units)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, delta)
 		})
@@ -92,16 +93,30 @@ func TestAdminBalanceBacklogTicketDelta(t *testing.T) {
 		{"两笔之间降低门槛", 20, 10, 10, 9, 1, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			later := laterContributions{units: 1, backlog: tc.second > 0}
-			first, err := backfillTicketDelta(tc.old, tc.current, 1, tc.first, later)
+			firstInterval := rechargeInterval{units: 1, threshold: tc.current}
+			if tc.second > 0 {
+				firstInterval = rechargeInterval{threshold: tc.secondThreshold}
+			}
+			first, err := firstInterval.ticketDelta(tc.old, tc.first)
 			require.NoError(t, err)
 			require.Equal(t, tc.intermediate, first)
 			if tc.second > 0 {
-				later.backlog = false
-				second, err := backfillTicketDelta(tc.secondThreshold, tc.current, 1+tc.first, tc.second, later)
+				secondInterval := rechargeInterval{before: tc.first, units: 1, threshold: tc.current}
+				second, err := secondInterval.ticketDelta(tc.secondThreshold, tc.second)
 				require.NoError(t, err)
 				require.Equal(t, tc.final, first+second)
 			}
 		})
+	}
+}
+
+func TestAdminBalanceAlternatingTicketDelta(t *testing.T) {
+	for _, threshold := range []int64{10, 20} {
+		first, err := (rechargeInterval{units: 1, threshold: threshold}).ticketDelta(10, 9)
+		require.NoError(t, err)
+		require.Equal(t, int64(10)/threshold, first)
+		second, err := (rechargeInterval{before: 10, units: 1, threshold: threshold}).ticketDelta(threshold, 1)
+		require.NoError(t, err)
+		require.Zero(t, second)
 	}
 }
