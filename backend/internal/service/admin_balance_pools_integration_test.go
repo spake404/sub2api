@@ -144,3 +144,45 @@ func (tc poolBoundaryCase) check(t *testing.T, f lotteryFixture) {
 	require.EqualValues(t, 10+last, balance)
 	require.Equal(t, 1+last, done)
 }
+
+func testBalancePaymentRefund(t *testing.T, c *dbent.Client, db *sql.DB) {
+	for _, tc := range []struct {
+		name            string
+		payment, refund float64
+		total, earned   int64
+	}{
+		{"全额", 1, 1, 900_000_000, 0},
+		{"部分退至门槛以下", 2, 1.5, 950_000_000, 0},
+		{"部分退至门槛", 2, 1, 1_000_000_000, 1},
+	} {
+		for _, delayed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/延迟%t", tc.name, delayed), func(t *testing.T) {
+				f := newLotteryFixture(t, c, db)
+				p := f.pool(t, "cumulative", 10, "text", -1)
+				defer func() {
+					_, err := db.Exec("UPDATE lottery_pools SET grant_enabled=false WHERE id=$1", p.ID)
+					require.NoError(t, err)
+				}()
+				ctx := service.WithAdminBalanceOperation(context.Background(), "refund", fmt.Sprint(f.uid))
+				apply := func(interrupt bool) {
+					_, err := balanceTestAdmin(f, interrupt).UpdateUserBalance(ctx, f.uid, 9, "add", "refund")
+					require.NoError(t, err)
+				}
+				if delayed {
+					require.PanicsWithValue(t, "after balance commit", func() { apply(true) })
+				} else {
+					apply(false)
+				}
+				f.recharge(t, "payment", fmt.Sprint(f.uid), tc.payment)
+				f.refund(t, f.uid, tc.refund)
+				if delayed {
+					apply(false)
+				}
+				var total, earned int64
+				require.NoError(t, db.QueryRow("SELECT total_units,earned FROM lottery_accounts WHERE pool_id=$1 AND user_id=$2", p.ID, f.uid).Scan(&total, &earned))
+				require.Equal(t, tc.total, total)
+				require.Equal(t, tc.earned, earned)
+			})
+		}
+	}
+}

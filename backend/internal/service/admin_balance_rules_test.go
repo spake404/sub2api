@@ -143,7 +143,7 @@ func TestAdminBalanceAlternatingTicketDelta(t *testing.T) {
 
 func TestAdminBalanceReplayRefundAndThreshold(t *testing.T) {
 	replay := rechargeReplay{earned: 0, endThreshold: 20, events: []rechargeEvent{
-		{units: 9}, {units: 1, admin: true, threshold: 10}, {units: 10}, {units: -10, tickets: -1},
+		{units: 9}, {units: 1, admin: true, threshold: 10}, {units: 10}, {units: -10},
 	}}
 	delta, err := replay.delta()
 	require.NoError(t, err)

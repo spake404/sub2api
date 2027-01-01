@@ -180,7 +180,7 @@ func (p rechargePool) ticketDelta(ctx context.Context, c *dbent.Client, a *dbent
 	for rows.Next() {
 		var event rechargeEvent
 		if err := rows.Scan(&replay.acc, &replay.target, &replay.earned, &replay.endThreshold,
-			&event.units, &event.tickets, &event.admin, &event.threshold); err != nil {
+			&event.units, &event.admin, &event.threshold); err != nil {
 			return 0, err
 		}
 		replay.events = append(replay.events, event)
@@ -229,21 +229,21 @@ const rechargeReplaySQL = `WITH pool_ops AS NOT MATERIALIZED (
  SELECT COALESCE(SUM(units),0)::bigint AS acc,COALESCE(SUM(tickets),0)::bigint AS target
  FROM history,bounds WHERE event_at<start_at
 ), events AS (
- SELECT h.event_at,h.seq,h.units,h.tickets,h.admin,
+ SELECT h.event_at,h.seq,h.units,h.admin,
         COALESCE((SELECT (pool->>'threshold_units')::bigint
                   FROM jsonb_array_elements(h.rule_snapshot->'pools') pool
                   WHERE (pool->>'id')::bigint=$1 LIMIT 1),0) AS threshold
  FROM history h CROSS JOIN bounds b
  WHERE h.event_at BETWEEN b.start_at AND b.end_at
- UNION ALL SELECT $3,9223372036854775807,$5::bigint,0,true,$6::bigint
+ UNION ALL SELECT $3,9223372036854775807,$5::bigint,true,$6::bigint
 )
-SELECT acc,target,earned,end_threshold,units,tickets,admin,threshold
+SELECT acc,target,earned,end_threshold,units,admin,threshold
 FROM events,bounds,baseline ORDER BY event_at,seq`
 
 type rechargeEvent struct {
-	units, tickets int64
-	admin          bool
-	threshold      int64
+	units     int64
+	admin     bool
+	threshold int64
 }
 type rechargeReplay struct {
 	acc, target, earned, endThreshold int64
@@ -265,22 +265,23 @@ func (r rechargeReplay) delta() (int64, error) {
 		}
 	}
 	for _, event := range r.events {
-		tickets := event.tickets
-		if event.units > 0 {
-			delta, err := lotteryTicketDelta("cumulative", event.threshold, r.acc, 0, event.units)
-			if err != nil {
-				return 0, err
-			}
-			tickets = delta
+		// 延迟入账会改变退款前的累计余数，原流水的扣次不能直接沿用。
+		if event.threshold <= 0 || r.acc < 0 || event.units > math.MaxInt64-r.acc {
+			return 0, errors.New("invalid lottery accounting state")
 		}
-		r.acc += event.units
-		if r.acc < 0 {
-			r.acc = 0
+		nextAcc := r.acc + event.units
+		if nextAcc < 0 {
+			nextAcc = 0
 		}
+		tickets := nextAcc/event.threshold - r.acc/event.threshold
 		if tickets > 0 && r.target > math.MaxInt64-tickets {
 			return 0, errors.New("lottery ticket overflow")
 		}
 		r.target += tickets
+		if r.target < 0 {
+			r.target = 0
+		}
+		r.acc = nextAcc
 	}
 	if r.target <= r.earned {
 		return 0, nil
