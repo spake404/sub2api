@@ -132,6 +132,7 @@ type GroupPolicy struct {
 	DisableActivities    bool   `json:"disable_activities"`
 	DisableNotifications bool   `json:"disable_notifications"`
 	DisableHelp          bool   `json:"disable_help"`
+	DisableSkills        bool   `json:"disable_skills"`
 	ChatDailyLimit       *int   `json:"chat_daily_limit"`
 	ImageDailyLimit      *int   `json:"image_daily_limit"`
 }

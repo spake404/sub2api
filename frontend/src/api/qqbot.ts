@@ -1,4 +1,6 @@
 import { apiClient } from './client'
+import { qqbotSkillsAPI } from './qqbotSkills'
+export * from './qqbotSkills'
 function versions(headers: Record<string, unknown>) {
  const extra: { _version?: string; _sections?: Record<string, string> } = { _version: (headers?.['x-qqbot-config-version'] || headers?.etag) as string | undefined }
  if (headers?.['x-qqbot-checkin-version']) extra._sections = Object.fromEntries(['checkin', 'tasks', 'periodic_tasks'].map(key => [key, headers[`x-qqbot-${key}-version`] as string]))
@@ -60,7 +62,7 @@ export function defaultHealthNotificationConfig(): QQHealthNotificationConfig {
     ttft_seconds: 10, failure_minutes: 3, recovery_minutes: 2, cooldown_minutes: 30 }
 }
 export interface QQGroupPolicy {
-  disable_autonomous?: boolean; disable_moderation?: boolean; group_id: string; label: string; disable_chat: boolean; disable_images: boolean
+  disable_autonomous?: boolean; disable_moderation?: boolean; disable_skills?: boolean; group_id: string; label: string; disable_chat: boolean; disable_images: boolean
   disable_activities: boolean; disable_notifications: boolean; disable_help?: boolean; chat_daily_limit: number | null; image_daily_limit: number | null
 }
 export interface QQBotConfig {
@@ -121,14 +123,37 @@ export interface QQChatExecution {
   usage_complete: boolean
   last_error_code?: string
 }
+export interface QQInputEstimate {
+  system: number
+  knowledge: number
+  skills?: number
+  history: number
+  current: number
+  images: number
+  total: number
+  removed: number
+}
+export interface QQMatchedSkillTrace {
+  skill_id: string
+  slug: string
+  name: string
+  load_mode: 'always_lite' | 'on_demand'
+  status: 'injected_lite' | 'injected_full' | 'suppressed' | 'group_disabled' | 'budget_dropped' | 'not_matched'
+  reason: string
+  reference_chunks?: string[]
+  tokens: number
+}
 export interface QQAutonomousExecution {
   mode?: string; batch_messages?: number; model_started?: boolean; model_ms?: number
-  input_estimate?: { system: number; knowledge: number; history: number; current: number; images: number; total: number; removed: number }
+  input_estimate?: QQInputEstimate
 }
 export interface QQChatPreviewRequest { group_id: string; member_id?: string; question: string }
 export interface QQChatPreviewResult {
   text: string; action: string; input_tokens: number; output_tokens: number; duration_ms: number
+  skill_resolve_ms?: number
   knowledge_sources: { id: string; title: string; url: string; updated_at: string }[]
+  matched_skills?: QQMatchedSkillTrace[]
+  input_estimate?: QQInputEstimate
   query?: QQSiteQueryDecision
   chat_execution?: QQChatExecution
 }
@@ -325,5 +350,6 @@ export const qqbotAPI = {
   previewEmail: async (token: string) => (await apiClient.post<QQEmailBindingPreview>('/qqbot/email-binding/preview', { token })).data,
   confirmEmail: async (token: string, member_id: string) => (await apiClient.post('/qqbot/email-binding/confirm', { token, member_id })).data,
   previewTransfer: async (token: string) => (await apiClient.post<QQTransferPreview>('/qqbot/transfer/preview', { token })).data,
-  confirmTransfer: async (token: string) => (await apiClient.post('/qqbot/transfer/confirm', { token })).data
+  confirmTransfer: async (token: string) => (await apiClient.post('/qqbot/transfer/confirm', { token })).data,
+  ...qqbotSkillsAPI
 }

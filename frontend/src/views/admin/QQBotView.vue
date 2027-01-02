@@ -19,24 +19,25 @@
           :aria-label="t('qqbot.basicConfig')"
           class="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-dark-700 dark:bg-dark-800"
         >
-          <button
-            v-for="tab in visibleTabs"
-            :id="`qqbot-settings-tab-${tab.key}`"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            :aria-selected="activeTab === tab.key"
-            :aria-controls="`qqbot-settings-panel-${tab.key}`"
-            :tabindex="activeTab === tab.key ? 0 : -1"
-            class="min-h-[44px] flex-auto whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-            :class="activeTab === tab.key
-              ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300'
-              : 'text-gray-600 hover:bg-white/60 dark:text-gray-300 dark:hover:bg-dark-700/60'"
-            @click="activeTab = tab.key"
-            @keydown="handleTabKeydown($event, tab.key)"
-          >
-            {{ t(tab.label) }}{{ isTabDirty(tab.key) ? ' •' : '' }}
-          </button>
+          <div v-for="tab in visibleTabs" :key="tab.key" class="flex flex-auto items-center gap-1">
+            <button
+              :id="`qqbot-settings-tab-${tab.key}`"
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === tab.key"
+              :aria-controls="`qqbot-settings-panel-${tab.key}`"
+              :tabindex="activeTab === tab.key ? 0 : -1"
+              class="min-h-[44px] flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              :class="activeTab === tab.key
+                ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300'
+                : 'text-gray-600 hover:bg-white/60 dark:text-gray-300 dark:hover:bg-dark-700/60'"
+              @click="activeTab = tab.key"
+              @keydown="handleTabKeydown($event, tab.key)"
+            >
+              {{ t(tab.label) }}{{ isTabDirty(tab.key) ? ' •' : '' }}
+            </button>
+            <NewFeatureBadge v-if="tab.key === 'skills'" :notice-id="NEW_FEATURE_NOTICES.qqbotAgentSkills" :user-id="auth.user?.id" />
+          </div>
         </nav>
         <section v-show="activeTab === 'connection'" id="qqbot-settings-panel-connection" role="tabpanel" aria-labelledby="qqbot-settings-tab-connection" class="card space-y-4 p-6">
           <div class="flex items-center justify-between"><h2 class="text-lg font-semibold">{{ t('qqbot.connection') }}</h2><label class="flex items-center gap-2"><input v-model="form.enabled" type="checkbox" />{{ t('common.enabled') }}</label></div>
@@ -138,6 +139,10 @@
           <QQBotKnowledgeSettings v-model="siteKnowledge" />
           <QQBotChatPreview v-if="baseline && activeTab === 'autonomous'" :config="baseline" />
         </div>
+        <div v-show="activeTab === 'skills'" id="qqbot-settings-panel-skills" role="tabpanel" aria-labelledby="qqbot-settings-tab-skills" class="space-y-6">
+          <QQBotSkillsSettings v-if="activeTab === 'skills'" :app-id="savedAppId" :groups="baseline?.allowed_groups ?? []" :policies="baseline?.group_policies ?? []" :names="groupNames" />
+          <QQBotChatPreview v-if="baseline && activeTab === 'skills'" :config="baseline" />
+        </div>
         <div v-show="activeTab === 'moderation'" id="qqbot-settings-panel-moderation" role="tabpanel" aria-labelledby="qqbot-settings-tab-moderation">
           <QQBotModerationSettings v-model="moderation" :app-id="form.app_id" :group-labels="groupLabels" :groups="allowedGroups" :runtime="form.app_id === savedAppId ? runtime : null" :disabled="busy" />
         </div>
@@ -162,7 +167,7 @@
             <label v-for="field in limitFields" :key="field.key" class="space-y-1">{{ t(`qqbot.${field.label}`) }}<input v-model.number="form[field.key]" type="number" min="0" :max="field.max" class="input" /></label>
           </div>
         </section>
-        <div class="sm:sticky sm:bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-white p-4 shadow-lg dark:border-dark-700 dark:bg-dark-900">
+        <div v-if="tabSections(activeTab).length" class="sm:sticky sm:bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-white p-4 shadow-lg dark:border-dark-700 dark:bg-dark-900">
           <span class="text-sm">{{ t(isTabDirty(activeTab) ? 'qqbot.workspace.unsaved' : 'qqbot.workspace.saved') }}</span>
           <button type="submit" :disabled="busy || !isTabDirty(activeTab)" class="btn btn-primary">{{ t('qqbot.workspace.saveModule', { name: t(tabs.find(tab => tab.key === activeTab)!.label) }) }}</button>
           <button type="button" :disabled="busy" class="btn btn-secondary" @click="reloadModule">{{ t('qqbot.workspace.reloadModule') }}</button>
@@ -198,14 +203,19 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import QQBotAutonomousSettings from '@/components/admin/qqbot/QQBotAutonomousSettings.vue'
 import QQBotKnowledgeSettings from '@/components/admin/qqbot/QQBotKnowledgeSettings.vue'
+import QQBotSkillsSettings from '@/components/admin/qqbot/QQBotSkillsSettings.vue'
 import QQBotChatPreview from '@/components/admin/qqbot/QQBotChatPreview.vue'
 import QQBotAnnouncement from '@/components/admin/qqbot/QQBotAnnouncement.vue'
 import QQBotGroupAdminSettings from '@/components/admin/qqbot/QQBotGroupAdminSettings.vue'
 import QQBotModerationSettings from '@/components/admin/qqbot/QQBotModerationSettings.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores/auth'
 import { defaultModerationConfig } from '@/api/qqbot'
 import { defaultAutonomousConfig } from '@/api/qqbot'
 import { defaultHealthNotificationConfig, defaultSiteKnowledgeConfig, qqbotAPI, type QQBotConfig, type QQBotRuntime } from '@/api/qqbot'
 const { t } = useI18n()
+const auth = useAuthStore()
 const tabs = [
   { key: 'connection', label: 'qqbot.connection' },
   { key: 'groups', label: 'qqbot.workspace.groups' },
@@ -213,6 +223,7 @@ const tabs = [
   { key: 'group-admins', label: 'qqbot.groupAdmins.title' },
   { key: 'moderation', label: 'qqbot.moderation.title' },
   { key: 'autonomous', label: 'qqbot.autonomous.workspaceTitle' },
+  { key: 'skills', label: 'qqbot.skills.title' },
   { key: 'images', label: 'qqbot.images' },
   { key: 'commands', label: 'qqbot.customCommands' },
   { key: 'notifications', label: 'qqbot.priceNotifications.title' },
@@ -226,11 +237,14 @@ function resolveTab(value: unknown): SettingsTab {
   return value === 'knowledge' ? 'autonomous' : tabs.find(tab => tab.key === value)?.key || (groupMode.value ? 'groups' : 'connection')
 }
 const activeTab = ref<SettingsTab>(resolveTab(route?.query.tab))
-function tabSections(tab: SettingsTab): ConfigSection[] { return tab === 'autonomous' ? ['autonomous', 'knowledge'] : [tab] }
+function tabSections(tab: SettingsTab): ConfigSection[] {
+  if (tab === 'skills') return []
+  return tab === 'autonomous' ? ['autonomous', 'knowledge'] : [tab]
+}
 function isTabDirty(tab: SettingsTab) { return (tab === 'chat' && regenerateSiteKey.value) || (tab === 'images' && regenerateImageSiteKey.value) || tabSections(tab).some(section => dirtySections.value.includes(section)) }
 const categories = computed(() => groupMode.value ? [{ key: 'groups', label: 'qqbot.workspace.groups', tabs: ['groups', 'group-admins', 'moderation'] }] : [
   { key: 'connect', label: 'qqbot.workspace.connectCategory', tabs: ['connection', 'chat', 'images'] },
-  { key: 'behavior', label: 'qqbot.workspace.behaviorCategory', tabs: ['autonomous', 'commands'] },
+  { key: 'behavior', label: 'qqbot.workspace.behaviorCategory', tabs: ['autonomous', 'skills', 'commands'] },
   { key: 'operations', label: 'qqbot.workspace.operationsCategory', tabs: ['notifications', 'limits'] }
 ])
 const activeCategory = computed(() => categories.value.find(c => c.tabs.includes(activeTab.value))?.key || categories.value[0]!.key)
@@ -386,7 +400,7 @@ async function save() {
   const section = activeTab.value
   const pending = cloneConfig(draft())
   const previousBaseline = cloneConfig(baseline.value!)
-  const sections = section === 'autonomous' ? tabSections(section).filter(key => dirtySections.value.includes(key)) : [section]
+  const sections = section === 'autonomous' ? tabSections(section).filter(key => dirtySections.value.includes(key)) : tabSections(section)
   if (!sections.length) return
   const otherDrafts = dirtySections.value.filter(key => !sections.includes(key))
   busy.value = true; error.value = ''; notice.value = ''

@@ -30,6 +30,22 @@
       <p v-if="result.chat_execution?.usage_complete === false" class="text-xs text-amber-700 dark:text-amber-300" data-testid="qq-preview-usage-incomplete">{{ t('qqbot.chatExecution.incompleteUsage') }}</p>
       <p v-if="result.query" class="text-xs">{{ t(`qqbot.siteQuery.kinds.${result.query.kind}`) }} · {{ t(`qqbot.siteQuery.statuses.${result.query.status}`) }}<span v-if="result.query.error_code"> · {{ result.query.error_code }}</span></p>
       <p class="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{{ result.text }}</p>
+      <div v-if="result.input_estimate" class="border-t pt-3 text-xs text-gray-500 dark:border-dark-700" data-testid="qq-preview-input-estimate">
+        <p>{{ t('qqbot.chatPreview.inputBreakdown', { system: result.input_estimate.system, knowledge: result.input_estimate.knowledge, skills: result.input_estimate.skills ?? 0, history: result.input_estimate.history, current: result.input_estimate.current, total: result.input_estimate.total, removed: result.input_estimate.removed, resolveMs: result.skill_resolve_ms ?? 0 }) }}</p>
+      </div>
+      <div v-if="result.matched_skills?.length" class="space-y-1.5 border-t pt-3 text-xs dark:border-dark-700" data-testid="qq-preview-skills">
+        <p class="font-medium">{{ t('qqbot.chatPreview.skillsTitle') }}</p>
+        <div v-for="sk in result.matched_skills" :key="sk.skill_id" class="flex flex-wrap items-center gap-1.5 break-words">
+          <span class="font-medium">{{ sk.name }}</span>
+          <span
+            class="rounded-full px-2 py-0.5 text-[11px]"
+            :class="skillBadgeClass(sk.status)"
+          >{{ skillStatusLabel(sk.status) }}</span>
+          <span class="text-gray-500">{{ t(`qqbot.skills.loadModes.${sk.load_mode}`) }} · {{ sk.tokens }} tok</span>
+          <span v-if="sk.reason" class="font-mono text-[11px] text-gray-500">({{ sk.reason }})</span>
+          <span v-if="sk.reference_chunks?.length" class="text-primary-700 dark:text-primary-300">[{{ sk.reference_chunks.join(', ') }}]</span>
+        </div>
+      </div>
       <div v-if="result.knowledge_sources?.length" class="space-y-1 border-t pt-3 text-xs dark:border-dark-700">
         <p class="font-medium">{{ t('qqbot.chatPreview.sources') }}</p>
         <p v-for="source in result.knowledge_sources" :key="source.id" class="break-words">
@@ -61,6 +77,12 @@ function safeURL(value: string) {
   try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : undefined } catch { return undefined }
 }
 function actionLabel(action: string) { const key = `qqbot.chatPreview.actions.${action}`; return te(key) ? t(key) : action }
+function skillStatusLabel(status: string) { const key = `qqbot.chatPreview.skillStatuses.${status}`; return te(key) ? t(key) : status }
+function skillBadgeClass(status: string) {
+  if (status === 'injected_lite' || status === 'injected_full') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+  if (status === 'suppressed') return 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+  return 'bg-gray-100 text-gray-700 dark:bg-dark-800 dark:text-gray-300'
+}
 async function preview() {
   if (busy.value || !group.value || !question.value.trim()) return
   const seq = ++request

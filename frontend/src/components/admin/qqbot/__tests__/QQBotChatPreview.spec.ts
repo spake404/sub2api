@@ -92,4 +92,24 @@ describe('QQ real question trials', () => {
     expect(wrapper.text()).not.toContain('stale secret failure')
     expect((wrapper.get('[data-testid="qq-preview-group"]').element as HTMLSelectElement).value).toBe('')
   })
+  it.each(['zh', 'en'])('renders matched skill badges, suppression reasons, and input breakdown in %s', async locale => {
+    api.chatPreview.mockResolvedValue({
+      ...result,
+      action: 'chat',
+      skill_resolve_ms: 3,
+      input_estimate: { system: 420, knowledge: 0, skills: 780, history: 0, current: 24, images: 0, total: 1224, removed: 0 },
+      matched_skills: [
+        { skill_id: 'skill_1', slug: 'naruto', name: '火影风格', load_mode: 'always_lite', status: 'injected_lite', reason: 'always_lite_active', reference_chunks: ['references/glossary.md#构式C3'], tokens: 780 },
+        { skill_id: 'skill_2', slug: 'other', name: '客服禁止', load_mode: 'always_lite', status: 'suppressed', reason: 'site_business_guard:退款', tokens: 0 }
+      ]
+    })
+    const wrapper = mountPreview(locale)
+    await ready(wrapper)
+    await wrapper.get('[data-testid="qq-preview-run"]').trigger('click'); await flushPromises()
+    const skillsBox = wrapper.get('[data-testid="qq-preview-skills"]')
+    expect(skillsBox.text()).toContain('火影风格')
+    expect(skillsBox.text()).toContain('references/glossary.md#构式C3')
+    expect(skillsBox.text()).toContain('site_business_guard:退款')
+    expect(wrapper.get('[data-testid="qq-preview-input-estimate"]').text()).toContain('780')
+  })
 })

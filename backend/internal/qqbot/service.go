@@ -18,35 +18,38 @@ import (
 )
 
 type Service struct {
-	archive               chan archiveTask
-	managedSiteBase       string
-	siteAI                SiteAIProvider
-	db                    *sql.DB
-	encryptor             Encryptor
-	encryptionReady       bool
-	invalidate            func(context.Context, int64)
-	bindingEmail          BindingEmailDelivery
-	channelStatus         ChannelStatusProvider
-	modelPrices           ModelPriceProvider
-	healthSource          HealthSnapshotProvider
-	priceSource           PriceSnapshotProvider
-	priceWake             chan struct{}
-	http                  *http.Client
-	tokenURL              string
-	qqURL                 string
-	tokenGate             chan struct{}
-	accessToken           string
-	tokenKey              string
-	tokenExpires          time.Time
-	groupBotMu            sync.Mutex
-	groupBots             map[string]groupBotIdentity
-	groupInfo             groupInfoCache
-	spamSourceDiagnostics spamSourceReceptionDiagnostics
-	imageDownload         func(context.Context, string) ([]byte, error)
-	workersEnabled        atomic.Bool
-	workerConfigWake      chan struct{}
-	cancel                context.CancelFunc
-	wg                    sync.WaitGroup
+	archive                 chan archiveTask
+	managedSiteBase         string
+	siteAI                  SiteAIProvider
+	db                      *sql.DB
+	encryptor               Encryptor
+	encryptionReady         bool
+	invalidate              func(context.Context, int64)
+	bindingEmail            BindingEmailDelivery
+	channelStatus           ChannelStatusProvider
+	modelPrices             ModelPriceProvider
+	healthSource            HealthSnapshotProvider
+	priceSource             PriceSnapshotProvider
+	priceWake               chan struct{}
+	http                    *http.Client
+	tokenURL                string
+	qqURL                   string
+	tokenGate               chan struct{}
+	accessToken             string
+	tokenKey                string
+	tokenExpires            time.Time
+	groupBotMu              sync.Mutex
+	groupBots               map[string]groupBotIdentity
+	groupInfo               groupInfoCache
+	spamSourceDiagnostics   spamSourceReceptionDiagnostics
+	imageDownload           func(context.Context, string) ([]byte, error)
+	skillHTTP               *http.Client
+	skillGitHubAPIBase      string
+	skillGitHubCodeloadBase string
+	workersEnabled          atomic.Bool
+	workerConfigWake        chan struct{}
+	cancel                  context.CancelFunc
+	wg                      sync.WaitGroup
 }
 
 func New(db *sql.DB, encryptor Encryptor, ready bool, invalidate func(context.Context, int64)) *Service {
@@ -767,6 +770,9 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 			messages := s.historyForQuestion(ctx, c, *j, prompt)
 			messages = withGroupAdminChatInstructions(messages, c, *j, addressed)
 			messages = withChatCapabilities(messages, c, *j)
+			matchedKnowledge := selectHighConfidenceSiteKnowledge(c.SiteKnowledge, prompt)
+			skillRes := s.resolveSkillsForTurn(ctx, c, j.GroupID, prompt, recentUserTextsFromMessages(messages, 2), matchedKnowledge, skillDefaultExplicitTotalBudget)
+			messages = withSkillMessages(messages, skillRes)
 			var input Message
 			input, err = s.chatMessageWithImageProgress(ctx, c, e, prompt, ref, func() {
 				sendImageProgress("正在处理图片，请稍候。")
@@ -778,6 +784,9 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 				}
 				messages = withPendingImagePlan(messages, pending)
 				messages = appendCurrentMessage(messages, groupUserMessage(c, e, input))
+				if len(skillRes.Messages) > 0 {
+					messages, _, _ = budgetChatInput(messages, max(c.Autonomous.InputTokenBudget, 12000), skillRes.Traces)
+				}
 				j.ShareHistory = shareableGroupEvent(e, ref, c.CustomCommands...)
 				var turn chatTurnResult
 				turnConfig := c
