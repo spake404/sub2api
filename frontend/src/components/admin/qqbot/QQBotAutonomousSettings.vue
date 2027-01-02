@@ -62,7 +62,7 @@
         <p>{{ reasonLabel(job.trigger_reason || '') }} · {{ reasonLabel(job.decision_reason || job.status) }}</p>
         <p>Tokens: {{ job.input_tokens }} / {{ job.output_tokens }}</p>
         <p v-if="job.autonomous_data?.batch_messages">{{ t('qqbot.autonomous.batchSummary', { count: job.autonomous_data.batch_messages, duration: job.autonomous_data.model_ms ?? 0 }) }}</p>
-        <p v-if="job.autonomous_data?.input_estimate" class="text-xs text-gray-500">{{ t('qqbot.autonomous.inputSummary', job.autonomous_data.input_estimate) }}</p>
+        <p v-if="job.autonomous_data?.input_estimate" class="text-xs text-gray-500">{{ t('qqbot.autonomous.inputSummary', { skills: 0, ...job.autonomous_data.input_estimate }) }}</p>
         <p v-if="job.error" class="text-red-600 dark:text-red-400">{{ job.error }}</p>
       </div>
     </details>

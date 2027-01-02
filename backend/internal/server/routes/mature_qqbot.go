@@ -54,5 +54,15 @@ func registerQQBotAdminRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		bot.DELETE("/bindings/:user_id", h.QQBot.Unbind)
 		bot.POST("/test/:kind", h.QQBot.Probe)
 		bot.POST("/chat-preview", h.QQBot.PreviewChat)
+		bot.GET("/skills", h.QQBot.ListSkills)
+		bot.GET("/skills/:id", h.QQBot.GetSkill)
+		bot.POST("/skills/import/github/preview", h.QQBot.PreviewGitHubSkill)
+		bot.POST("/skills/import/github/confirm", h.QQBot.ConfirmGitHubSkill)
+		bot.POST("/skills/import/zip/preview", h.QQBot.PreviewZipSkill)
+		bot.POST("/skills/import/zip/confirm", h.QQBot.ConfirmZipSkill)
+		bot.POST("/skills/manual", h.QQBot.CreateManualSkill)
+		bot.PATCH("/skills/:id", h.QQBot.UpdateSkill)
+		bot.POST("/skills/:id/sync", h.QQBot.SyncSkill)
+		bot.DELETE("/skills/:id", h.QQBot.DeleteSkill)
 	}
 }

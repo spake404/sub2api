@@ -24,6 +24,7 @@ describe('NewFeatureBadge', () => {
 
   it.each([
     ['Weekly priority', NEW_FEATURE_NOTICES.weeklyPriority],
+    ['QQBot Agent Skills', NEW_FEATURE_NOTICES.qqbotAgentSkills],
     ['Balance gifts', NEW_FEATURE_NOTICES.giftCredits],
     ['Web chat workspace', NEW_FEATURE_NOTICES.webChat],
     ['Settings field search', NEW_FEATURE_NOTICES.settingsFieldSearch],

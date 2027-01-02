@@ -172,6 +172,12 @@ func testDB(t *testing.T) *sql.DB {
 		_, err = db.Exec(string(raw))
 		require.NoError(t, err)
 	}
+	raw, err = migrations.FS.ReadFile("481_qq_bot_skills.sql")
+	require.NoError(t, err)
+	for range 2 {
+		_, err = db.Exec(string(raw))
+		require.NoError(t, err)
+	}
 	raw, err = migrations.FS.ReadFile("378_qq_bot_lottery_chance_grants.sql")
 	require.NoError(t, err)
 	for range 2 {

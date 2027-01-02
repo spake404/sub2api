@@ -19,14 +19,17 @@ type ChatPreviewRequest struct {
 }
 
 type ChatPreviewResult struct {
-	Text             string             `json:"text"`
-	Action           string             `json:"action"`
-	InputTokens      int64              `json:"input_tokens"`
-	OutputTokens     int64              `json:"output_tokens"`
-	DurationMS       int64              `json:"duration_ms"`
-	KnowledgeSources []KnowledgeSource  `json:"knowledge_sources"`
-	Query            *SiteQueryDecision `json:"query,omitempty"`
-	ChatExecution    *ChatExecution     `json:"chat_execution,omitempty"`
+	Text             string                   `json:"text"`
+	Action           string                   `json:"action"`
+	InputTokens      int64                    `json:"input_tokens"`
+	OutputTokens     int64                    `json:"output_tokens"`
+	DurationMS       int64                    `json:"duration_ms"`
+	SkillResolveMS   int64                    `json:"skill_resolve_ms"`
+	KnowledgeSources []KnowledgeSource        `json:"knowledge_sources"`
+	MatchedSkills    []MatchedSkillTrace      `json:"matched_skills"`
+	InputEstimate    *AutonomousInputEstimate `json:"input_estimate,omitempty"`
+	Query            *SiteQueryDecision       `json:"query,omitempty"`
+	ChatExecution    *ChatExecution           `json:"chat_execution,omitempty"`
 }
 
 // Bound operator-funded trials per service. Entries exist only while a trial
@@ -56,7 +59,7 @@ func validateChatPreviewRequest(req ChatPreviewRequest) error {
 // reserving member quotas, loading conversations, or executing image actions.
 func (s *Service) PreviewChat(ctx context.Context, req ChatPreviewRequest) (ChatPreviewResult, error) {
 	started := time.Now()
-	out := ChatPreviewResult{KnowledgeSources: []KnowledgeSource{}}
+	out := ChatPreviewResult{KnowledgeSources: []KnowledgeSource{}, MatchedSkills: []MatchedSkillTrace{}}
 	req.Question = strings.TrimSpace(req.Question)
 	if err := validateChatPreviewRequest(req); err != nil {
 		return out, err
@@ -104,14 +107,24 @@ func (s *Service) PreviewChat(ctx context.Context, req ChatPreviewRequest) (Chat
 	c.ImageEnabled, c.HistoryMessages = false, 0
 	j := Job{AppID: c.AppID, GroupID: req.GroupID, MemberID: req.MemberID, CreatedAt: started}
 	messages := s.historyForQuestion(ctx, c, j, req.Question)
+	matchedKnowledge := selectHighConfidenceSiteKnowledge(c.SiteKnowledge, req.Question)
 	out.KnowledgeSources = siteKnowledgeSourcesForQuestion(c.SiteKnowledge, req.Question)
 	if out.KnowledgeSources == nil {
 		out.KnowledgeSources = []KnowledgeSource{}
 	}
 	messages = withChatCapabilities(messages, c, j)
+	skillRes := s.resolveSkillsForTurn(ctx, c, req.GroupID, req.Question, nil, matchedKnowledge, skillDefaultExplicitTotalBudget)
+	messages = withSkillMessages(messages, skillRes)
+	out.SkillResolveMS = skillRes.ResolveMS
 	e := Event{ID: "admin-preview", GroupID: req.GroupID, Content: req.Question}
 	e.Author.MemberID = req.MemberID
 	messages = append(messages, groupUserMessage(c, e, Message{Role: "user", Content: req.Question}))
+	var est AutonomousInputEstimate
+	messages, est, out.MatchedSkills = budgetChatInput(messages, max(c.Autonomous.InputTokenBudget, 12000), skillRes.Traces)
+	if out.MatchedSkills == nil {
+		out.MatchedSkills = []MatchedSkillTrace{}
+	}
+	out.InputEstimate = &est
 	turn, err := s.siteChatTurn(ctx, c, messages)
 	out.InputTokens, out.OutputTokens = turn.InputTokens, turn.OutputTokens
 	if turn.ChatExecution.Attempts > 0 {

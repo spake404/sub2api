@@ -31,16 +31,17 @@
             v-if="isActive(item) && item.children?.length"
             class="ml-5 mt-1 space-y-0.5 border-l border-gray-200 pl-2 dark:border-dark-700"
           >
-            <li v-for="child in item.children" :key="child.key" class="flex items-center">
+            <li v-for="child in item.children" :key="child.key" class="flex items-center gap-1">
               <button
                 :id="`qqbot-subtab-${child.key}`"
                 type="button"
-                class="w-full rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
+                class="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-gray-100 dark:hover:bg-dark-800"
                 :class="child.key === selectedChild ? 'bg-primary-50 font-medium text-primary-700 dark:bg-primary-950/40 dark:text-primary-300' : 'text-gray-500 dark:text-gray-400'"
                 :aria-current="child.key === selectedChild ? 'page' : undefined"
                 @click="$emit('select', child.key)"
               >{{ t(child.label) }}</button>
               <NewFeatureBadge v-if="child.key === 'tickets'" :notice-id="NEW_FEATURE_NOTICES.qqTickets" :user-id="auth.user?.id" />
+              <NewFeatureBadge v-if="child.key === 'skills'" :notice-id="NEW_FEATURE_NOTICES.qqbotAgentSkills" :user-id="auth.user?.id" />
             </li>
           </ul>
         </div>
@@ -92,6 +93,7 @@ const items: WorkspaceNavItem[] = [
       { key: 'commands', label: 'qqbot.customCommands' },
       { key: 'chat', label: 'qqbot.ai' },
       { key: 'autonomous', label: 'qqbot.autonomous.workspaceTitle' },
+      { key: 'skills', label: 'qqbot.skills.title' },
       { key: 'images', label: 'qqbot.images' },
       { key: 'limits', label: 'qqbot.limits' }
     ]

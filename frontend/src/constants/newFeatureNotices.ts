@@ -11,6 +11,7 @@ export const NEW_FEATURE_NOTICES = {
   qqTickets: "qq-tickets-v1",
   qqbotSitePublicURL: 'qqbot-site-public-url-v1',
   qqbotWebSearch: 'qqbot-web-search-v1',
+  qqbotAgentSkills: 'qqbot-agent-skills-v1',
   webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
   customUsageProfiles: 'custom-api-usage-profiles-v1',

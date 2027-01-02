@@ -687,12 +687,22 @@ func (s *Service) autonomousMessage(ctx context.Context, c Config, j *Job, e Eve
 			return err
 		}
 	}
-	msgs := s.autonomousHistory(ctx, c, *j, autonomousContentText(e))
+	questionText := autonomousContentText(e)
+	msgs := s.autonomousHistory(ctx, c, *j, questionText)
 	var execution AutonomousExecution
 	_ = json.Unmarshal(j.AutonomousData, &execution)
 	execution.Mode = replyMode(c.Autonomous)
 	execution.BatchMessages = max(1, execution.BatchMessages)
 	msgs = append(msgs, Message{Role: "system", Content: autonomousPolicyInstructions(c.Autonomous, j.TriggerReason == "followup")})
+	skillBudget := min(skillMaxAutonomousBudgetCap, max(600, c.Autonomous.InputTokenBudget/4))
+	extraSkillCtx := recentUserTextsFromMessages(msgs, 2)
+	knowledgeQuery := questionText
+	if j.TriggerReason == "followup" && len(extraSkillCtx) > 0 {
+		knowledgeQuery = strings.TrimSpace(knowledgeQuery + "\n" + strings.Join(extraSkillCtx, "\n"))
+	}
+	matchedKnowledge := selectHighConfidenceSiteKnowledge(c.SiteKnowledge, knowledgeQuery)
+	skillRes := s.resolveSkillsForTurn(modelCtx, c, j.GroupID, questionText, extraSkillCtx, matchedKnowledge, skillBudget)
+	msgs = withSkillMessages(msgs, skillRes)
 	msgs = appendCurrentMessage(msgs, groupUserMessage(c, e, input))
 	msgs, execution.InputEstimate, err = budgetAutonomousInput(msgs, c.Autonomous.InputTokenBudget, execution.MergedHistoryIDs)
 	if err != nil {

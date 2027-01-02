@@ -648,6 +648,16 @@ PUT	/api/v1/admin/qqbot/setup	write	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/setup/checks	read	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/setup/options	read	admin	none	false	true	-
 POST	/api/v1/admin/qqbot/setup/probe/:kind	write	admin	none	false	true	-
+GET	/api/v1/admin/qqbot/skills	read	admin	none	false	true	-
+DELETE	/api/v1/admin/qqbot/skills/:id	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/qqbot/skills/:id	read	admin	none	false	true	-
+PATCH	/api/v1/admin/qqbot/skills/:id	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/:id/sync	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/import/github/confirm	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/import/github/preview	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/import/zip/confirm	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/import/zip/preview	write	admin	none	false	true	-
+POST	/api/v1/admin/qqbot/skills/manual	write	admin	none	false	true	-
 POST	/api/v1/admin/qqbot/test/:kind	write	admin	none	false	true	-
 GET	/api/v1/admin/qqbot/transfer	read	admin	none	false	true	-
 PUT	/api/v1/admin/qqbot/transfer	write	admin	none	false	true	-
