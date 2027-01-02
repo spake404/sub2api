@@ -991,7 +991,8 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	// code/param。原生 Responses 是唯一漏掉的一条。
 	if isOpenAIDeterministicClientError(resp.StatusCode) {
 		errType, code, _ := extractOpenAISSETerminalErrorFields(account, body)
-		if !isOpenAIStreamNonClientProviderCode(strings.ToLower(code)) && !isOpenAIStreamNonClientProviderCode(strings.ToLower(errType)) {
+		if !isOpenAIStreamNonClientProviderCode(strings.ToLower(code)) && !isOpenAIStreamNonClientProviderCode(strings.ToLower(errType)) &&
+			!groupFailoverAmbiguousRejectionMarked(c, resp) {
 			MarkOpsRequestScopedError(c, openAIUpstreamClientErrorFallbackType)
 		}
 		// xAI reports an oversized prompt as a flat invalid-argument body that the
@@ -1280,7 +1281,11 @@ func (s *OpenAIGatewayService) handleCompatErrorResponse(
 		switch {
 		case clientStatus == 400:
 			errType = "invalid_request_error"
-			MarkOpsRequestScopedError(c, errType)
+			// An ambiguous rejection under group failover may still rotate accounts
+			// inside its group; it is not a request-scoped verdict (#1622).
+			if !groupFailoverAmbiguousRejectionMarked(c, resp) {
+				MarkOpsRequestScopedError(c, errType)
+			}
 		case clientStatus == http.StatusForbidden && safeguardHit:
 			errType = "invalid_request_error"
 			MarkOpsRequestScopedError(c, errType)

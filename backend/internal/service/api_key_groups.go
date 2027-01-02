@@ -178,6 +178,10 @@ type apiKeyGroupCandidate struct {
 	key          *APIKey
 	rate         float64
 	availability APIKeyGroupAvailability
+	probed       bool
+	// probeFailed marks an erroring or timed-out probe: unknown capacity,
+	// never an unavailable group.
+	probeFailed bool
 }
 
 // ModelListingGroups checks only read entitlements. It never selects a billing
@@ -347,6 +351,13 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 	if len(models) == 1 {
 		model = models[0]
 	}
+	if state := APIKeyGroupFailoverFromContext(ctx); state.Active() && kind == "token" {
+		defer func() {
+			if selectErr == nil && selectedKey != nil && selectedKey.Group != nil && selectedKey.Group.Platform == PlatformOpenAI {
+				state.checkAlternatives(ctx, s.groupRouter, candidates, selectedKey.Group.ID, model)
+			}
+		}()
+	}
 	affinity = s.prepareGroupFailoverAffinity(ctx, key, model, kind)
 	if selected := affinity.prefer(ctx, s.groupRouter, candidates, model); selected != nil {
 		return selected, nil
@@ -368,6 +379,7 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 			model = models[0]
 		}
 		availability, err := s.groupRouter.ProbeAPIKeyGroup(ctx, candidate.key.Group, model, kind)
+		candidate.probed, candidate.probeFailed, candidate.availability = true, err != nil, availability
 		if err != nil {
 			lastErr = err
 			continue
@@ -375,7 +387,6 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 		if !availability.Available {
 			continue
 		}
-		candidate.availability = availability
 		if best == nil || apiKeyGroupLess(*candidate, *best) {
 			best = candidate
 		}

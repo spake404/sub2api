@@ -3,18 +3,19 @@ package service
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
-)
+	"time"
 
-// Only bounded, self-contained text Responses requests enter the first version.
-const APIKeyGroupFailoverBodyLimit = 64 << 10
-const APIKeyGroupFailoverMaxAttempts = 3
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
+)
 
 type apiKeyGroupFailoverContextKey struct{}
 
@@ -24,17 +25,37 @@ type apiKeyGroupFailoverContextKey struct{}
 type APIKeyGroupFailover struct {
 	mu                           sync.Mutex
 	body                         []byte
+	releaseBody                  func()
 	keyID, userID, groupID       int64
 	visited                      map[int64]bool
-	maxAttempts                  int
+	configured                   map[int64]bool
+	path                         string
+	lastGroup, progress          bool
+	groupOnly                    bool // never cleared by another account's failure
+	upstreamAttempted            bool
 	active, closed, output, miss bool
 	userRPMCounted               bool
 	upstreamObserved             bool
 	headerTimeoutRetries         int
+	firstOutputTimeouts          int // site silence switches, not billable header retries
 	affinity                     *groupFailoverAffinity
-	window                       *apiKeyGroupResponseWindow
+	streaming                    bool
 	parent                       context.Context
+	cancel                       context.CancelCauseFunc
+	silenceDeadline              time.Time
+	silenceTimer                 *time.Timer
+	streamCommitted              bool // actual wire commitment, not a staged Gin write
 	httpBudget                   *openAIHTTPBudget
+	// Supplementary capacity hints, never admission or account selection.
+	// A failed probe keeps an alternative possible for this request.
+	alternativeProbes map[int64]apiKeyGroupAlternativeProbe
+}
+
+type apiKeyGroupAlternativeProbe struct {
+	model string
+	// alternative is also true for an inconclusive probe: unknown capacity
+	// keeps the alternative possible, never "unavailable".
+	alternative bool
 }
 
 func NewAPIKeyGroupFailover() *APIKeyGroupFailover {
@@ -58,26 +79,59 @@ func (s *APIKeyService) APIKeyGroupFailoverEnabled(ctx context.Context) bool {
 	return ok && policy.APIKeyGroupFailoverEnabled(ctx)
 }
 
-// Activate runs after auth and body admission. Changed identity/policy fails
-// closed on retry rather than reviving a visited group or stale authorization.
 func (s *APIKeyGroupFailover) Activate(key *APIKey, body []byte, enabled bool) bool {
+	return s.ActivateForPath(context.Background(), key, body, enabled, "/v1/responses")
+}
+
+// ActivateForPath runs after auth and body admission. Each fresh attempt checks
+// current permissions; never expand the original destination set during replay.
+func (s *APIKeyGroupFailover) ActivateForPath(ctx context.Context, key *APIKey, body []byte, enabled bool, path string) bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	allowed := enabled && !s.closed && key != nil && key.User != nil && key.TeamID == nil &&
-		len(key.ConfiguredGroupIDs()) > 1 && key.PrimaryOnlyGroupID() == 0 && SafeGroupFailoverBody(body)
-	if s.keyID != 0 && (key == nil || key.ID != s.keyID || key.UserID != s.userID || !bytes.Equal(body, s.body)) {
-		allowed = false
+	s.active = false
+	if !enabled || s.closed || s.output || s.progress || key == nil || key.User == nil || key.TeamID != nil || key.PrimaryOnlyGroupID() != 0 {
+		return false
 	}
-	s.active = allowed
-	if allowed && s.body == nil {
-		s.body = bytes.Clone(body)
-		s.keyID, s.userID = key.ID, key.UserID
-		s.maxAttempts = min(APIKeyGroupFailoverMaxAttempts, len(key.ConfiguredGroupIDs()))
+	ids := key.ConfiguredGroupIDs()
+	if len(ids) < 2 {
+		return false
 	}
-	return allowed
+	if s.body == nil {
+		// Ingress already enforces the route's size limit. Replay shares its
+		// memory budget instead of imposing a second byte limit.
+		if len(body) == 0 || ctx.Err() != nil {
+			return false
+		}
+		// A Gin attempt releases its own ingress reservation on return. Charge
+		// the replay copy separately until the outer HTTP coordinator closes;
+		// also leave room for the JSON decoder and strings while validating.
+		memory, release := pkghttputil.WithRequestBodyMemoryScope(ctx)
+		n := int64(len(body))
+		if pkghttputil.ReserveRequestBodyMemory(memory, 4*n) != nil {
+			release()
+			logger.FromContext(ctx).Debug("gateway.group_failover_replay_budget_exhausted", zap.Int64("body_bytes", n))
+			return false
+		}
+		if !safeGroupFailoverBody(body, path) {
+			release()
+			return false
+		}
+		pkghttputil.ReleaseRequestBodyMemory(memory, 3*n)
+		s.streaming = gjson.GetBytes(body, "stream").Bool()
+		s.body, s.releaseBody = bytes.Clone(body), release
+		s.keyID, s.userID, s.path = key.ID, key.UserID, path
+		s.configured = make(map[int64]bool, len(ids))
+		for _, id := range ids {
+			s.configured[id] = true
+		}
+	} else if key.ID != s.keyID || key.UserID != s.userID || path != s.path || !bytes.Equal(body, s.body) {
+		return false
+	}
+	s.active, s.lastGroup = true, false
+	return true
 }
 
 func (s *APIKeyGroupFailover) Active() bool {
@@ -104,7 +158,80 @@ func (s *APIKeyGroupFailover) Excludes(id int64) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.visited[id]
+	return s.visited[id] || (s.configured != nil && !s.configured[id])
+}
+
+// Do not sacrifice the final group's account retries for an inactive,
+// disallowed or empty binding. Quality routing already probes all candidates;
+// sticky/price routing may have stopped early, so only check until we find one.
+func (s *APIKeyGroupFailover) checkAlternatives(ctx context.Context, router APIKeyGroupRouter, candidates []apiKeyGroupCandidate, selected int64, model string) {
+	probeCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	for _, candidate := range candidates {
+		group := candidate.key.Group
+		if group.ID == selected || group.Platform != PlatformOpenAI || s.Excludes(group.ID) {
+			continue
+		}
+		// Selection probes always supersede an older hint, including errors:
+		// unknown capacity must not suppress a later group attempt.
+		alternative := candidate.probeFailed || candidate.availability.Available
+		if !candidate.probed {
+			if cached, ok := s.cachedAlternative(group.ID, model); ok {
+				if cached {
+					return
+				}
+				continue
+			}
+			if probeCtx.Err() != nil {
+				return
+			}
+			availability, err := router.ProbeAPIKeyGroup(probeCtx, group, model, "token")
+			alternative = err != nil || probeCtx.Err() != nil || availability.Available
+		}
+		s.rememberAlternative(group.ID, model, alternative)
+		if alternative {
+			return
+		}
+	}
+	s.mu.Lock()
+	s.lastGroup = true
+	s.mu.Unlock()
+}
+
+func (s *APIKeyGroupFailover) cachedAlternative(groupID int64, model string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	probe, ok := s.alternativeProbes[groupID]
+	return probe.alternative, ok && probe.model == model
+}
+
+func (s *APIKeyGroupFailover) rememberAlternative(groupID int64, model string, alternative bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.alternativeProbes == nil {
+		s.alternativeProbes = make(map[int64]apiKeyGroupAlternativeProbe)
+	}
+	s.alternativeProbes[groupID] = apiKeyGroupAlternativeProbe{model: model, alternative: alternative}
+}
+
+// HasAlternative keeps the existing account retry path on the last routable
+// group. A probe is a hint, never permission to skip a target's admission.
+func (s *APIKeyGroupFailover) HasAlternative() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.replayableLocked() && s.hasAlternativeLocked()
+}
+
+func (s *APIKeyGroupFailover) replayableLocked() bool {
+	return s.active && !s.closed && !s.output && !s.progress && s.groupID != 0 && !s.visited[s.groupID] &&
+		(s.parent == nil || s.parent.Err() == nil)
+}
+
+func (s *APIKeyGroupFailover) hasAlternativeLocked() bool {
+	return !s.lastGroup && len(s.visited)+1 < len(s.configured)
 }
 
 func (s *APIKeyGroupFailover) Select(key *APIKey) {
@@ -113,11 +240,13 @@ func (s *APIKeyGroupFailover) Select(key *APIKey) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if key == nil || key.Group == nil || key.Group.Platform != PlatformOpenAI || key.GroupID == nil || s.visited[*key.GroupID] {
+	if key == nil || key.Group == nil || key.Group.Platform != PlatformOpenAI || key.GroupID == nil || !s.configured[*key.GroupID] || s.visited[*key.GroupID] {
 		s.closed = true
+		s.stopSilenceLocked()
 		return
 	}
 	s.groupID = *key.GroupID
+	s.armSilenceLocked()
 }
 
 // Close permanently ends eligibility on policy rejection, cancellation,
@@ -129,7 +258,11 @@ func (s *APIKeyGroupFailover) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	s.window.close()
+	s.stopSilenceLocked()
+	if s.releaseBody != nil {
+		s.releaseBody()
+		s.body, s.releaseBody = nil, nil
+	}
 }
 
 // OutputStarted includes headers, Flush and keepalives, not just semantic bytes.
@@ -140,27 +273,37 @@ func (s *APIKeyGroupFailover) OutputStarted() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.output = true
-	s.window.close()
+}
+
+// restrictToGroup preserves account recovery, but a later selection miss or
+// transport error must never turn an ambiguous rejection into cross-group replay.
+func (s *APIKeyGroupFailover) restrictToGroup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groupOnly = true
 }
 
 // CapacityMiss certifies a real local account-selection capacity failure.
 // Forward errors use ForwardFailure after policy/accounting checks instead.
 func (s *APIKeyGroupFailover) CapacityMiss(ctx context.Context) bool {
-	return s.certifyFailure(ctx)
+	return s.certifyFailure(ctx, false)
 }
 
-// ForwardFailure certifies only after the legacy within-group retry loop has
-// ended. It is NOT evidence that the upstream did no work: even transport
-// failures can have executed a POST. Caller must reject partial usage, local
-// policy/auth failures and stateful requests before certifying exhaustion.
-func (s *APIKeyGroupFailover) ForwardFailure(ctx context.Context) bool {
+// CanRetryForward checks this attempt without consuming the group. The account
+// scheduler must be allowed to choose a different account in this group first.
+func (s *APIKeyGroupFailover) CanRetryForward() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
-	observed := s.upstreamObserved
-	s.mu.Unlock()
-	return observed && s.certifyFailure(ctx)
+	defer s.mu.Unlock()
+	return s.upstreamObserved && s.replayableLocked() && s.hasAlternativeLocked()
+}
+
+// ForwardFailure requires fresh transport evidence. It is NOT proof that the
+// provider did no work. The handler must also reject policy/ownership errors.
+func (s *APIKeyGroupFailover) ForwardFailure(ctx context.Context) bool {
+	return s.certifyFailure(ctx, true)
 }
 
 // Reset before EVERY native HTTP attempt, including internal compatibility
@@ -171,6 +314,7 @@ func (s *APIKeyGroupFailover) beginUpstreamAttempt() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.upstreamAttempted = true
 	s.upstreamObserved = false
 }
 
@@ -188,15 +332,15 @@ func (s *APIKeyGroupFailover) observeUpstreamResult(ctx context.Context, resp *h
 	var timeout net.Error
 	var phase *openAIHTTPPhaseTimeout
 	var silent *firstOutputTimeoutError
-	var groupTimeout *apiKeyGroupAttemptTimeout
 	if err != nil && (errors.As(context.Cause(ctx), &phase) || errors.Is(context.Cause(ctx), context.DeadlineExceeded)) {
 		observed = true
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || errors.As(err, &groupTimeout) || (errors.As(err, &timeout) && timeout.Timeout())
+		observed = observed || errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &phase) || errors.As(err, &silent) || (errors.As(err, &timeout) && timeout.Timeout())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.upstreamAttempted = true
 	s.upstreamObserved = observed
 }
 
@@ -208,6 +352,7 @@ func (s *APIKeyGroupFailover) AddHeaderTimeoutRetries(count int) {
 	defer s.mu.Unlock()
 	s.headerTimeoutRetries += count
 }
+
 func (s *APIKeyGroupFailover) HeaderTimeoutRetries() int {
 	if s == nil {
 		return 0
@@ -217,15 +362,22 @@ func (s *APIKeyGroupFailover) HeaderTimeoutRetries() int {
 	return s.headerTimeoutRetries
 }
 
-func (s *APIKeyGroupFailover) certifyFailure(ctx context.Context) bool {
-	if s == nil || ctx.Err() != nil {
+func (s *APIKeyGroupFailover) certifyFailure(ctx context.Context, forward bool) bool {
+	if s == nil || ctx.Err() != nil || InflightReservationFromContext(ctx).Uncertain() || TeamRequestFromContext(ctx).Uncertain() || OpenAIAgentRecoveryNoReplay(ctx) {
 		return false
 	}
+	// Read before locking the group. Account scheduling has its own mutex.
+	timeouts := RequestFailoverFromContext(ctx).firstOutputTimeoutCount()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.active || s.closed || s.output || s.groupID == 0 || s.visited[s.groupID] || (s.window != nil && !s.windowOpenLocked()) {
+	if s.groupOnly || !s.replayableLocked() {
 		return false
 	}
+	if (forward && !s.upstreamObserved) || (!forward && s.upstreamAttempted) {
+		return false
+	}
+	// A capacity-only attempt may have no account loop at all.
+	s.firstOutputTimeouts = max(s.firstOutputTimeouts, timeouts)
 	s.visited[s.groupID] = true
 	s.miss = true
 	return true
@@ -237,7 +389,7 @@ func (s *APIKeyGroupFailover) CertifiedMiss() bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.miss && !s.output && !s.closed
+	return s.miss && !s.output && !s.progress && !s.closed
 }
 
 // Next runs only after the complete previous admission/handler has unwound.
@@ -247,11 +399,11 @@ func (s *APIKeyGroupFailover) Next(ctx context.Context) []byte {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.miss || s.closed || s.output || len(s.visited) >= s.maxAttempts || (s.window != nil && !s.windowOpenLocked()) {
+	if !s.miss || s.closed || s.output || s.progress || s.groupOnly || s.lastGroup || len(s.visited) >= len(s.configured) || (s.parent != nil && s.parent.Err() != nil) {
 		return nil
 	}
 	s.miss, s.active, s.groupID = false, false, 0
-	s.upstreamObserved = false
+	s.upstreamAttempted, s.upstreamObserved = false, false
 	return s.body
 }
 
@@ -327,172 +479,4 @@ func SafeGroupFailoverHeaders(h http.Header, forwardTimeoutHeaders ...bool) bool
 		}
 	}
 	return h.Get("Content-Encoding") == ""
-}
-
-func SafeGroupFailoverBody(body []byte) bool {
-	if len(body) == 0 || len(body) > APIKeyGroupFailoverBodyLimit {
-		return false
-	}
-	// Reject duplicates recursively; map decoding alone disagrees with gjson's
-	// first-value semantics and could hide an owner-bound field.
-	d := json.NewDecoder(bytes.NewReader(body))
-	d.UseNumber()
-	v, ok := uniqueJSONValue(d, 0)
-	if !ok {
-		return false
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return false
-	}
-	obj, ok := v.(map[string]any)
-	if !ok {
-		return false
-	}
-	model, ok := obj["model"].(string)
-	if !ok || model == "" {
-		return false
-	}
-	for k, v := range obj {
-		switch k {
-		case "model", "instructions":
-			if _, ok := v.(string); !ok {
-				return false
-			}
-		case "input":
-			if !safeTextInput(v) {
-				return false
-			}
-		case "stream":
-			if _, ok := v.(bool); !ok {
-				return false
-			}
-		case "store", "background":
-			if v != false {
-				return false
-			}
-		case "temperature", "top_p", "max_output_tokens":
-			if _, ok := v.(json.Number); !ok {
-				return false
-			}
-		case "service_tier":
-			if _, ok := v.(string); !ok {
-				return false
-			}
-		case "truncation":
-			if v != "disabled" {
-				return false
-			}
-		case "reasoning":
-			m, ok := v.(map[string]any)
-			if !ok {
-				return false
-			}
-			for k, val := range m {
-				if k != "effort" {
-					return false
-				}
-				if _, ok := val.(string); !ok {
-					return false
-				}
-			}
-		default:
-			return false
-		}
-	}
-	_, ok = obj["input"]
-	return ok
-}
-
-func safeTextInput(v any) bool {
-	if _, ok := v.(string); ok {
-		return true
-	}
-	items, ok := v.([]any)
-	if !ok || len(items) == 0 {
-		return false
-	}
-	for _, item := range items {
-		m, ok := item.(map[string]any)
-		if !ok {
-			return false
-		}
-		for k := range m {
-			if k != "role" && k != "content" && k != "type" {
-				return false
-			}
-		}
-		if t, exists := m["type"]; exists && t != "message" {
-			return false
-		}
-		switch m["role"] {
-		case "user", "assistant", "system", "developer":
-		default:
-			return false
-		}
-		if _, ok := m["content"].(string); ok {
-			continue
-		}
-		parts, ok := m["content"].([]any)
-		if !ok || len(parts) == 0 {
-			return false
-		}
-		for _, part := range parts {
-			p, ok := part.(map[string]any)
-			if !ok || len(p) != 2 || p["type"] != "input_text" {
-				return false
-			}
-			if _, ok := p["text"].(string); !ok {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func uniqueJSONValue(d *json.Decoder, depth int) (any, bool) {
-	if depth > 12 {
-		return nil, false
-	}
-	token, err := d.Token()
-	if err != nil {
-		return nil, false
-	}
-	delim, ok := token.(json.Delim)
-	if !ok {
-		return token, true
-	}
-	switch delim {
-	case '{':
-		obj := map[string]any{}
-		for d.More() {
-			t, err := d.Token()
-			key, ok := t.(string)
-			if err != nil || !ok {
-				return nil, false
-			}
-			if _, exists := obj[key]; exists {
-				return nil, false
-			}
-			value, ok := uniqueJSONValue(d, depth+1)
-			if !ok {
-				return nil, false
-			}
-			obj[key] = value
-		}
-		t, err := d.Token()
-		return obj, err == nil && t == json.Delim('}')
-	case '[':
-		var list []any
-		for d.More() {
-			value, ok := uniqueJSONValue(d, depth+1)
-			if !ok {
-				return nil, false
-			}
-			list = append(list, value)
-		}
-		t, err := d.Token()
-		return list, err == nil && t == json.Delim(']')
-	default:
-		return nil, false
-	}
 }

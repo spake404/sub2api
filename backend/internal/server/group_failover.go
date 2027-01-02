@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
@@ -21,12 +22,20 @@ import (
 func groupFailoverHandler(next http.Handler, configs ...*config.Config) http.Handler {
 	forwardTimeoutHeaders := len(configs) > 0 && configs[0] != nil && configs[0].Gateway.OpenAIPassthroughAllowTimeoutHeaders
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.RequestURI != "" && r.RequestURI != "/v1/responses") || !service.SafeGroupFailoverHeaders(r.Header, forwardTimeoutHeaders) {
+		path := r.URL.Path
+		supported := path == "/v1/responses" || path == "/responses" || path == "/backend-api/codex/responses" || path == "/v1/chat/completions" || path == "/chat/completions"
+		// GatewayPathAlias normalizes the bare paths before this handler but
+		// preserves the original RequestURI. Accept only the two exact pairs;
+		// do not generalize this to cleaned, encoded or repeated prefixes.
+		bareAlias := (r.RequestURI == "/chat/completions" && path == "/v1/chat/completions") ||
+			(r.RequestURI == "/responses" && path == "/v1/responses")
+		if r.Method != http.MethodPost || !supported || r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" ||
+			(r.RequestURI != "" && r.RequestURI != path && !bareAlias) || !service.SafeGroupFailoverHeaders(r.Header, forwardTimeoutHeaders) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		state := service.NewAPIKeyGroupFailover()
-		defer state.Close()
+		defer state.Finish()
 		ctx := service.WithAPIKeyGroupFailover(r.Context(), state)
 		// Each Gin attempt has its own request ID; preserve one logical client
 		// correlation ID for Ops and usage records across all selected groups.
@@ -35,24 +44,32 @@ func groupFailoverHandler(next http.Handler, configs ...*config.Config) http.Han
 		}
 		request := r.Clone(ctx)
 		for {
-			attempt := &groupFailoverWriter{ResponseWriter: w, state: state, headers: w.Header().Clone()}
+			attempt := &groupFailoverWriter{ResponseWriter: w, state: state, ctx: ctx, headers: w.Header().Clone()}
 			next.ServeHTTP(attempt, request)
 			// All prior admission/user/account leases have unwound here.
-			if !state.CertifiedMiss() {
-				if attempt.status != 0 && !attempt.committed {
-					attempt.commit()
+			miss := state.CertifiedMiss()
+			if miss {
+				if body := state.Next(ctx); body != nil {
+					request = r.Clone(ctx)
+					request.Body = io.NopCloser(bytes.NewReader(body))
+					request.ContentLength = int64(len(body))
+					request.GetBody = nil
+					continue
 				}
-				return
 			}
-			body := state.Next(ctx)
-			if body == nil {
+			state.Close() // stop the clock before deciding which final response won
+			if service.GroupFailoverSilenceExpired(ctx) {
+				if !attempt.committed {
+					attempt.copyHeaders()
+					for _, name := range []string{"Content-Length", "Content-Encoding", "Retry-After", "Trailer"} {
+						w.Header().Del(name)
+					}
+				}
+				handler.WriteGroupSilenceTimeout(w, path, attempt.committed)
+			} else if miss || attempt.status != 0 {
 				attempt.commit()
-				return
 			}
-			request = r.Clone(ctx)
-			request.Body = io.NopCloser(bytes.NewReader(body))
-			request.ContentLength = int64(len(body))
-			request.GetBody = nil
+			return
 		}
 	})
 }
@@ -63,6 +80,7 @@ func groupFailoverHandler(next http.Handler, configs ...*config.Config) http.Han
 type groupFailoverWriter struct {
 	http.ResponseWriter
 	state     *service.APIKeyGroupFailover
+	ctx       context.Context
 	headers   http.Header
 	status    int
 	body      bytes.Buffer
@@ -90,6 +108,9 @@ func (w *groupFailoverWriter) copyHeaders() {
 }
 
 func (w *groupFailoverWriter) WriteHeader(code int) {
+	if service.GroupFailoverSilenceExpired(w.ctx) {
+		return
+	}
 	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
 		w.state.OutputStarted()
 		w.copyHeaders()
@@ -103,13 +124,15 @@ func (w *groupFailoverWriter) WriteHeader(code int) {
 	if w.state.CertifiedMiss() {
 		return
 	}
-	w.state.OutputStarted()
-	w.copyHeaders()
-	w.committed = true
-	w.ResponseWriter.WriteHeader(code)
+	w.commit()
 }
 
 func (w *groupFailoverWriter) Write(p []byte) (int, error) {
+	// The coordinator alone emits the terminal timeout, after Gin unwinds.
+	// Discard late queue errors and adapter fallbacks, including SSE tails.
+	if service.GroupFailoverSilenceExpired(w.ctx) {
+		return len(p), nil
+	}
 	if w.status == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
@@ -122,7 +145,9 @@ func (w *groupFailoverWriter) Write(p []byte) (int, error) {
 	if !w.committed {
 		w.commit()
 	}
-	w.state.OutputStarted()
+	if !w.committed {
+		return len(p), nil
+	}
 	n, err := w.ResponseWriter.Write(p)
 	if err != nil || n != len(p) {
 		w.state.Close()
@@ -131,17 +156,18 @@ func (w *groupFailoverWriter) Write(p []byte) (int, error) {
 }
 
 func (w *groupFailoverWriter) commit() {
-	if w.committed {
+	if w.committed || !w.state.CommitGroupResponse(w.status) {
 		return
 	}
-	w.state.OutputStarted()
 	w.copyHeaders()
 	w.committed = true
 	if w.status == 0 {
 		w.status = http.StatusServiceUnavailable
 	}
 	w.ResponseWriter.WriteHeader(w.status)
-	_, _ = w.ResponseWriter.Write(w.body.Bytes())
+	if w.body.Len() > 0 {
+		_, _ = w.ResponseWriter.Write(w.body.Bytes())
+	}
 }
 
 func (w *groupFailoverWriter) Flush() { _ = w.FlushError() }
@@ -153,7 +179,9 @@ func (w *groupFailoverWriter) FlushError() error {
 		w.status = http.StatusOK
 	}
 	w.commit()
-	w.state.OutputStarted()
+	if !w.committed || service.GroupFailoverSilenceExpired(w.ctx) {
+		return nil
+	}
 	err := http.NewResponseController(w.ResponseWriter).Flush()
 	if err != nil {
 		w.state.Close()

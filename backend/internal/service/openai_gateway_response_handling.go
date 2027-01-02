@@ -1009,7 +1009,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				metricType             string
 			)
 			if !steadyStreaming {
-				startsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
+				startsClientOutput = forceFlushFailedEvent || groupStreamStartsOutput(ctx, data, eventType)
 				startsVisibleOutput = openAIStreamDataStartsVisibleOutput(data, eventType)
 				metricPayload, metricType = metricEvent.observeLine("data: " + data)
 				if firstTokenMs == nil && ttftMode != OpenAITTFTModeVisible && openAIResponseStartsThinking(metricType) {
@@ -1019,7 +1019,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				if earlyPluginEvents && !forceFlushFailedEvent {
 					// A partial multiline JSON value is not structural output. Wait
 					// until its full payload is known before releasing metadata.
-					startsClientOutput = len(metricPayload) > 0 && openAIStreamDataStartsClientOutput(string(metricPayload), metricType)
+					startsClientOutput = len(metricPayload) > 0 && groupStreamStartsOutput(ctx, string(metricPayload), metricType)
 				}
 				deliveryObservation.data(metricPayload, metricType)
 				pluginMetadataEvent.data(metricPayload, metricType)

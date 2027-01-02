@@ -9,10 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +19,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -75,14 +74,14 @@ func (r *failoverIntegrationGroups) GetByIDLite(ctx context.Context, id int64) (
 	return r.GetByID(ctx, id)
 }
 
-type failoverIntegrationPolicy struct{}
+type failoverIntegrationPolicy struct{ onlyFirst bool }
 
 func (failoverIntegrationPolicy) APIKeyMultiGroupEnabled(context.Context) (bool, error) {
 	return true, nil
 }
 func (failoverIntegrationPolicy) APIKeyGroupFailoverEnabled(context.Context) bool { return true }
-func (failoverIntegrationPolicy) ProbeAPIKeyGroup(context.Context, *service.Group, string, string) (service.APIKeyGroupAvailability, error) {
-	return service.APIKeyGroupAvailability{Available: true}, nil
+func (p failoverIntegrationPolicy) ProbeAPIKeyGroup(_ context.Context, group *service.Group, _, _ string) (service.APIKeyGroupAvailability, error) {
+	return service.APIKeyGroupAvailability{Available: !p.onlyFirst || group.ID == 1}, nil
 }
 
 type affinityIntegrationPolicy struct {
@@ -574,7 +573,7 @@ func TestGroupFailoverProvideHTTPServerRealAuthAndHandler(t *testing.T) {
 			if upstreamFailure {
 				require.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
 				require.Equal(t, 2, attempts)
-				require.Equal(t, []int64{1, 1, 2, 2}, accounts.selected, "each group must exhaust its legacy account selection before the next group")
+				require.Equal(t, []int64{1, 1, 2, 2}, accounts.selected, "each group reselects once with its failed account excluded")
 				require.Equal(t, 2, upstream.calls)
 				require.Empty(t, usage.logs)
 				require.Zero(t, settlement.calls.Load())
@@ -651,16 +650,31 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		enabled            bool
 		stream             bool
 		upstreamStatus     int
+		errorPayload       string
+		metered, native    bool
+		onlyFirstRoutable  bool
+		inputTokens        int
+		requestBytes       int
+		ingressLimit       int64
+		memoryBudget       int64
+		path               string
 		allUnavailable     bool
 		allFailing         bool
 		transportFailure   string
 		twoAccounts        bool
 		recoverWithinGroup bool
 		stateful           string
-		wantStatus         int
-		wantAttempts       int
-		wantGroups         []int64
-		wantUserRPM        int
+		// Per-account failure for the second in-group account (9912) and exact
+		// expectations for ambiguous rejections that must stay inside the group.
+		secondAccountStatus  int
+		secondAccountPayload string
+		wantUpstreamCalls    int
+		wantAccountOrder     []int64
+		queueSecondAccount   bool // the second in-group account's only slot stays occupied
+		wantStatus           int
+		wantAttempts         int
+		wantGroups           []int64
+		wantUserRPM          int
 	}{
 		{name: "switch_off", wantStatus: 503, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "switch_on", enabled: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
@@ -668,17 +682,64 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		{name: "upstream_503_disabled", upstreamStatus: 503, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "upstream_503_cross_group", enabled: true, upstreamStatus: 503, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "upstream_503_stream_cross_group", enabled: true, stream: true, upstreamStatus: 503, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
-		{name: "upstream_400_cross_group", enabled: true, upstreamStatus: 400, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		// Ambiguous rejections stay inside the group: the other in-group account is
+		// tried, then the request stops. Only classified failures may change groups.
+		{name: "unclassified_400_in_group_only", enabled: true, upstreamStatus: 400, errorPayload: unclassifiedRejection, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "held_unclassified_400_exhausted_in_group_only", enabled: true, upstreamStatus: 400, errorPayload: relayUnclassified400, twoAccounts: true, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 2, wantAccountOrder: []int64{9911, 9912}},
+		// The relay-shaped body above, streaming, one account.
+		{name: "relay_400_stream_in_group_only", enabled: true, stream: true, upstreamStatus: 400, errorPayload: relayUnclassified400, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "unclassified_400_exhausted_in_group_only_native", enabled: true, native: true, upstreamStatus: 400, errorPayload: unclassifiedRejection, twoAccounts: true, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 2, wantAccountOrder: []int64{9911, 9912}},
+		{name: "generic_403_in_group_only", enabled: true, upstreamStatus: 403, errorPayload: unclassifiedRejection, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "held_generic_403_exhausted_in_group_only", enabled: true, upstreamStatus: 403, errorPayload: unclassifiedRejection, twoAccounts: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 2, wantAccountOrder: []int64{9911, 9912}},
+		// Native Responses sanitizes an unclassified 403 to the existing 502 upstream
+		// error; what changes is that both in-group accounts are tried first.
+		{name: "generic_403_exhausted_in_group_only_native", enabled: true, native: true, upstreamStatus: 403, errorPayload: unclassifiedRejection, twoAccounts: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 2, wantAccountOrder: []int64{9911, 9912}},
+		// A2: the restriction outlives the first failure; a later recoverable 502 on
+		// the other in-group account must not turn into a cross-group replay.
+		{name: "unclassified_400_then_502_no_cross_group", enabled: true, upstreamStatus: 400, errorPayload: unclassifiedRejection, secondAccountStatus: 502, secondAccountPayload: `{"error":{"type":"server_error","message":"controlled upstream failure"}}`, twoAccounts: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 2, wantAccountOrder: []int64{9911, 9912}},
+		// A2, queue: the other in-group account is full; the slot wait's own error
+		// ends the request without reaching the next group.
+		{name: "unclassified_400_then_queue_full_no_cross_group", enabled: true, stream: true, upstreamStatus: 400, errorPayload: unclassifiedRejection, twoAccounts: true, queueSecondAccount: true, wantStatus: 429, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 1, wantAccountOrder: []int64{9911}},
+		{name: "explicit_400_two_accounts_stops", enabled: true, upstreamStatus: 400, errorPayload: `{"error":{"type":"invalid_request_error","message":"invalid input"}}`, twoAccounts: true, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1, wantUpstreamCalls: 1, wantAccountOrder: []int64{9911}},
+		{name: "recoverable_502_two_accounts_then_next_group", enabled: true, upstreamStatus: 502, errorPayload: `{"error":{"type":"server_error","message":"controlled upstream failure"}}`, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "upstream_401_cross_group", enabled: true, upstreamStatus: 401, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "upstream_429_cross_group", enabled: true, upstreamStatus: 429, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "connection_closed_cross_group", enabled: true, transportFailure: "eof", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "header_timeout_cross_group", enabled: true, transportFailure: "timeout", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "same_group_second_account_recovers", enabled: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "held_error_second_account_recovers", enabled: true, upstreamStatus: 400, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "only_eligible_account_then_next_group", enabled: true, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "no_routable_alternative_second_account_recovers", enabled: true, onlyFirstRoutable: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "off_second_account_recovers", upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "two_accounts_exhausted_before_next_group", enabled: true, upstreamStatus: 503, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "two_header_timeouts_before_next_group", enabled: true, transportFailure: "timeout", twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "all_upstreams_503", enabled: true, upstreamStatus: 503, allFailing: true, wantStatus: 502, wantAttempts: 3, wantGroups: []int64{1, 2, 3}, wantUserRPM: 1},
 		{name: "three_groups_exhausted", enabled: true, allUnavailable: true, wantStatus: 503, wantAttempts: 3, wantGroups: []int64{1, 2, 3}},
-		{name: "tools_ineligible", enabled: true, stateful: "tools", wantStatus: 503, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "hosted_tools_ineligible", enabled: true, stateful: "tools", wantStatus: 503, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_passthrough", enabled: true, upstreamStatus: 502, metered: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_native", enabled: true, upstreamStatus: 502, metered: true, native: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_sse_passthrough", enabled: true, upstreamStatus: 200, stream: true, metered: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_sse_native", enabled: true, upstreamStatus: 200, stream: true, metered: true, native: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_buffered_passthrough", enabled: true, upstreamStatus: 200, metered: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "metered_buffered_native", enabled: true, upstreamStatus: 200, metered: true, native: true, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "invalid_client_request", enabled: true, upstreamStatus: 400, errorPayload: `{"error":{"type":"invalid_request_error","message":"invalid input"}}`, wantStatus: 400, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		// Passthrough deliberately sanitizes upstream 403 to 502. The gateway
+		// must decide using the upstream payload, not that downstream status.
+		{name: "session_blocked", enabled: true, upstreamStatus: 403, errorPayload: `{"error":{"code":"session_blocked_by_cyber_policy","message":"session blocked"}}`, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "session_blocked_native", enabled: true, native: true, upstreamStatus: 403, errorPayload: `{"error":{"code":"session_blocked_by_cyber_policy","message":"session blocked"}}`, wantStatus: 403, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		// A classified credential verdict stays replayable in another group.
+		{name: "access_state_403_cross_group", enabled: true, upstreamStatus: 403, errorPayload: `{"error":{"code":"account_deactivated","message":"controlled upstream failure"}}`, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "large_sdk_502", enabled: true, upstreamStatus: 502, stream: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "large_sdk_empty_pool", enabled: true, stream: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "responses_alias_502", path: "/responses", enabled: true, upstreamStatus: 502, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "codex_alias_502", path: "/backend-api/codex/responses", enabled: true, upstreamStatus: 502, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "one_million_502", inputTokens: 1_000_000, enabled: true, upstreamStatus: 502, stream: true, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "one_million_empty_pool", inputTokens: 1_000_000, enabled: true, stream: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "one_million_binary_native_429", inputTokens: 1 << 20, enabled: true, native: true, upstreamStatus: 429, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "at_former_replay_limit", enabled: true, requestBytes: 32 << 20, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "above_former_replay_limit", enabled: true, requestBytes: (32 << 20) + 1, upstreamStatus: 502, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "above_ingress_limit", enabled: true, requestBytes: 1025, ingressLimit: 1024, wantStatus: http.StatusRequestEntityTooLarge, wantAttempts: 1},
+		{name: "insufficient_replay_memory", enabled: true, requestBytes: 1 << 20, memoryBudget: 4 << 20, upstreamStatus: 502, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "unowned_continuation_rejected", enabled: true, stateful: "previous_response_id", wantStatus: 400, wantAttempts: 1},
 		{name: "owned_continuation_unavailable", enabled: true, stateful: "owned_previous_response_id", wantStatus: 409, wantAttempts: 1, wantUserRPM: 1},
 	} {
@@ -770,12 +831,35 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 					return
 				}
 				if tc.upstreamStatus != 0 && (selectedGroup.Load() == 1 || tc.allFailing) && !(tc.recoverWithinGroup && accountID == 9912) {
+					if tc.metered && tc.upstreamStatus == http.StatusOK {
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = fmt.Fprintln(w, `event: response.failed`)
+						_, _ = fmt.Fprintln(w, `data: {"type":"response.failed","response":{"id":"resp_partial","status":"failed","error":{"type":"server_error","code":"server_error","message":"partial execution"},"model":"gpt-5.1","service_tier":"priority","usage":{"input_tokens":7,"output_tokens":3}}}`)
+						_, _ = fmt.Fprintln(w)
+						return
+					}
 					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(tc.upstreamStatus)
-					_, _ = io.WriteString(w, `{"error":{"type":"server_error","message":"controlled upstream failure"}}`)
+					if tc.name == "held_error_second_account_recovers" {
+						w.Header().Set("Retry-After", "15")
+					}
+					status, failure := tc.upstreamStatus, tc.errorPayload
+					if accountID == 9912 && tc.secondAccountStatus != 0 {
+						status, failure = tc.secondAccountStatus, tc.secondAccountPayload
+					}
+					w.WriteHeader(status)
+					if tc.metered {
+						failure = `{"error":{"type":"server_error","message":"partial execution"},"model":"gpt-5.1","service_tier":"priority","usage":{"input_tokens":7,"output_tokens":3}}`
+					} else if failure == "" {
+						failure = `{"error":{"type":"server_error","message":"controlled upstream failure"}}`
+					}
+					_, _ = io.WriteString(w, failure)
 					return
 				}
 				completed := `{"id":"resp_local_acceptance","object":"response","model":"gpt-5.1","status":"completed","output":[{"id":"msg_local","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"LOCAL_GROUP_2_OK","annotations":[]}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`
+				if tc.inputTokens > 0 {
+					completed = strings.Replace(completed, `"input_tokens":10`, fmt.Sprintf(`"input_tokens":%d`, tc.inputTokens), 1)
+					completed = strings.Replace(completed, `"total_tokens":15`, fmt.Sprintf(`"total_tokens":%d`, tc.inputTokens+5), 1)
+				}
 				if tc.stream {
 					w.Header().Set("Content-Type", "text/event-stream")
 					_, _ = fmt.Fprint(w, "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_local_acceptance\",\"object\":\"response\",\"model\":\"gpt-5.1\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
@@ -812,6 +896,15 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				cfg.Gateway.OpenAIResponseHeaderTimeout = 1
 			}
 			cfg.Gateway.DisableOpenAITransportErrorCooldown = true
+			if tc.queueSecondAccount {
+				// Keep the second in-group account's single slot busy so the scheduler
+				// waits for it and hits its own bounded queue timeout.
+				cfg.Gateway.Scheduling.FallbackWaitTimeout = 500 * time.Millisecond
+				acquired, err := slotCache.AcquireAccountSlot(context.Background(), 9912, 1, "fixture-other-request")
+				require.NoError(t, err)
+				require.True(t, acquired)
+				t.Cleanup(func() { _ = slotCache.ReleaseAccountSlot(context.Background(), 9912, "fixture-other-request") })
+			}
 			settings := service.NewSettingService(&failoverAcceptanceSettings{enabled: tc.enabled}, nil)
 			groups := &failoverIntegrationGroups{groups: map[int64]*service.Group{
 				1: {ID: 1, Platform: service.PlatformOpenAI, Status: service.StatusActive, RateMultiplier: 1, RPMLimit: 100},
@@ -827,17 +920,26 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			keys.SetGroupPolicy(settings)
 			// Simulate the intended race: group probe succeeds, actual group-1
 			// selection finds no accounts. This is not a status-code retry trigger.
-			keys.SetGroupRouter(failoverIntegrationPolicy{})
+			keys.SetGroupRouter(failoverIntegrationPolicy{onlyFirst: tc.onlyFirstRoutable})
 			keys.SetConcurrencyService(slots)
 			accounts := &failoverIntegrationAccounts{firstAvailable: tc.upstreamStatus != 0 || tc.transportFailure != "", allUnavailable: tc.allUnavailable,
 				beforeSelect: func(id int64) { selectedGroup.Store(int32(id)); observe("scheduler", id) },
 				account:      service.Account{ID: 9911, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{1, 2, 3}, Credentials: map[string]any{"api_key": "local-upstream-fixture", "base_url": upstream.URL}, Extra: map[string]any{"openai_passthrough": true}},
+			}
+			if tc.native {
+				accounts.account.Extra = map[string]any{"openai_passthrough": false, "openai_responses_supported": true}
+			}
+			if tc.metered {
+				accounts.account.Extra[service.OpenAIResponseTierBillingEnabledKey] = true
 			}
 			if tc.twoAccounts {
 				accounts.groupAccounts = make(map[int64][]service.Account)
 				for i, id := range []int64{9911, 9912, 9921} {
 					a := accounts.account
 					a.ID, a.Priority = id, i+1
+					if tc.name == "only_eligible_account_then_next_group" && id == 9912 {
+						a.Schedulable = false
+					}
 					group := int64(1)
 					if id == 9921 {
 						group = 2
@@ -859,7 +961,16 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				require.NoError(t, store.BindHTTPResponseOwner(context.Background(), 1, "resp_owned_local_fixture", user.ID, key.ID, time.Minute))
 			}
 			rpm := repository.NewUserRPMCache(rdb)
-			billing := service.NewBillingCacheService(nil, users, nil, keysRepo, rpm, nil, cfg, nil)
+			// Check the real reservation lifetime, not just the number of usage rows.
+			checkHolds := tc.name == "large_sdk_empty_pool" || tc.name == "three_groups_exhausted" || tc.name == "large_sdk_502" || tc.metered || tc.inputTokens > 0
+			var cache service.BillingCache
+			holds := &chatGroupBilling{BillingCache: repository.NewBillingCache(rdb), events: make(chan string, 16)}
+			if checkHolds {
+				cfg.Billing.InflightReservation.Enabled = true
+				require.NoError(t, holds.SetUserBalance(context.Background(), user.ID, user.Balance))
+				cache = holds
+			}
+			billing := service.NewBillingCacheService(cache, users, nil, keysRepo, rpm, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
 			usage := &failoverIntegrationUsage{logs: make(chan *service.UsageLog, 8)}
 			settlement := &failoverAcceptanceBilling{commands: make(chan service.UsageBillingCommand, 8)}
@@ -874,6 +985,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				c.Next()
 			})
 			router.Use(middleware.Recovery())
+			if tc.ingressLimit == 0 {
+				tc.ingressLimit = 256 << 20
+			}
+			if tc.memoryBudget == 0 {
+				tc.memoryBudget = 256 << 20
+			}
+			router.Use(middleware.RequestBodyLimit(tc.ingressLimit, pkghttputil.NewBodyMemoryBudget(tc.memoryBudget)))
 			router.Use(func(c *gin.Context) {
 				attempts.Add(1)
 				observe("attempt_start", 0)
@@ -887,6 +1005,8 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				}
 				h.Responses(c)
 			})
+			router.POST("/responses", h.Responses)
+			router.POST("/backend-api/codex/responses", h.Responses)
 			srv := ProvideHTTPServer(cfg, router, NewLifecycle())
 			finished := make(chan struct{})
 			ingress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -895,8 +1015,11 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			}))
 			t.Cleanup(ingress.Close)
 			payload := map[string]any{"model": "gpt-5.1", "input": "local acceptance probe", "stream": tc.stream}
+			if tc.metered {
+				payload["reasoning"] = map[string]any{"effort": "high"}
+			}
 			if tc.stateful == "tools" {
-				payload["tools"] = []any{map[string]any{"type": "function", "name": "fixture_tool", "parameters": map[string]any{"type": "object"}}}
+				payload["tools"] = []any{map[string]any{"type": "web_search"}}
 			}
 			if tc.stateful == "previous_response_id" {
 				payload["previous_response_id"] = "resp_unowned_local_fixture"
@@ -907,20 +1030,51 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, owned)
 			}
+			// Repetition with a leading space preserves the o200k_base boundary:
+			// IDs 185558 and 23670. These counts refer to the text, not JSON framing.
+			switch tc.inputTokens {
+			case 1_000_000:
+				payload["model"], payload["input"] = "gpt-6.3-astra", strings.Repeat(" 世界", tc.inputTokens)
+			case 1 << 20:
+				payload["input"] = strings.Repeat(" transportation", tc.inputTokens)
+			}
+			if strings.HasPrefix(tc.name, "large_sdk_") {
+				tc.requestBytes = 619401
+				payload["model"] = "gpt-6.3-astra"
+				payload["tools"] = []any{map[string]any{"type": "function", "name": "fixture_tool", "parameters": map[string]any{"type": "object"}}}
+			}
+			if tc.requestBytes > 0 {
+				payload["input"] = ""
+				prefix, err := json.Marshal(payload)
+				require.NoError(t, err)
+				payload["input"] = strings.Repeat("x", tc.requestBytes-len(prefix))
+			}
 			body, err := json.Marshal(payload)
 			require.NoError(t, err)
+			if tc.requestBytes > 0 {
+				require.Len(t, body, tc.requestBytes)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, ingress.URL+"/v1/responses", strings.NewReader(string(body)))
+			path := tc.path
+			if path == "" {
+				path = "/v1/responses"
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, ingress.URL+path, strings.NewReader(string(body)))
 			require.NoError(t, err)
 			req.Header.Set("Authorization", "Bearer "+key.Key)
 			req.Header.Set("Content-Type", "application/json")
+			if tc.requestBytes > 0 || tc.inputTokens > 0 {
+				req.Header.Set("User-Agent", "AsyncOpenAI/Python 3.77.0")
+				req.Header.Set("X-Stainless-Async", "async:asyncio")
+				req.Header.Set("X-Stainless-Read-Timeout", "600")
+			}
 			res, err := ingress.Client().Do(req)
 			require.NoError(t, err)
 			defer res.Body.Close()
 			reader := bufio.NewReader(res.Body)
 			var prefix strings.Builder
-			if tc.stream && res.StatusCode == http.StatusOK {
+			if tc.stream && res.StatusCode == http.StatusOK && !tc.metered {
 				for {
 					line, readErr := reader.ReadString('\n')
 					prefix.WriteString(line)
@@ -945,6 +1099,10 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			require.False(t, usage.overflow.Load())
 			require.False(t, settlement.overflow.Load())
 			require.Equal(t, tc.wantStatus, res.StatusCode, string(responseBody))
+			if tc.name == "session_blocked" {
+				require.Contains(t, string(responseBody), "Upstream access denied")
+				require.NotContains(t, string(responseBody), "session blocked")
+			}
 			if tc.upstreamStatus == 503 && tc.wantStatus != 200 {
 				require.JSONEq(t, `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable"}}`, string(responseBody))
 			}
@@ -953,6 +1111,21 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				require.NotContains(t, string(responseBody), "previous_response_id is not available for this user")
 			}
 			require.EqualValues(t, tc.wantAttempts, attempts.Load())
+			if checkHolds {
+				// Reservations belong to admitted groups, not individual accounts.
+				// An empty pool is detected before billing.
+				wantHolds := tc.wantAttempts
+				if tc.upstreamStatus == 0 {
+					wantHolds = int(upstreamCalls.Load())
+				}
+				for range wantHolds {
+					require.Eventually(t, func() bool { return len(holds.events) >= 2 }, 2*time.Second, time.Millisecond)
+					start, end := <-holds.events, <-holds.events
+					require.True(t, strings.HasPrefix(start, "+"))
+					require.Equal(t, "-"+start[1:], end)
+				}
+				require.Empty(t, holds.events)
+			}
 			selected := make([]int64, 0)
 			for _, group := range accounts.selected {
 				if len(selected) == 0 || selected[len(selected)-1] != group {
@@ -969,18 +1142,22 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			var upstreamObservations, schedulerObservations, ownerObservations int
 			for observation := range observations {
 				require.Empty(t, observation.Error)
+				held := 0 // the fixture's own occupancy of the second in-group account
+				if tc.queueSecondAccount {
+					held = 1
+				}
 				switch observation.Phase {
 				case "upstream":
 					upstreamObservations++
-					require.Equal(t, [3]int{1, 1, 1}, observation.Slots, "%+v", observation)
+					require.Equal(t, [3]int{1, 1, 1 + held}, observation.Slots, "%+v", observation)
 				case "owner_scheduler":
 					ownerObservations++
-					require.Equal(t, [3]int{1, 1, 0}, observation.Slots, "%+v", observation)
+					require.Equal(t, [3]int{1, 1, held}, observation.Slots, "%+v", observation)
 				case "scheduler":
 					schedulerObservations++
-					require.Equal(t, [3]int{1, 1, 0}, observation.Slots, "%+v", observation)
+					require.Equal(t, [3]int{1, 1, held}, observation.Slots, "%+v", observation)
 				default:
-					require.Equal(t, [3]int{}, observation.Slots, "slots must be released before a fresh attempt: %+v", observation)
+					require.Equal(t, [3]int{0, 0, held}, observation.Slots, "slots must be released before a fresh attempt: %+v", observation)
 				}
 			}
 			if tc.stateful == "owned_previous_response_id" {
@@ -998,19 +1175,20 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			require.NoError(t, err)
 			var usageGroup int64
 			var actualCost, rate float64
-			if tc.wantStatus == 200 {
+			if tc.wantStatus == 200 && !tc.metered {
 				require.Contains(t, string(responseBody), "LOCAL_GROUP_2_OK")
 				wantCalls, wantGroup1RPM := 1, 0
 				if tc.upstreamStatus != 0 || tc.transportFailure != "" {
 					wantCalls, wantGroup1RPM = 2, 1
 				}
 				wantGroup, wantGroup2RPM := int64(2), 1
-				if tc.twoAccounts {
+				if tc.twoAccounts && tc.name != "only_eligible_account_then_next_group" {
 					wantCalls++
 				}
 				if tc.recoverWithinGroup {
 					wantGroup, wantGroup2RPM, wantCalls = 1, 0, 2
 				}
+				require.Empty(t, res.Header.Get("Retry-After"), "do not leak a failed account's header on success")
 				require.EqualValues(t, wantCalls, upstreamCalls.Load())
 				require.Equal(t, wantGroup1RPM, group1RPM)
 				require.Equal(t, wantGroup2RPM, group2RPM)
@@ -1020,7 +1198,9 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 						actual = append(actual, <-accountOrder)
 					}
 					want := []int64{9911, 9912}
-					if !tc.recoverWithinGroup {
+					if tc.name == "only_eligible_account_then_next_group" {
+						want = []int64{9911, 9921}
+					} else if !tc.recoverWithinGroup {
 						want = append(want, 9921)
 					}
 					require.Equal(t, want, actual, "all in-group attempts must precede the next group")
@@ -1035,7 +1215,7 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				usageGroup, actualCost, rate = *log.GroupID, log.ActualCost, log.RateMultiplier
 				require.Equal(t, wantGroup, usageGroup)
 				require.Equal(t, float64(wantGroup), rate)
-				require.Equal(t, 10, log.InputTokens)
+				require.Equal(t, max(10, tc.inputTokens), log.InputTokens)
 				require.Equal(t, 5, log.OutputTokens)
 				require.InDelta(t, log.TotalCost*rate, actualCost, 1e-8)
 				if tc.transportFailure == "timeout" {
@@ -1050,6 +1230,26 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				require.Equal(t, key.ID, cmd.APIKeyID)
 				require.Equal(t, user.ID, cmd.UserID)
 				require.InDelta(t, actualCost, cmd.BalanceCost, 1e-8)
+			} else if tc.metered {
+				require.EqualValues(t, 1, upstreamCalls.Load())
+				require.Zero(t, group2RPM)
+				require.Len(t, usage.logs, 1)
+				log := <-usage.logs
+				require.NotNil(t, log.GroupID)
+				usageGroup, actualCost, rate = *log.GroupID, log.ActualCost, log.RateMultiplier
+				require.EqualValues(t, 1, usageGroup)
+				require.Equal(t, 7, log.InputTokens)
+				require.Equal(t, 3, log.OutputTokens)
+				require.NotNil(t, log.ServiceTier)
+				require.Equal(t, "priority", *log.ServiceTier)
+				require.NotNil(t, log.UpstreamResponseModel)
+				require.Equal(t, "gpt-5.1", *log.UpstreamResponseModel)
+				require.NotNil(t, log.ReasoningEffort)
+				require.Equal(t, "high", *log.ReasoningEffort)
+				require.True(t, log.SLAExcluded, "metered failures must not count as successful requests")
+				require.InDelta(t, 0.000125, actualCost, 1e-8, "priority rate must apply to the observed tokens")
+				require.Len(t, settlement.commands, 1)
+				require.InDelta(t, actualCost, (<-settlement.commands).BalanceCost, 1e-8)
 			} else {
 				require.Empty(t, usage.logs)
 				require.Empty(t, settlement.commands)
@@ -1058,252 +1258,32 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 					require.Equal(t, 1, group2RPM)
 					require.EqualValues(t, 3, upstreamCalls.Load())
 				} else {
-					require.Zero(t, group2RPM)
+					require.Zero(t, group2RPM, "a rejected group must not count against the next group's RPM")
 				}
 				if tc.upstreamStatus != 0 {
 					require.Positive(t, upstreamCalls.Load(), "503 must come from an actual upstream HTTP response")
 				} else {
 					require.Zero(t, upstreamCalls.Load())
 				}
+				if tc.wantUpstreamCalls != 0 {
+					require.EqualValues(t, tc.wantUpstreamCalls, upstreamCalls.Load(), "ambiguous rejections try every in-group account exactly once and stop")
+					var actual []int64
+					for len(accountOrder) > 0 {
+						actual = append(actual, <-accountOrder)
+					}
+					require.Equal(t, tc.wantAccountOrder, actual, "in-group order, no re-send, no other group")
+				}
 			}
+			require.EqualValues(t, upstreamCalls.Load(), len(upstreamRequests))
 			for len(upstreamRequests) > 0 {
 				var sent map[string]any
 				require.NoError(t, json.Unmarshal([]byte(<-upstreamRequests), &sent))
-				require.Equal(t, payload["input"], sent["input"])
+				require.True(t, payload["input"] == sent["input"], "upstream input differs from the original text")
+			}
+			if tc.inputTokens > 0 {
+				t.Logf("LONG_INPUT text_tokens=%d request_bytes=%d inputs_verified=%d", tc.inputTokens, len(body), upstreamCalls.Load())
 			}
 			t.Logf("LIVE_HTTP status=%d attempts=%d selected_groups=%v owner_reads=%d upstream_calls=%d user_rpm=%d group_rpm=[%d,%d] usage_group=%d rate=%.1f billed=%.8f slots_after=[0,0,0]", res.StatusCode, attempts.Load(), selected, ownerObservations, upstreamCalls.Load(), userRPM, group1RPM, group2RPM, usageGroup, rate, actualCost)
 		})
 	}
-}
-
-const failoverFixtureBody = `{"model":"fixture","input":"hello"}`
-
-func failoverFixtureKey(group int64, count int) *service.APIKey {
-	ids := make([]int64, count)
-	for i := range ids {
-		ids[i] = int64(i + 1)
-	}
-	return &service.APIKey{ID: 7, UserID: 8, GroupID: &group, GroupIDs: ids,
-		Group: &service.Group{ID: group, Platform: service.PlatformOpenAI},
-		User:  &service.User{ID: 8}}
-}
-
-func TestGroupFailoverHTTPFreshAttemptsAndReleaseOrder(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	var events []string
-	attempts := 0
-	router.Use(func(c *gin.Context) {
-		attempts++
-		n := attempts
-		_, exists := c.Get("attempt-only")
-		require.False(t, exists, "Gin state must not leak between attempts")
-		require.Empty(t, c.GetHeader("X-Attempt-Only"))
-		c.Set("attempt-only", true)
-		c.Request.Header.Set("X-Attempt-Only", "mutated")
-		events = append(events, fmt.Sprintf("auth%d", n))
-		defer func() { events = append(events, fmt.Sprintf("release%d", n)) }()
-		c.Next()
-	})
-	router.POST("/v1/responses", func(c *gin.Context) {
-		body, err := io.ReadAll(c.Request.Body)
-		require.NoError(t, err)
-		require.Equal(t, failoverFixtureBody, string(body))
-		state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-		key := failoverFixtureKey(int64(attempts), 2)
-		require.True(t, state.Activate(key, body, true))
-		state.Select(key)
-		if attempts == 1 {
-			require.True(t, state.CapacityMiss(c.Request.Context()))
-			c.Header("X-Abandoned", "must-not-leak")
-			c.JSON(503, gin.H{"error": "local capacity"})
-			return
-		}
-		require.True(t, state.Excludes(1))
-		state.Close()
-		c.JSON(200, gin.H{"result": "served"})
-	})
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(failoverFixtureBody))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	groupFailoverHandler(router).ServeHTTP(rec, req)
-	require.Equal(t, 200, rec.Code)
-	require.JSONEq(t, `{"result":"served"}`, rec.Body.String())
-	require.Empty(t, rec.Header().Get("X-Abandoned"))
-	require.Empty(t, req.Header.Get("X-Attempt-Only"))
-	require.Equal(t, []string{"auth1", "release1", "auth2", "release2"}, events)
-}
-
-func TestGroupFailoverHTTPNeverRetriesOutputOrUpstreamErrors(t *testing.T) {
-	for _, mode := range []string{"502", "503", "flush", "sse", "headers", "empty200"} {
-		t.Run(mode, func(t *testing.T) {
-			router := gin.New()
-			attempts := 0
-			router.POST("/v1/responses", func(c *gin.Context) {
-				attempts++
-				state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-				key := failoverFixtureKey(1, 3)
-				require.True(t, state.Activate(key, []byte(failoverFixtureBody), true))
-				state.Select(key)
-				switch mode {
-				case "502", "503":
-					state.Close() // the handler closes eligibility before upstream dispatch
-					if mode == "502" {
-						c.String(502, "upstream")
-					} else {
-						c.String(503, "upstream")
-					}
-				case "flush":
-					c.Writer.Flush()
-				case "sse":
-					c.String(200, ": heartbeat\n\n")
-					c.Writer.Flush()
-				case "headers":
-					c.Writer.WriteHeader(204)
-					c.Writer.WriteHeaderNow()
-				case "empty200":
-					c.Writer.WriteHeader(200)
-					c.Writer.WriteHeaderNow()
-				}
-				require.False(t, state.CapacityMiss(c.Request.Context()))
-			})
-			rec := httptest.NewRecorder()
-			groupFailoverHandler(router).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(failoverFixtureBody)))
-			require.Equal(t, 1, attempts)
-		})
-	}
-}
-
-func TestGroupFailoverHTTPExhaustionAndCancellationPreserveError(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		groups, want int
-		cancel       bool
-	}{
-		{"two_groups", 2, 2, false}, {"bounded_three", 5, 3, false}, {"canceled", 3, 1, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			router := gin.New()
-			attempts, released := 0, 0
-			router.Use(func(c *gin.Context) { defer func() { released++ }(); c.Next() })
-			router.POST("/v1/responses", func(c *gin.Context) {
-				attempts++
-				state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-				key := failoverFixtureKey(int64(attempts), tc.groups)
-				require.True(t, state.Activate(key, []byte(failoverFixtureBody), true))
-				state.Select(key)
-				require.True(t, state.CapacityMiss(c.Request.Context()))
-				c.String(503, "capacity-%d", attempts)
-				if tc.cancel {
-					cancel()
-				}
-			})
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(failoverFixtureBody)).WithContext(ctx)
-			groupFailoverHandler(router).ServeHTTP(rec, req)
-			require.Equal(t, tc.want, attempts)
-			require.Equal(t, attempts, released)
-			require.Equal(t, 503, rec.Code)
-			require.Equal(t, fmt.Sprintf("capacity-%d", attempts), rec.Body.String())
-		})
-	}
-}
-
-func TestGroupFailoverHTTPPendingErrorFlushPreserves503(t *testing.T) {
-	for _, mode := range []string{"gateway_flush", "closed_flush", "unwrap_flush"} {
-		t.Run(mode, func(t *testing.T) {
-			router := gin.New()
-			attempts := 0
-			router.POST("/v1/responses", func(c *gin.Context) {
-				attempts++
-				state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-				key := failoverFixtureKey(1, 3)
-				require.True(t, state.Activate(key, []byte(failoverFixtureBody), true))
-				state.Select(key)
-				require.True(t, state.CapacityMiss(c.Request.Context()))
-				c.Header("X-Local-Capacity", "preserved")
-				c.String(503, "local capacity exhausted")
-				require.True(t, state.CertifiedMiss())
-				switch mode {
-				case "gateway_flush":
-					require.NoError(t, service.FlushGatewayResponse(c.Writer))
-				case "closed_flush":
-					state.Close()
-					c.Writer.Flush()
-				case "unwrap_flush":
-					unwrapper, ok := c.Writer.(interface{ Unwrap() http.ResponseWriter })
-					require.True(t, ok)
-					attempt := unwrapper.Unwrap()
-					underlying := attempt.(interface{ Unwrap() http.ResponseWriter }).Unwrap()
-					require.NoError(t, http.NewResponseController(underlying).Flush())
-				}
-				require.False(t, state.CertifiedMiss())
-			})
-			rec := httptest.NewRecorder()
-			groupFailoverHandler(router).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(failoverFixtureBody)))
-			require.Equal(t, 1, attempts)
-			require.Equal(t, 503, rec.Code)
-			require.Equal(t, "local capacity exhausted", rec.Body.String())
-			require.Equal(t, "preserved", rec.Header().Get("X-Local-Capacity"))
-			require.True(t, rec.Flushed)
-		})
-	}
-}
-
-func TestGroupFailoverHTTPRecoveredCleanupPanicIsTerminal(t *testing.T) {
-	for _, failure := range []any{"fixture cleanup failure", &net.OpError{Op: "write", Err: &os.SyscallError{Syscall: "write", Err: errors.New("broken pipe")}}} {
-		t.Run(fmt.Sprint(failure), func(t *testing.T) {
-			router := gin.New()
-			router.Use(middleware.Recovery())
-			attempts := 0
-			router.Use(func(c *gin.Context) {
-				attempts++
-				c.Next()
-				panic(failure)
-			})
-			router.POST("/v1/responses", func(c *gin.Context) {
-				state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-				require.True(t, state.Activate(failoverFixtureKey(int64(attempts), 3), []byte(failoverFixtureBody), true))
-				state.Select(failoverFixtureKey(int64(attempts), 3))
-				require.True(t, state.CapacityMiss(c.Request.Context()))
-				c.String(503, "local capacity")
-			})
-			rec := httptest.NewRecorder()
-			groupFailoverHandler(router).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(failoverFixtureBody)))
-			require.Equal(t, 1, attempts, "a recovered middleware/cleanup panic must never authorize replay")
-			require.Equal(t, 503, rec.Code)
-		})
-	}
-}
-
-func TestGroupFailoverHTTPTargetPolicyDenialIsTerminal(t *testing.T) {
-	router := gin.New()
-	attempts, forwarded := 0, 0
-	router.Use(func(c *gin.Context) {
-		attempts++
-		if attempts == 2 {
-			c.AbortWithStatusJSON(403, gin.H{"error": "target policy"})
-			return
-		}
-		c.Next()
-	})
-	router.POST("/v1/responses", func(c *gin.Context) {
-		state := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-		key := failoverFixtureKey(1, 3)
-		require.True(t, state.Activate(key, []byte(failoverFixtureBody), true))
-		state.Select(key)
-		if state.CapacityMiss(c.Request.Context()) {
-			c.String(503, "capacity")
-			return
-		}
-		forwarded++
-	})
-	rec := httptest.NewRecorder()
-	groupFailoverHandler(router).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(failoverFixtureBody)))
-	require.Equal(t, 2, attempts)
-	require.Zero(t, forwarded)
-	require.Equal(t, 403, rec.Code)
-	require.JSONEq(t, `{"error":"target policy"}`, rec.Body.String())
 }

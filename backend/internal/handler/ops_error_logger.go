@@ -1215,20 +1215,19 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			return
 		}
 
-		if ops == nil {
-			return
-		}
-		if !ops.IsMonitoringEnabled(c.Request.Context()) {
-			return
-		}
-		if c.GetBool(opsDedicatedErrorRecordedKey) {
+		if ops == nil || !ops.IsMonitoringEnabled(c.Request.Context()) || c.GetBool(opsDedicatedErrorRecordedKey) || shouldSkipOpsErrorLogForCyber(c) {
 			return
 		}
 
-		if shouldSkipOpsErrorLogForCyber(c) {
+		// The outer coordinator owns the timeout response; a canceled queue
+		// or detached transport may have left a different status in Gin.
+		if wire := service.GroupSilenceWireStatus(c.Request.Context()); wire != 0 {
+			logOpsStreamErrorValue(c, ops, wire, service.OpsStreamError{
+				ErrType: "api_error", Code: groupSilenceCode, Message: groupSilenceMessage,
+				IntendedStatus: http.StatusGatewayTimeout, CountTowardsSLA: true,
+			})
 			return
 		}
-
 		status := c.Writer.Status()
 		if serverless.ForwardClientCanceled(c) {
 			// The primary may not have parsed the body/model before transfer.

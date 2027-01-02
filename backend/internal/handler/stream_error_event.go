@@ -64,32 +64,58 @@ func writeResponsesFailedSSE(c *gin.Context, errType, code, message string) bool
 		return false
 	}
 
+	err := writeResponsesFailedFrame(c.Writer, synthesizeResponseID(c), requestModel(c), mapResponsesErrorCode(errType, code), message)
+	if err != nil {
+		_ = c.Error(err)
+	} else {
+		flusher.Flush()
+	}
+	return true
+}
+
+func writeResponsesFailedFrame(w http.ResponseWriter, id, model, code, message string) error {
 	payload, err := json.Marshal(responsesFailedEvent{
 		Type: "response.failed",
 		Response: responsesFailedBody{
-			ID:        synthesizeResponseID(c),
+			ID:        id,
 			Object:    "response",
 			CreatedAt: time.Now().Unix(),
-			Model:     requestModel(c),
+			Model:     model,
 			Status:    "failed",
 			Output:    []any{},
 			Error: responsesFailedError{
-				Code:    mapResponsesErrorCode(errType, code),
+				Code:    code,
 				Message: message,
 			},
 		},
 	})
 	if err != nil {
-		_ = c.Error(err)
-		return true
+		return err
 	}
+	_, err = fmt.Fprintf(w, "event: response.failed\ndata: %s\n\n", payload)
+	return err
+}
 
-	if _, err := fmt.Fprintf(c.Writer, "event: response.failed\ndata: %s\n\n", payload); err != nil {
-		_ = c.Error(err)
-		return true
+const (
+	groupSilenceCode    = "group_failover_silence_timeout"
+	groupSilenceMessage = "No output or usage within the 600-second request limit"
+)
+
+// WriteGroupSilenceTimeout runs after the last Gin attempt has unwound. A
+// committed heartbeat requires a protocol-specific terminal event, not JSON.
+func WriteGroupSilenceTimeout(w http.ResponseWriter, path string, committed bool) {
+	if committed && strings.HasSuffix(path, "/responses") {
+		_ = writeResponsesFailedFrame(w, synthesizeResponseID(nil), "", groupSilenceCode, groupSilenceMessage)
+		return
 	}
-	flusher.Flush()
-	return true
+	payload, _ := json.Marshal(gin.H{"error": gin.H{"type": "api_error", "code": groupSilenceCode, "message": groupSilenceMessage}})
+	if committed {
+		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusGatewayTimeout)
+	_, _ = w.Write(payload)
 }
 
 func inboundRequestPath(c *gin.Context) string {

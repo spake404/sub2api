@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
@@ -13,6 +14,49 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+// The coordinator converts its own cancellation to a 504 after Gin returns.
+// Ops must not mistake that terminal outcome for a client disconnect or a 429.
+func TestGroupFailoverSilenceOpsOutcome(t *testing.T) {
+	for _, heartbeat := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before_headers", true: "after_ping"}[heartbeat], func(t *testing.T) {
+			setupOpsErrorLogTestQueue(t, 2)
+			ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			synctest.Test(t, func(t *testing.T) {
+				state := service.NewAPIKeyGroupFailover()
+				defer state.Finish()
+				ctx := service.WithAPIKeyGroupFailover(context.Background(), state)
+				id := int64(1)
+				key := &service.APIKey{ID: 1, GroupID: &id, GroupIDs: []int64{1, 2}, User: &service.User{ID: 1}, Group: &service.Group{ID: id, Platform: service.PlatformOpenAI}}
+				require.True(t, state.Activate(key, []byte(`{"model":"fixture","input":"test","stream":true}`), true))
+				state.Select(key)
+				router := gin.New()
+				router.Use(OpsErrorLoggerMiddleware(ops))
+				router.POST("/v1/responses", func(c *gin.Context) {
+					if heartbeat {
+						require.True(t, state.CommitGroupResponse(http.StatusOK))
+						c.Header("Content-Type", "text/event-stream")
+						c.String(http.StatusOK, ": ping\n\n")
+					}
+					<-ctx.Done()
+					service.MarkOpsClientCancellation(c, true)
+					if !heartbeat {
+						require.False(t, state.CommitGroupResponse(429)) // stale queue error
+						c.String(429, "busy")
+					}
+				})
+				router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/responses", nil))
+			})
+			require.Len(t, opsErrorLogQueue, 1)
+			entry := (<-opsErrorLogQueue).entry
+			require.Equal(t, 504, entry.StatusCode)
+			require.Equal(t, map[bool]int{false: 504, true: 200}[heartbeat], *entry.ClientStatusCode)
+			require.Equal(t, "group_failover_silence_timeout", entry.ErrorCode)
+			require.NotEqual(t, "client", entry.ErrorOwner)
+			require.False(t, entry.IsBusinessLimited)
+		})
+	}
+}
 
 func TestOpsCancellationKeepsClientAttributionAndRespectsFiltering(t *testing.T) {
 	for _, ignored := range []bool{false, true} {
